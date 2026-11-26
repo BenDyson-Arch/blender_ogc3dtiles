@@ -160,11 +160,13 @@ def corner_normals(V, F, sharp_deg: float = SHARP_DEG) -> np.ndarray:
 def split_vertices(F, corner_nrm):
     """For a file with one normal per vertex: (source vertex per new vertex, new faces (F,3) int32, normal per
     new vertex). A vertex is copied once for each distinct normal (exact float match) among its corners."""
+    from .weld import _group_ids
     F = np.asarray(F).reshape(-1, 3)
-    cv = F.reshape(-1).astype(np.int32)
-    rows = np.empty((len(cv), 4), np.int32)
-    rows[:, 0] = cv
-    rows[:, 1:] = np.ascontiguousarray(np.asarray(corner_nrm, np.float32) + np.float32(0.0)).view(np.int32)
-    _, rep, inverse = np.unique(rows.view(np.dtype((np.void, 16))).reshape(-1), return_index=True,
-                                return_inverse=True)
-    return cv[rep].astype(np.int64), inverse.reshape(-1, 3).astype(np.int32), np.asarray(corner_nrm, np.float32)[rep]
+    cv = F.reshape(-1).astype(np.int64)
+    N = np.ascontiguousarray(np.asarray(corner_nrm, np.float32) + np.float32(0.0))
+    b = N.view(np.uint32).astype(np.int64)
+    ids = _group_ids((b[:, 1] << 32) | b[:, 2], (cv << 32) | b[:, 0])
+    n_new = int(ids.max()) + 1 if len(ids) else 0
+    rep = np.empty(n_new, np.int64)
+    rep[ids[::-1]] = np.arange(len(ids))[::-1]                # the first corner of each new vertex
+    return cv[rep], ids.reshape(-1, 3).astype(np.int32), np.asarray(corner_nrm, np.float32)[rep]

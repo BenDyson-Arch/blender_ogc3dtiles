@@ -232,11 +232,10 @@ class OGC3DTilesPreferences(AddonPreferences):
         default=4, min=1, max=16)
     nav_build_ms: FloatProperty(
         name="Build ms While Navigating",
-        description="While the view moves (and 0.3 s after), streaming does no main-thread work at all "
-                    "(0, the default): orbiting costs what it costs without tiles, and the view refines once "
-                    "it rests. Above 0: the tiles are selected again twice a second while the view moves, "
-                    "and get this many milliseconds to build. Live",
-        default=0.0, min=0.0, max=200.0)
+        description="While the view moves (and 0.3 s after), tile building gets this many "
+                    "milliseconds per tick instead of the Imports per Tick budget, so orbiting "
+                    "stays fluid; loading catches up once the view rests. 0 = no change. Live",
+        default=8.0, min=0.0, max=200.0)
     max_elements_m: FloatProperty(
         name="Max Points / Vertices (M)",
         description="Beta. Cap, in millions, on the points and mesh vertices shown, all tilesets "
