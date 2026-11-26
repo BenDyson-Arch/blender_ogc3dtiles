@@ -308,6 +308,112 @@ def attach(obj, info, materials) -> None:
     obj[COUNT_PROP] = (int(info["n_v"]), int(info["n_f"]))
 
 
+# ── object pool ───────────────────────────────────────────────────────────────
+# Adding an object to the scene rebuilds the relations of the whole depsgraph at the next evaluation (~40 ms
+# for 700 tiles, measured), whatever else the tile costs. So PLY tiles are taken from a pool of objects made
+# while the view rests and nothing loads (one rebuild for the batch): eye-hidden, parented to the stream's
+# root, in its collection, with their PLY modifier and a fresh copy of the template material. Taking one sets
+# the file path, the bounds, the image and the matrix: an object update, no relations rebuild (12 ms of
+# evaluation instead of 42 for one tile among 700). Pool objects carry POOL_PROP and no tile_url, so the
+# streaming, eviction and the tools that look for tiles never see them; Stop and Clear delete the rest.
+# Only fresh pool objects are used, never evicted tiles: the tile hooks (clipping, relighting, x-ray, colour
+# correction) then meet a material exactly like a new tile's.
+POOL_PROP = "ogc3d_pool"
+POOL_TARGET = 32
+_pool = {}                        # (root name, collection name, normals variant, unlit) -> [object names]
+_wanted = set()                   # keys a build asked for: filled at rest
+
+
+def pool_key(root, coll, normals, unlit) -> tuple:
+    return (root.name, coll.name, str(normals), bool(unlit))
+
+
+def pool_size(key=None) -> int:
+    if key is not None:
+        return len(_pool.get(key, ()))
+    return sum(len(v) for v in _pool.values())
+
+
+def pool_take(key):
+    """A pool object for this key, or None."""
+    _wanted.add(key)
+    names = _pool.get(key)
+    while names:
+        o = bpy.data.objects.get(names.pop())
+        if o is not None and POOL_PROP in o:
+            return o
+    return None
+
+
+def pool_fill(scene, root, coll, normals, unlit, n=POOL_TARGET) -> int:
+    """Main thread, at rest: make objects until the key has n. Returns how many were made."""
+    from . import _material_from_payload, _pool_image, hide_new_tile
+    key = pool_key(root, coll, normals, unlit)
+    names = _pool.setdefault(key, [])
+    made = 0
+    ng = node_group(1, normals)
+    ids = {item.name: item.identifier for item in ng.interface.items_tree if getattr(item, "in_out", "") == "INPUT"}
+    from . import _mod_input_set
+    while len(names) < n:
+        me = bpy.data.meshes.new("OGC3D pool")
+        me.vertices.add(2)
+        mat = _material_from_payload({"name": "tile", "unlit": unlit}, _pool_image(), f"pool{id(me)}")
+        me.materials.append(mat)
+        o = bpy.data.objects.new("OGC3D pool", me)
+        o[POOL_PROP] = 1
+        coll.objects.link(o)
+        o.parent = root
+        from mathutils import Matrix
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        mod = o.modifiers.new(PLY_MOD, "NODES")
+        mod.node_group = ng
+        mod.show_expanded = False
+        _mod_input_set(mod, ids["Material 0"], mat)
+        hide_new_tile(o, True, coll)
+        o.select_set(False)
+        names.append(o.name)
+        made += 1
+    return made
+
+
+def pool_clear() -> int:
+    """Delete every pool object (and its mesh and material)."""
+    ids = []
+    for names in _pool.values():
+        for nm in names:
+            o = bpy.data.objects.get(nm)
+            if o is not None and POOL_PROP in o:
+                ids.append(o)
+                if o.data is not None:
+                    ids.append(o.data)
+                    ids.extend(m for m in o.data.materials if m is not None)
+    _pool.clear()
+    _wanted.clear()
+    if ids:
+        bpy.data.batch_remove(ids)
+    return len(ids)
+
+
+def pool_forget() -> None:
+    """A file was loaded: the names belong to the old one."""
+    _pool.clear()
+    _wanted.clear()
+
+
+def pool_wanted() -> list:
+    """(root, collection, normals, unlit) of the keys builds asked for whose objects still exist."""
+    out = []
+    for key in list(_wanted):
+        root, coll = bpy.data.objects.get(key[0]), bpy.data.collections.get(key[1])
+        if root is None or coll is None:
+            _wanted.discard(key)
+            _pool.pop(key, None)
+            continue
+        normals = "free" if key[2] == "free" else key[2] == "True"
+        out.append((root, coll, normals, key[3]))
+    return out
+
+
 def is_ply(obj) -> bool:
     return obj is not None and obj.type == "MESH" and PATH_PROP in obj
 

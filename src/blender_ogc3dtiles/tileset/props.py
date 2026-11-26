@@ -793,9 +793,10 @@ class TilesSceneProps(PropertyGroup):
     )
     imports_per_tick: IntProperty(
         name="Imports per tick",
-        description="Tiles built per 50 ms tick of the streaming loop (update and draw of the "
-                    "viewport): lower keeps the UI smoother while loading, higher fills the view "
-                    "faster. Converged renders wait for every tile whatever it is. Live",
+        description="The most tile work per tick of the streaming loop, about 12 ms per import. In the "
+                    "viewport the work also stays within the frame's headroom (16.7 ms minus the measured "
+                    "draw time), so this is only an upper bound there; renders and the command line use it "
+                    "in full. Converged renders wait for every tile whatever it is. Live",
         default=4, min=1, max=16,
     )
     max_elements_m: FloatProperty(
@@ -807,10 +808,11 @@ class TilesSceneProps(PropertyGroup):
     )
     nav_build_ms: FloatProperty(
         name="Build budget while navigating (ms)",
-        description="While the view moves (and 0.3 s after), tile building gets this many "
-                    "milliseconds per tick instead of the Imports / tick budget, so orbiting "
-                    "stays fluid; loading catches up once the view rests. 0 = no change",
-        default=8.0, min=0.0, max=200.0,
+        description="While the view moves (and 0.3 s after), streaming does no main-thread work at all "
+                    "(0, the default): orbiting costs what it costs without tiles, and the view refines once "
+                    "it rests. Above 0: the tiles are selected again twice a second while the view moves, "
+                    "and get this many milliseconds to build",
+        default=0.0, min=0.0, max=200.0,
     )
     auto_relight: BoolProperty(
         name="Shared shader nodes",
