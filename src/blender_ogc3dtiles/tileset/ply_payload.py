@@ -27,6 +27,7 @@ import numpy as np
 MAX_MATERIALS = 8           # node group variants: one Set Material per slot
 MAT_ATTR = "ogc3d_mat"
 FREE_NORMAL_ATTRS = ["ogc3d_nx", "ogc3d_ny", "ogc3d_nz"]     # seam normals, set as free normals by the node group
+WELD_ATTR = "ogc3d_weld"      # 1 on the copies the node group's Merge by Distance joins (tileset.weld)
 
 CONFIG = {"enabled": False, "dir": None}
 _counter = itertools.count(1)
@@ -137,6 +138,10 @@ def write(payload: dict, path: str):
             mv[F[:, k]] = fm
         if not (mv[F] == fm[:, None]).all():
             return None                      # a vertex shared by faces of two materials
+    weld = payload.get("weld")
+    wmask = None
+    if weld is not None and len(weld["mergeable"]) == n_v:
+        wmask = np.asarray(weld["mergeable"], np.float32)    # the copies a Merge by Distance joins (tileset.weld)
     nrm = payload.get("normals")
     has_normals = nrm is not None and len(nrm) == n_v
     cn = payload.get("corner_normals")
@@ -148,6 +153,7 @@ def write(payload: dict, path: str):
         uv_v = uv_v[src] if uv_v is not None else None
         rgba = rgba[src] if rgba is not None else None
         mv = mv[src] if mv is not None else None
+        wmask = wmask[src] if wmask is not None else None
         n_v, has_normals = len(V), "free"
     names = ["x", "y", "z"]
     cols = [(0, 3, V)]
@@ -166,6 +172,9 @@ def write(payload: dict, path: str):
     if mv is not None:
         names.append(MAT_ATTR)
         cols.append((len(names) - 1, 1, mv[:, None]))
+    if wmask is not None:
+        names.append(WELD_ATTR)
+        cols.append((len(names) - 1, 1, wmask[:, None]))
     vert = np.empty((n_v, len(names)), np.float32)      # one contiguous block, written as is
     for at, width, values in cols:
         vert[:, at:at + width] = values
@@ -181,7 +190,8 @@ def write(payload: dict, path: str):
     else:
         lo = hi = [0.0, 0.0, 0.0]
     return {"path": path, "n_v": n_v, "n_f": n_f, "normals": has_normals if has_normals == "free" else bool(has_normals),
-            "materials": max(n_mat, 0), "bounds": (lo, hi)}
+            "materials": max(n_mat, 0), "bounds": (lo, hi),
+            "weld": float(weld["dist"]) if wmask is not None else None}
 
 
 def prepare(payload: dict) -> None:

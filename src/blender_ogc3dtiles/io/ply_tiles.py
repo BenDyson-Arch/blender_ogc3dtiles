@@ -5,9 +5,11 @@ tile). Its object gets a mesh of its own that holds no faces, only two loose ver
 tile's box (so ``Object.bound_box`` is right before the first evaluation) and the tile's materials (so
 everything that reads ``obj.data.materials`` keeps working), and a first Geometry Nodes modifier, ``OGC3D PLY``:
 
-    Import PLY (Path) → [no normals: Set Shade Smooth (faces), sharp edges above SKIRT_SHARP_DEG]
-                      → [seam normals: Set Mesh Normal (Free, Point) from the ogc3d_n* attributes]
-                      → Set Material (one per slot, by the ogc3d_mat vertex value) → Group Output
+    Import PLY (Path) → Set Material (one per slot, by the ogc3d_mat vertex value)
+                      → [seam normals: the ogc3d_n* attributes captured per corner]
+                      → [weld: Merge by Distance of the ogc3d_weld copies, tileset.weld]
+                      → [seam normals: Set Mesh Normal (Free, Corner) | no normals: Set Shade Smooth (faces),
+                         sharp edges above SKIRT_SHARP_DEG] → Group Output
 
 The geometry is only in the evaluated mesh: ``geometry(o)`` gives it to the code that reads vertices.
 
@@ -170,26 +172,35 @@ def cleanup(remove_dir=False) -> int:
 
 
 # ── node groups ───────────────────────────────────────────────────────────────
-def _group_name(n_mats, normals) -> str:
-    return f"{GROUP_PREFIX} {n_mats}{' F' if normals == 'free' else (' N' if normals else '')}"
+def _group_name(n_mats, normals, weld=False) -> str:
+    return (f"{GROUP_PREFIX} {n_mats}{' F' if normals == 'free' else (' N' if normals else '')}"
+            f"{' W' if weld else ''}")
 
 
-def node_group(n_mats: int, normals: bool):
-    name = _group_name(n_mats, normals)
+GROUP_VERSION = 3
+
+
+def node_group(n_mats: int, normals, weld: bool = False):
+    """Import PLY → materials (per face, before any merge) → [seam normals: captured per corner]
+    → [weld: Merge by Distance of the ogc3d_weld vertices] → [seam normals: free corner normals |
+    no normals: smooth faces, edges sharper than SKIRT_SHARP_DEG sharp] → helper attributes removed."""
+    name = _group_name(n_mats, normals, weld)
     ng = bpy.data.node_groups.get(name)
-    if ng is not None and ng.get("ogc3d_ply_v") == 2:
+    if ng is not None and ng.get("ogc3d_ply_v") == GROUP_VERSION:
         return ng
     if ng is None:
         ng = bpy.data.node_groups.new(name, "GeometryNodeTree")
     else:
         ng.nodes.clear()
         ng.interface.clear()
-    ng["ogc3d_ply_v"] = 2
+    ng["ogc3d_ply_v"] = GROUP_VERSION
     ng.is_modifier = True
     ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
     ng.interface.new_socket("Path", in_out="INPUT", socket_type="NodeSocketString")
     for i in range(n_mats):
         ng.interface.new_socket(f"Material {i}", in_out="INPUT", socket_type="NodeSocketMaterial")
+    if weld:
+        ng.interface.new_socket("Weld Distance", in_out="INPUT", socket_type="NodeSocketFloat")
     N, L = ng.nodes.new, ng.links.new
     gi, go = N("NodeGroupInput"), N("NodeGroupOutput")
     gi.location = (-900, 0)
@@ -197,28 +208,71 @@ def node_group(n_mats: int, normals: bool):
     imp.location = (-700, 0)
     L(gi.outputs["Path"], imp.inputs["Path"])
     geo, x = imp.outputs[0], -500
+    remove = []
+
+    def named(nm, data_type="FLOAT", y=-300):
+        na = N("GeometryNodeInputNamedAttribute")
+        na.data_type = data_type
+        na.inputs["Name"].default_value = nm
+        na.location = (x, y)
+        return na.outputs["Attribute"]
+
+    # materials first: faces keep them through the merge
+    if n_mats:
+        attr = named(ply_payload.MAT_ATTR) if n_mats > 1 else None
+        for i in range(n_mats):
+            sm = N("GeometryNodeSetMaterial")
+            sm.location = (x + 200 * (i + 1), 0)
+            L(geo, sm.inputs["Geometry"])
+            L(gi.outputs[f"Material {i}"], sm.inputs["Material"])
+            if attr is not None and i > 0:       # slot 0 on every face first: the slots keep the payload's order
+                cmp_ = N("FunctionNodeCompare")
+                cmp_.data_type, cmp_.operation = "FLOAT", "EQUAL"
+                cmp_.inputs["B"].default_value = float(i)
+                cmp_.inputs["Epsilon"].default_value = 0.25
+                cmp_.location = (x + 200 * (i + 1), -250)
+                L(attr, cmp_.inputs["A"])
+                L(cmp_.outputs[0], sm.inputs["Selection"])
+            geo = sm.outputs[0]
+        x += 200 * (n_mats + 1)
+        if attr is not None:
+            remove.append(ply_payload.MAT_ATTR)
+    corner_normal = None
     if normals == "free":
-        # seam normals (tileset.seam_normals): three float point attributes → free custom normals, as is
+        # seam normals (tileset.seam_normals): three float point attributes, captured per corner
         comb = N("ShaderNodeCombineXYZ")
         comb.location = (x, -250)
-        for i, (nm, axis) in enumerate(zip(ply_payload.FREE_NORMAL_ATTRS, "XYZ")):
-            na = N("GeometryNodeInputNamedAttribute")
-            na.data_type = "FLOAT"
-            na.inputs["Name"].default_value = nm
-            na.location = (x - 200, -200 - 120 * i)
-            L(na.outputs["Attribute"], comb.inputs[axis])
+        for nm, axis in zip(ply_payload.FREE_NORMAL_ATTRS, "XYZ"):
+            L(named(nm, y=-400), comb.inputs[axis])
+        cap = N("GeometryNodeCaptureAttribute")
+        cap.domain = "CORNER"
+        cap.capture_items.new("VECTOR", "Normal")
+        cap.location = (x + 200, 0)
+        L(geo, cap.inputs["Geometry"])
+        L(comb.outputs[0], cap.inputs["Normal"])
+        geo, corner_normal, x = cap.outputs["Geometry"], cap.outputs["Normal"], x + 400
+        remove += ply_payload.FREE_NORMAL_ATTRS
+    if weld:
+        # the copies of a vertex (snapped onto one position by tileset.weld) joined; corner attributes (UVMap,
+        # the captured normals) and face materials stay
+        mg = N("GeometryNodeMergeByDistance")
+        mg.location = (x + 200, 0)
+        try:
+            mg.inputs["Mode"].default_value = "All"
+        except (KeyError, TypeError):
+            mg.mode = "ALL"
+        L(geo, mg.inputs["Geometry"])
+        L(named(ply_payload.WELD_ATTR), mg.inputs["Selection"])
+        L(gi.outputs["Weld Distance"], mg.inputs["Distance"])
+        geo, x = mg.outputs[0], x + 400
+        remove.append(ply_payload.WELD_ATTR)
+    if corner_normal is not None:
         sn = N("GeometryNodeSetMeshNormal")
-        sn.mode, sn.domain = "FREE", "POINT"
+        sn.mode, sn.domain = "FREE", "CORNER"
         sn.location = (x + 200, 0)
         L(geo, sn.inputs["Mesh"])
-        L(comb.outputs[0], sn.inputs["Custom Normal"])
+        L(corner_normal, sn.inputs["Custom Normal"])
         geo, x = sn.outputs[0], x + 400
-        for nm in ply_payload.FREE_NORMAL_ATTRS:
-            rm = N("GeometryNodeRemoveAttribute")
-            rm.inputs["Name"].default_value = nm
-            rm.location = (x, 0)
-            L(geo, rm.inputs["Geometry"])
-            geo, x = rm.outputs[0], x + 200
     elif not normals:
         # the mesh path's look: smooth faces, edges sharper than the tile skirts split normals
         from . import SKIRT_SHARP_DEG
@@ -248,34 +302,12 @@ def node_group(n_mats: int, normals: bool):
         L(sf.outputs[0], se.inputs[0])
         L(nor.outputs[0], se.inputs["Shade Smooth"])
         geo, x = se.outputs[0], x + 600
-    if n_mats:
-        attr = None
-        if n_mats > 1:
-            attr = N("GeometryNodeInputNamedAttribute")
-            attr.data_type = "FLOAT"
-            attr.inputs["Name"].default_value = ply_payload.MAT_ATTR
-            attr.location = (x, -300)
-        for i in range(n_mats):
-            sm = N("GeometryNodeSetMaterial")
-            sm.location = (x + 200 * (i + 1), 0)
-            L(geo, sm.inputs["Geometry"])
-            L(gi.outputs[f"Material {i}"], sm.inputs["Material"])
-            if attr is not None and i > 0:       # slot 0 on every face first: the slots keep the payload's order
-                cmp_ = N("FunctionNodeCompare")
-                cmp_.data_type, cmp_.operation = "FLOAT", "EQUAL"
-                cmp_.inputs["B"].default_value = float(i)
-                cmp_.inputs["Epsilon"].default_value = 0.25
-                cmp_.location = (x + 200 * (i + 1), -250)
-                L(attr.outputs["Attribute"], cmp_.inputs["A"])
-                L(cmp_.outputs[0], sm.inputs["Selection"])
-            geo = sm.outputs[0]
-        x += 200 * (n_mats + 1)
-        if attr is not None:
-            rm = N("GeometryNodeRemoveAttribute")
-            rm.inputs["Name"].default_value = ply_payload.MAT_ATTR
-            rm.location = (x, 0)
-            L(geo, rm.inputs["Geometry"])
-            geo, x = rm.outputs[0], x + 200
+    for nm in remove:
+        rm = N("GeometryNodeRemoveAttribute")
+        rm.inputs["Name"].default_value = nm
+        rm.location = (x, 0)
+        L(geo, rm.inputs["Geometry"])
+        geo, x = rm.outputs[0], x + 200
     go.location = (x + 200, 0)
     L(geo, go.inputs[0])
     return ng
@@ -292,7 +324,7 @@ def placeholder_mesh(me, info) -> None:
 def attach(obj, info, materials) -> None:
     """The PLY modifier, first in the stack, reading this tile's file with its materials."""
     from . import _mod_input_set
-    ng = node_group(len(materials), info["normals"])
+    ng = node_group(len(materials), info["normals"], info.get("weld") is not None)
     mod = obj.modifiers.new(PLY_MOD, "NODES")
     mod.node_group = ng
     mod.show_expanded = False
@@ -304,8 +336,116 @@ def attach(obj, info, materials) -> None:
     for i, m in enumerate(materials):
         if m is not None:
             _mod_input_set(mod, ids[f"Material {i}"], m)
+    if info.get("weld") is not None:
+        _mod_input_set(mod, ids["Weld Distance"], float(info["weld"]))
     obj[PATH_PROP] = info["path"]
     obj[COUNT_PROP] = (int(info["n_v"]), int(info["n_f"]))
+
+
+# ── object pool ───────────────────────────────────────────────────────────────
+# Adding an object to the scene rebuilds the relations of the whole depsgraph at the next evaluation (~40 ms
+# for 700 tiles, measured), whatever else the tile costs. So PLY tiles are taken from a pool of objects made
+# while the view rests and nothing loads (one rebuild for the batch): eye-hidden, parented to the stream's
+# root, in its collection, with their PLY modifier and a fresh copy of the template material. Taking one sets
+# the file path, the bounds, the image and the matrix: an object update, no relations rebuild (12 ms of
+# evaluation instead of 42 for one tile among 700). Pool objects carry POOL_PROP and no tile_url, so the
+# streaming, eviction and the tools that look for tiles never see them; Stop and Clear delete the rest.
+# Only fresh pool objects are used, never evicted tiles: the tile hooks (clipping, relighting, x-ray, colour
+# correction) then meet a material exactly like a new tile's.
+POOL_PROP = "ogc3d_pool"
+POOL_TARGET = 32
+_pool = {}                        # (root name, collection name, normals variant, unlit) -> [object names]
+_wanted = set()                   # keys a build asked for: filled at rest
+
+
+def pool_key(root, coll, normals, unlit, weld=False) -> tuple:
+    return (root.name, coll.name, str(normals), bool(unlit), bool(weld))
+
+
+def pool_size(key=None) -> int:
+    if key is not None:
+        return len(_pool.get(key, ()))
+    return sum(len(v) for v in _pool.values())
+
+
+def pool_take(key):
+    """A pool object for this key, or None."""
+    _wanted.add(key)
+    names = _pool.get(key)
+    while names:
+        o = bpy.data.objects.get(names.pop())
+        if o is not None and POOL_PROP in o:
+            return o
+    return None
+
+
+def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET) -> int:
+    """Main thread, at rest: make objects until the key has n. Returns how many were made."""
+    from . import _material_from_payload, _pool_image, hide_new_tile
+    key = pool_key(root, coll, normals, unlit, weld)
+    names = _pool.setdefault(key, [])
+    made = 0
+    ng = node_group(1, normals, weld)
+    ids = {item.name: item.identifier for item in ng.interface.items_tree if getattr(item, "in_out", "") == "INPUT"}
+    from . import _mod_input_set
+    while len(names) < n:
+        me = bpy.data.meshes.new("OGC3D pool")
+        me.vertices.add(2)
+        mat = _material_from_payload({"name": "tile", "unlit": unlit}, _pool_image(), f"pool{id(me)}")
+        me.materials.append(mat)
+        o = bpy.data.objects.new("OGC3D pool", me)
+        o[POOL_PROP] = 1
+        coll.objects.link(o)
+        o.parent = root
+        from mathutils import Matrix
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        mod = o.modifiers.new(PLY_MOD, "NODES")
+        mod.node_group = ng
+        mod.show_expanded = False
+        _mod_input_set(mod, ids["Material 0"], mat)
+        hide_new_tile(o, True, coll)
+        o.select_set(False)
+        names.append(o.name)
+        made += 1
+    return made
+
+
+def pool_clear() -> int:
+    """Delete every pool object (and its mesh and material)."""
+    ids = []
+    for names in _pool.values():
+        for nm in names:
+            o = bpy.data.objects.get(nm)
+            if o is not None and POOL_PROP in o:
+                ids.append(o)
+                if o.data is not None:
+                    ids.append(o.data)
+                    ids.extend(m for m in o.data.materials if m is not None)
+    _pool.clear()
+    _wanted.clear()
+    if ids:
+        bpy.data.batch_remove(ids)
+    return len(ids)
+
+
+def pool_forget() -> None:
+    """A file was loaded: the names belong to the old one."""
+    _pool.clear()
+    _wanted.clear()
+
+
+def pool_wanted() -> list:
+    """(root, collection, normals, unlit, weld) of the keys builds asked for whose objects still exist."""
+    out = []
+    for key in list(_wanted):
+        root, coll = bpy.data.objects.get(key[0]), bpy.data.collections.get(key[1])
+        if root is None or coll is None:
+            _wanted.discard(key)
+            _pool.pop(key, None)
+            continue
+        normals = "free" if key[2] == "free" else key[2] == "True"
+        out.append((root, coll, normals, key[3], key[4]))
+    return out
 
 
 def is_ply(obj) -> bool:

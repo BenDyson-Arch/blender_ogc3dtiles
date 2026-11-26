@@ -232,10 +232,11 @@ class OGC3DTilesPreferences(AddonPreferences):
         default=4, min=1, max=16)
     nav_build_ms: FloatProperty(
         name="Build ms While Navigating",
-        description="While the view moves (and 0.3 s after), tile building gets this many "
-                    "milliseconds per tick instead of the Imports per Tick budget, so orbiting "
-                    "stays fluid; loading catches up once the view rests. 0 = no change. Live",
-        default=8.0, min=0.0, max=200.0)
+        description="While the view moves (and 0.3 s after), streaming does no main-thread work at all "
+                    "(0, the default): orbiting costs what it costs without tiles, and the view refines once "
+                    "it rests. Above 0: the tiles are selected again twice a second while the view moves, "
+                    "and get this many milliseconds to build. Live",
+        default=0.0, min=0.0, max=200.0)
     max_elements_m: FloatProperty(
         name="Max Points / Vertices (M)",
         description="Beta. Cap, in millions, on the points and mesh vertices shown, all tilesets "
@@ -287,6 +288,14 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Key of Bing Maps raster overlays that have none of their own. Kept in your "
                     "preferences, not in the .blend file",
         subtype="PASSWORD", default="")
+    share_vertices: BoolProperty(
+        name="Share Vertices Within Tiles",
+        description="Build each tile with one vertex per position: glTF splits a vertex into copies at every "
+                    "texture seam, hard edge and material boundary, which cuts a tile into islands for smooth "
+                    "shading and anything per vertex. UVs, normals and materials go per face corner and face "
+                    "instead; vertices are never shared between tiles. Copies with different vertex colours "
+                    "stay apart. Off: the tiles' vertices as the file has them. Applies at the next Start",
+        default=True)
     seam_normals: BoolProperty(
         name="Smooth Normals Across Seams",
         description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
@@ -359,6 +368,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row = col.row()
         row.active = self.direct_mesh
         row.prop(self, "seam_normals")
+        row = col.row()
+        row.active = self.direct_mesh
+        row.prop(self, "share_vertices")
         col.separator()
         col.prop(self, "imports_per_tick")
         col.prop(self, "nav_build_ms")

@@ -20,6 +20,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import time
 import os
 import queue
 import struct
@@ -36,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.3"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.4"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -942,13 +943,28 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if coll is None:
         coll = root.users_collection[0] if root.users_collection else ensure_collection(scene)
     ply = ply_tiles.claim(payload) if ply_tiles.enabled() else None
+    nrm, cols = payload.get("normals"), payload.get("colors")
     if ply is None:
         ply_tiles.discard(payload)
         V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
         F = np.ascontiguousarray(payload["faces"], dtype=np.int32)
+        weld = payload.get("weld")              # duplicate vertices welded (tileset.weld): its vertices, its faces
+        if weld is not None and len(weld["faces"]) == len(F):
+            rep = weld["rep"]
+            n0 = len(V)
+            V = np.ascontiguousarray(V[rep])
+            F = np.ascontiguousarray(weld["faces"], dtype=np.int32)
+            nrm = nrm[rep] if nrm is not None and len(nrm) == n0 else nrm
+            cols = cols[rep] if cols is not None and len(cols) == n0 else cols
         n_v, n_f = len(V), len(F)
     else:
         n_v, n_f = ply["n_v"], ply["n_f"]
+    if ply is not None:
+        r = _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden,
+                          image_cache if image_cache is not None else {})
+        if r is not None:
+            clock.done("ply")
+            return r
     me = bpy.data.meshes.new(_short_name(key))
     data_names = [me.name]
     if ply is not None:
@@ -977,7 +993,6 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if ply is None:
         me.update(calc_edges=True)
         me.validate(verbose=False)
-    nrm = payload.get("normals")
     if ply is not None:
         pass                                    # normals, UVs, colours and sharp edges come from the node group
     elif n_f and nrm is not None and len(nrm) == n_v:
@@ -1010,7 +1025,6 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         layer.data.foreach_set("vector", np.ascontiguousarray(ouv, dtype=np.float32).ravel())
     if payload.get("splats"):
         _store_splat_attributes(me, payload)
-    cols = payload.get("colors")
     if cols is not None and len(cols) == n_v and ply is None:
         attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
         attr.data.foreach_set("color", np.ascontiguousarray(cols, dtype=np.float32).ravel())
@@ -1086,6 +1100,79 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     hide_new_tile(obj, hidden, coll)
     obj.select_set(False)
     clock.done("ply" if ply is not None else ("mesh" if n_f else None))
+    return obj.name, data_names
+
+
+_POOL_IMAGE = ".OGC3D pool image"
+
+
+def _pool_image():
+    """The 1 x 1 image of pool materials until a tile gets its own."""
+    img = bpy.data.images.get(_POOL_IMAGE)
+    if img is None:
+        img = bpy.data.images.new(_POOL_IMAGE, 1, 1)
+    return img
+
+
+def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, image_cache):
+    """A PLY tile from the object pool (``ply_tiles``, "object pool"): one textured material, nothing else.
+    Returns (object name, data names) or None (no pool object: the caller builds one)."""
+    from mathutils import Matrix
+
+    from . import ply_tiles
+    mats = payload.get("materials") or []
+    images = payload.get("images") or {}
+    if len(mats) != 1 or mats[0].get("image") is None or images.get(mats[0]["image"]) is None:
+        return None
+    if payload.get("splats") or payload.get("points") or payload.get("features"):
+        return None
+    mp = mats[0]
+    obj = ply_tiles.pool_take(ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")),
+                                                 ply.get("weld") is not None))
+    if obj is None:
+        return None
+    me = obj.data
+    lo, hi = ply["bounds"]
+    me.vertices.foreach_set("co", [*lo, *hi])            # the bounds before the first evaluation
+    me.update()
+    mat = me.materials[0]
+    ii = mp["image"]
+    ck = (key, ii)
+    img = image_cache.get(ck)
+    data_names = [me.name, mat.name]
+    if img is None:
+        img = _image_from_payload(images[ii], key)
+        image_cache[ck] = img
+        data_names.append(img.name)
+    tex = _node_of_type(mat.node_tree, "TEX_IMAGE")
+    if tex is not None:
+        tex.image = img
+    mat.use_backface_culling = not mp.get("double_sided", True)
+    del obj[ply_tiles.POOL_PROP]
+    # named after its tile like any other: records hold object names, and a freed pool name is given to the
+    # next pool object made
+    obj.name = _short_name(key)
+    obj["tile_url"] = key
+    tile_meta = _tileset_metadata_import().by_content.get(key.split("?", 1)[0])
+    if tile_meta:
+        obj[TILE_META_PROP] = json.dumps(tile_meta, separators=(",", ":"))
+    obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
+    mod = obj.modifiers.get(ply_tiles.PLY_MOD)
+    ng = mod.node_group
+    ids = {it.name: it.identifier for it in ng.interface.items_tree if getattr(it, "in_out", "") == "INPUT"}
+    _mod_input_set(mod, ids["Path"], ply["path"])
+    if ply.get("weld") is not None:
+        _mod_input_set(mod, ids["Weld Distance"], float(ply["weld"]))
+    obj[ply_tiles.PATH_PROP] = ply["path"]
+    obj[ply_tiles.COUNT_PROP] = (int(ply["n_v"]), int(ply["n_f"]))
+    obj.update_tag()
+    if getattr(scene.ogc3dtiles, "auto_relight", False):
+        from ..materials import apply_relight
+        apply_relight(mat)
+    _new_tile_hooks(scene, [obj], [mat])
+    from .. import xray
+    xray.new_tiles(scene, [obj])
+    hide_new_tile(obj, hidden, coll)
     return obj.name, data_names
 
 
@@ -1928,22 +2015,20 @@ def apply_point_scale(scale: float) -> None:
 #   Points and splats keep hide_viewport: their Geometry Nodes depend on the view (eye proxy, view direction),
 #   so evaluated while hidden they would re-evaluate on every view change.
 # Renders do not see the eye: ``hide_render`` still follows the tile, but each change of it rebuilds the
-# depsgraph relations (~30 ms for 1000 objects), so changes are queued and applied together by
-# ``flush_render_visibility``: before a render (the renders that wait for tiles, and render_init on the main
-# thread), at Stop, and while the view rests once no tile changed for RENDER_FLUSH_S (or the oldest queued
-# change is RENDER_STALE_S old). A new tile gets its hide_render at once.
+# depsgraph relations (~25 ms for 1000 objects, the viewport does not even use it), so changes are queued and
+# written together by ``flush_render_visibility``: before a render on the main thread (command line, scripts,
+# the renders that wait for tiles), at Stop, and once the streams have settled (nothing loading, no tile shown
+# or hidden for RENDER_SETTLE_S, the view at rest): one rebuild per settle, none while tiles stream in.
+# Writing the flag without its RNA update (``foreach_set``) would cost nothing, but a render then does not see
+# the tiles shown that way (their view-layer bases are only re-synced by the update; tested on 5.3), so it is
+# not used. F12 starts on the render job's thread, where nothing may be written: it sees the flags of the last
+# settle (or of the wait for tiles).
 AUDIT_PERIOD_S = 2.0
-RENDER_FLUSH_S = 2.0          # flushed once no tile has changed visibility for this long...
-RENDER_STALE_S = 10.0         # ...or once the oldest queued change is this old (tiles streaming in at rest)
+RENDER_SETTLE_S = 2.0
+_render_changed = [0.0]       # time.monotonic() of the last queued change
 _render_pending = {}          # object name -> hide_render it must get
-_render_queued = {"first": 0.0, "last": 0.0}   # monotonic time of the oldest and newest queued change
 _layers = {"sig": None, "t": 0.0, "by_coll": {}}
 _tile_coll = {}               # tile object name -> name of the collection it was built into
-
-
-def _monotonic() -> float:
-    import time
-    return time.monotonic()
 
 
 def _view_dependent(o) -> bool:
@@ -2004,12 +2089,14 @@ def _hide_viewport(o, hidden: bool, layers=None) -> None:
 
 
 def hide_new_tile(o, hidden: bool, coll=None) -> None:
-    """A tile just built (linked to its collection ``coll``): hidden in the viewport and in renders at once."""
+    """A tile just built (linked to its collection ``coll``), or a pool object: hidden in the viewport and in
+    renders at once."""
     if coll is not None and bpy.data.collections.get(coll.name) == coll:   # not a scene's master collection
         _tile_coll[o.name] = coll.name
     _hide_viewport(o, hidden)
     _render_pending.pop(o.name, None)
-    o.hide_render = hidden
+    if o.hide_render != hidden:               # a new object rebuilds the relations anyway
+        o.hide_render = hidden
 
 
 def tile_shown(o) -> bool:
@@ -2029,14 +2116,11 @@ def set_tile_visible(holder_name: str, visible: bool) -> None:
     # scans every object of the file)
     objs = (holder, *holder.children_recursive) if holder.type == "EMPTY" else (holder,)
     layers = tile_view_layers(holder)
-    now = _monotonic()
     for o in objs:
         _hide_viewport(o, hidden, layers)
         if o.hide_render != hidden:
-            if not _render_pending:
-                _render_queued["first"] = now
-            _render_queued["last"] = now
             _render_pending[o.name] = hidden
+            _render_changed[0] = time.monotonic()
         else:
             _render_pending.pop(o.name, None)
 
@@ -2046,12 +2130,8 @@ def render_visibility_pending() -> int:
 
 
 def render_flush_due(now: float) -> bool:
-    """Queued hide_render changes are due (``now``: time.monotonic()): every flush rebuilds the relations of
-    the whole depsgraph (~50 ms for 750 tiles), so not every RENDER_FLUSH_S while tiles keep streaming in,
-    only once they rest or the oldest change waited RENDER_STALE_S."""
-    if not _render_pending:
-        return False
-    return now - _render_queued["last"] >= RENDER_FLUSH_S or now - _render_queued["first"] >= RENDER_STALE_S
+    """Queued hide_render changes and none for RENDER_SETTLE_S (``now``: time.monotonic())."""
+    return bool(_render_pending) and now - _render_changed[0] >= RENDER_SETTLE_S
 
 
 def flush_render_visibility() -> int:
@@ -2215,6 +2295,8 @@ def _upgrade_points_groups(_dummy=None):
     _render_pending.clear()                          # names of the file that was open before
     _layers.update(sig=None, by_coll={})
     _tile_coll.clear()
+    from . import ply_tiles
+    ply_tiles.pool_forget()
     try:
         for display, name in _GROUP_FOR_MODE.items():
             if bpy.data.node_groups.get(name) is not None:
