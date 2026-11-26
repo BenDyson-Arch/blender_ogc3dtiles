@@ -382,6 +382,15 @@ class _GlbPreparer:
         if not load_result or self._retired:
             return None
         try:
+            uid = raster_tile.overlay.name
+        except Exception:                     # noqa: BLE001
+            uid = ""
+        from ..overlays import is_clip_uid
+        if not is_clip_uid(uid):
+            # decoded pixels as they are: written into each tile material's own image at attach (overlays.
+            # attach_pixels), so no image is made or packed here and none is assigned per tile
+            return {"pixels": load_result["pixels"], "w": load_result["w"], "h": load_result["h"]}
+        try:
             import bpy  # noqa: PLC0415
             name = "OGC3D Overlay %s" % self._owner._next_id()
             img = bpy.data.images.new(name, load_result["w"], load_result["h"], alpha=True)
@@ -446,7 +455,7 @@ class _GlbPreparer:
             uid = ""
         with self._owner._lock:
             self._owner._overlay_events.append(
-                ("attach", key, int(tex_id), uid, main_res["image"],
+                ("attach", key, int(tex_id), uid, main_res["image"] if "image" in main_res else main_res,
                  (float(translation[0]), float(translation[1])),
                  (float(scale[0]), float(scale[1]))))
 
@@ -462,7 +471,7 @@ class _GlbPreparer:
             self._owner._overlay_events.append(("detach", key, int(tex_id), uid))
 
     def free_raster(self, raster_tile, load_result, main_result):
-        if main_result:
+        if main_result and "image" in main_result:
             with self._owner._lock:
                 self._owner._overlay_events.append(("free", main_result["image"]))
 

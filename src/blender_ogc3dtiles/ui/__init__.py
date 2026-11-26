@@ -76,7 +76,7 @@ def _refresh_cesium_status():
 
 # ── Stream state ──────────────────────────────────────────────────────────────
 class _Rec:
-    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef")
+    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef", "hidden_t", "parked")
 
     def __init__(self, holder, data, tile=None):
         self.count = -1         # points + vertices, counted when the cap first needs it
@@ -86,6 +86,8 @@ class _Rec:
         self.last_wanted = time.monotonic()
         self.visible = False
         self.tile = tile
+        self.hidden_t = self.last_wanted     # since when hidden (built hidden)
+        self.parked = False     # out of the depsgraph (io.park_tile)
 
 
 def _new_stream(key, name, url, token, max_sse) -> dict:
@@ -1839,25 +1841,44 @@ CAP_STUCK_STEPS = 4
 
 POOL_REST_S = 0.25          # at rest: a batch every this often until the pool is full
 POOL_MOVING_S = 0.5         # while the view moves: a batch at most this often, and only when running low
+POOL_MAX_BATCH = 64         # after misses (~0.3 ms per object made)
+
+
+def _overlay_slots(root) -> list:
+    """(uid, order) of the raster overlays (not clipping masks) of the stream whose root this is."""
+    from ..overlays import is_clip_uid
+    props = bpy.context.scene.ogc3dtiles
+    order_for = _overlay_order_lookup(props)
+    for st in _state["streams"].values():
+        if st.get("root_obj") == root.name:
+            return [(sp["uid"], order_for(sp["uid"])) for sp in (st.get("overlays") or [])
+                    if not is_clip_uid(sp["uid"])]
+    return []
 
 
 def _pool_upkeep(now, pending, moving=False) -> None:
     """PLY tile objects made ahead (io.ply_tiles, "object pool"). A tile taken from the pool costs ~5 ms of
     evaluation, one built new ~17 ms in Solid and ~31 ms in Material Preview (relations rebuild, new
     material), so the pool is kept full: at rest a batch of POOL_BATCH every POOL_REST_S until POOL_TARGET,
-    while the view moves a batch only when fewer than POOL_BATCH are left. Each batch is one rebuild."""
+    while the view moves a batch only when fewer than POOL_BATCH are left. Each batch is one rebuild. Tiles
+    that found the pool empty (built new, a rebuild each tick they come) get a bigger batch at once: two
+    objects per miss, up to POOL_MAX_BATCH."""
     from ..io import ply_tiles
     if not ply_tiles.enabled():
         return
-    if now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S):
+    misses = ply_tiles.POOL_STATS["miss"] - _state.get("pool_miss_seen", 0)
+    if not misses and now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S):
         return
-    for root, coll, normals, unlit, weld in ply_tiles.pool_wanted():
-        key = ply_tiles.pool_key(root, coll, normals, unlit, weld)
+    _state["pool_miss_seen"] = ply_tiles.POOL_STATS["miss"]
+    batch = min(POOL_MAX_BATCH, ply_tiles.POOL_BATCH + 2 * max(0, misses))
+    for root, coll, normals, unlit, weld, overlays in ply_tiles.pool_wanted():
+        key = ply_tiles.pool_key(root, coll, normals, unlit, weld, overlays)
         have = ply_tiles.pool_size(key)
-        if have < (2 * ply_tiles.POOL_BATCH if moving else ply_tiles.POOL_TARGET):
+        if have < (2 * ply_tiles.POOL_BATCH if moving and not misses else ply_tiles.POOL_TARGET):
             _state["pool_t"] = now
             ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld,
-                                n=min(ply_tiles.POOL_TARGET, have + ply_tiles.POOL_BATCH))
+                                n=min(ply_tiles.POOL_TARGET, have + batch),
+                                overlays=overlays, slots=_overlay_slots(root) if overlays else ())
             return                                   # one batch per tick
 
 
@@ -1867,6 +1888,7 @@ def _visibility_upkeep(now, pending, moving=False) -> None:
     hide_render changes go in once the streams have settled (nothing loading, no change for
     io.RENDER_SETTLE_S, the view at rest): one relations rebuild per settle."""
     from .. import io as _io
+    _park_upkeep(now, pending, moving)
     if moving:
         return
     if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
@@ -1877,6 +1899,34 @@ def _visibility_upkeep(now, pending, moving=False) -> None:
             _state["last_change_t"] = now
     if pending == 0 and _io.render_flush_due(now):
         _io.flush_render_visibility()
+
+
+PARK_AFTER_S = 5.0          # hidden this long: out of the depsgraph (io.park_tile)
+PARK_PERIOD_S = 2.0         # a batch at most this often (one relations rebuild each)
+PARK_MIN = 32               # while tiles load or the view moves, only batches at least this big
+
+
+def _park_upkeep(now, pending, moving) -> None:
+    """Tiles hidden for PARK_AFTER_S leave the depsgraph (io, "parked tiles"): every evaluation, even of one
+    new tile, walks every object of the depsgraph, eye-hidden ones included (~6 us per textured tile object,
+    measured on 5.3), so with cesium keeping many more tiles loaded than shown, each new tile cost more the
+    longer one streamed. Parking costs one relations rebuild per batch; showing a parked tile again costs one
+    too, and a re-import of its PLY file. cesium-native streams only."""
+    if now - _state.get("park_t", 0.0) < PARK_PERIOD_S:
+        return
+    due = [rec for st in _state["streams"].values() if st.get("backend") is not None and st["mode"] == "native"
+           for rec in st["tiles"].values()
+           if not rec.visible and not rec.parked and now - rec.hidden_t >= PARK_AFTER_S]
+    if not due or (len(due) < PARK_MIN and (moving or pending)):
+        return
+    _state["park_t"] = now
+    from .. import io as _io
+    for rec in due:
+        _io.park_tile(rec.holder)
+        rec.parked = True
+    from ..tileset import timeline
+    if timeline.on():
+        timeline.add("park", "", (len(due),))
 
 
 def _elements(holder_name) -> int:
@@ -2122,8 +2172,10 @@ def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
         if vis or (rec.tile is not None and id(rec.tile) in keep_ids):
             rec.last_wanted = now
         if vis != rec.visible:
-            set_tile_visible(rec.holder, vis)
+            set_tile_visible(rec.holder, vis)       # a parked tile shown goes back into the depsgraph
             rec.visible = vis
+            rec.hidden_t = now
+            rec.parked = False
             changed = True
             st.setdefault("vis_changed", set()).add(k)
             if timeline.on():
