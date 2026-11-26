@@ -1921,16 +1921,13 @@ def _navigating(st, now) -> bool:
 
 
 # ── main-thread budget ───────────────────────────────────────────────────────
-# While the view moves, the streams do nothing on the main thread (no selection, no builds, no deletions):
-# orbiting costs what it costs without the add-on, and the view refines once it rests. "Build ms while
-# navigating" > 0 allows a selection every NAV_SELECT_S with that build budget instead.
-# At rest, tile work (builds, and the depsgraph evaluation of the new tiles, done in the tick so the next
-# redraw does not pay it) gets the frame's headroom: FRAME_TARGET_MS minus the measured 3D view draw time,
-# at least MIN_BUDGET_MS, at most the Imports / tick budget. Builds stop when the build time plus the
-# evaluation time predicted from the last ticks reaches it.
+# Tile work (builds, and the depsgraph evaluation of the new tiles, done in the tick so the next redraw does
+# not pay it) gets the frame's headroom: FRAME_TARGET_MS minus the measured 3D view draw time, at least
+# MIN_BUDGET_MS, at most the Imports / tick budget. Builds stop when the build time plus the evaluation time
+# predicted from the last ticks reaches it. While the view moves (and NAV_SETTLE_S after) the selection
+# follows the view as at rest, and "Build ms while navigating" (> 0) caps the budget further, as upstream.
 FRAME_TARGET_MS = 16.7
 MIN_BUDGET_MS = 2.0
-NAV_SELECT_S = 0.5
 FAST_INTERVAL = 0.02        # modal timer while tiles fill in at rest
 _ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None}
 
@@ -1970,14 +1967,12 @@ def _moving(st, now) -> bool:
 
 
 def _work_budget_ms(props, moving: bool) -> float:
-    """Main-thread ms for tile work this tick; 0 = none."""
+    """Main-thread ms for tile work this tick."""
     full = max(4.0, 12.0 * props.imports_per_tick)
-    if moving:
-        return min(full, float(getattr(props, "nav_build_ms", 0.0)))
     draw = _ftime["draw_ema"]
-    if bpy.app.background or draw is None:
-        return full
-    return min(full, max(MIN_BUDGET_MS, FRAME_TARGET_MS - draw))
+    head = full if (bpy.app.background or draw is None) else min(full, max(MIN_BUDGET_MS, FRAME_TARGET_MS - draw))
+    nav = float(getattr(props, "nav_build_ms", 0.0))
+    return min(head, nav) if moving and nav > 0 else head
 
 
 def _build_share(st) -> float:
@@ -2112,15 +2107,9 @@ def _tick_python(scene, props, st, now) -> bool:
         st["ready"].append((tile, res.parts, res.payloads))
         changed = True
 
-    # 2. budgeted imports: nothing while the view moves (unless Build ms while navigating), else the frame's
-    #    headroom (see "main-thread budget"); always one at least
-    moving = _moving(st, now)
-    budget = _work_budget_ms(props, moving)
-    if moving and (budget <= 0 or now - st.get("nav_sel_t", 0.0) < NAV_SELECT_S):
-        st["pending"] = dm.inflight + len(st["ready"])
-        return changed
-    if moving:
-        st["nav_sel_t"] = now
+    # 2. budgeted imports: the frame's headroom (see "main-thread budget"), capped by Build ms while
+    #    navigating while the view moves; always one at least
+    budget = _work_budget_ms(props, _moving(st, now))
     imported = 0
     enu = _enu_from_ecef(props, st)
     root_obj, coll = _root_and_coll(scene, st)
@@ -2287,14 +2276,9 @@ def _make_native_builder(scene, props, st):
 def _tick_native(scene, props, st, now) -> bool:
     backend, tiles = st["backend"], st["tiles"]
     changed = False
-    # nothing while the view moves (unless Build ms while navigating: a selection every NAV_SELECT_S), else
-    # the frame's headroom; cesium-native's own time limit bounds our builds inside update_view
-    moving = st.get("frame_set") and _moving(st, now)
-    budget = _work_budget_ms(props, moving)
-    if moving and (budget <= 0 or now - st.get("nav_sel_t", 0.0) < NAV_SELECT_S):
-        return False
-    if moving:
-        st["nav_sel_t"] = now
+    # the frame's headroom (see "main-thread budget"); cesium-native's own time limit bounds our builds inside
+    # update_view
+    budget = _work_budget_ms(props, bool(st.get("frame_set")) and _moving(st, now))
     build_limit = max(0.5, budget * _build_share(st))
     if hasattr(backend, "set_main_thread_budget") and _state["origin_set"]:
         backend.set_main_thread_budget(build_limit)
