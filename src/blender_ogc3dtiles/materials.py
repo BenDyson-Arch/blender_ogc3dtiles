@@ -450,8 +450,9 @@ def apply_backface(mat, mode: str) -> None:
         cull = True
     else:
         cull = bool(mat[BACKFACE_ORIGINAL])
-    mat.use_backface_culling = cull
-    if hasattr(mat, "use_backface_culling_shadow"):
+    if mat.use_backface_culling != cull:          # each write updates the material (EEVEE rebuilds it)
+        mat.use_backface_culling = cull
+    if hasattr(mat, "use_backface_culling_shadow") and mat.use_backface_culling_shadow != cull:
         mat.use_backface_culling_shadow = cull
 
 

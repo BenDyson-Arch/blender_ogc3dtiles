@@ -102,6 +102,8 @@ def freeze(context, merge=True) -> list:
             for n in (c.node_tree.nodes if c.node_tree else ()):
                 if n.type == "TEX_IMAGE" and n.image is not None:
                     if n.image.name not in imgs:
+                        from .io import pack_pixel_images
+                        pack_pixel_images([n.image])            # written from decoded pixels: packed first
                         imgs[n.image.name] = n.image.copy()
                     n.image = imgs[n.image.name]
             mats[m.name] = c

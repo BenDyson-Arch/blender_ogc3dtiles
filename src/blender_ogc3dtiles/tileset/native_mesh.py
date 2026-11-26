@@ -264,11 +264,38 @@ def _asset_pixels(asset):
         return None
 
 
+PIXELS = {"enabled": False}     # images as decoded pixels for the main thread to write (PLY tiles: object pool)
+PIXELS_MAX = 1024 * 1024        # larger images keep the packed path: their float32 pixels would be 16 MB+
+
+
+def pixels_rgba(px) -> np.ndarray:
+    """(h, w, c) uint8, top row first → float32 RGBA bottom row first, flattened: ``Image.pixels.foreach_set``
+    of a byte (sRGB) image stores exactly these bytes."""
+    h, w, c = px.shape
+    out = np.empty((h, w, 4), np.float32)
+    src = px[::-1]
+    if c >= 3:
+        out[..., :3] = src[..., :3]
+    else:
+        out[..., :3] = src[..., :1]
+    out[..., 3] = src[..., 3] if c == 4 else (src[..., 1] if c == 2 else 255)
+    out *= np.float32(1.0 / 255.0)
+    return out.reshape(-1)
+
+
 def _image_payload(cs, model, image_index: int):
     img = model.images[image_index]
     mime = (img.mime_type or "").lower()
     name = img.name or f"image_{image_index}"
     asset = _val(img.asset)
+    # 0. cesium-native's decoded pixels, as is: the main thread writes them into an image it already has (the
+    #    object pool's), which costs no relations rebuild and no new material (io._build_pooled)
+    if PIXELS["enabled"] and asset is not None and int(asset.compressed_pixel_format) == 0 \
+            and int(asset.width) * int(asset.height) <= PIXELS_MAX:
+        px = _asset_pixels(asset)
+        if px is not None:
+            h, w = px.shape[:2]
+            return {"name": name, "kind": "pixels", "w": int(w), "h": int(h), "px": pixels_rgba(px)}
     # 1. original compressed bytes still in the buffer → pack as a file (fast). A PNG of PLY tiles is packed
     #    as a stored PNG of cesium-native's decoded pixels instead (see STORED_PNG_MAX_PIXELS): same pixels,
     #    decoded ~5x faster by Blender

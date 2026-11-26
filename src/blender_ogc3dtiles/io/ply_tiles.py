@@ -68,6 +68,8 @@ def configure() -> bool:
     from . import addon_pref
     on = bool(addon_pref("ply_tiles", True) and addon_pref("direct_mesh", True) and available())
     ply_payload.configure(on, session_dir() if on else None)
+    from ..tileset import native_mesh
+    native_mesh.PIXELS["enabled"] = on        # decoded pixels for the object pool's images
     reset_stats()
     cleanup()
     return on
@@ -353,9 +355,11 @@ def attach(obj, info, materials) -> None:
 # Only fresh pool objects are used, never evicted tiles: the tile hooks (clipping, relighting, x-ray, colour
 # correction) then meet a material exactly like a new tile's.
 POOL_PROP = "ogc3d_pool"
-POOL_TARGET = 32
+POOL_TARGET = 256           # objects per pool key: ~64 MB of 256 px images while unused
+POOL_BATCH = 16             # made per tick (one relations rebuild each)
 _pool = {}                        # (root name, collection name, normals variant, unlit) -> [object names]
 _wanted = set()                   # keys a build asked for: filled at rest
+POOL_STATS = {"hit": 0, "miss": 0, "made": 0}
 
 
 def pool_key(root, coll, normals, unlit, weld=False) -> tuple:
@@ -407,6 +411,7 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET) -> i
         o.select_set(False)
         names.append(o.name)
         made += 1
+    POOL_STATS["made"] += made
     return made
 
 
@@ -420,7 +425,11 @@ def pool_clear() -> int:
                 ids.append(o)
                 if o.data is not None:
                     ids.append(o.data)
-                    ids.extend(m for m in o.data.materials if m is not None)
+                    for m in o.data.materials:
+                        if m is not None:
+                            ids.append(m)
+                            ids.extend(n.image for n in (m.node_tree.nodes if m.node_tree else ())
+                                       if n.type == "TEX_IMAGE" and n.image is not None)
     _pool.clear()
     _wanted.clear()
     if ids:
