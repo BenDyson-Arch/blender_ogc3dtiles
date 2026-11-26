@@ -74,6 +74,35 @@ def test_seams_take_the_mesh_path(tmp_path):
     assert ply_payload.write(_payload(materials=two, face_mat=np.array([0, 0, 1])), str(tmp_path / "c.ply")) is None
 
 
+def test_raster_overlay_coordinates(tmp_path):
+    """Overlay texture coordinates per vertex (vert_overlay_uvs) make an overlay tile eligible; each overlay id
+    becomes two vertex properties, following the vertices when seam normals split them."""
+    p = _payload()
+    ouv = np.arange(10, dtype=np.float32).reshape(5, 2) / 10
+    corner = ouv[p["faces"].reshape(-1)]
+    assert ply_payload.ineligible(_payload(overlay_uvs={3: corner})) == "overlay_uvs"
+    assert ply_payload.ineligible(_payload(overlay_uvs={3: corner}, vert_overlay_uvs={3: ouv[:4]})) == "overlay_uvs"
+    assert ply_payload.ineligible(_payload(overlay_uvs={3: corner}, vert_overlay_uvs={2: ouv})) == "overlay_uvs"
+    q = _payload(overlay_uvs={3: corner}, vert_overlay_uvs={3: ouv})
+    assert ply_payload.ineligible(q) is None
+    info = ply_payload.write(q, str(tmp_path / "o.ply"))
+    _h, vert, _f = _read(info["path"])
+    u, v = ply_payload.overlay_attrs(3)
+    assert vert.dtype.names[-2:] == (u, v) and info["overlays"] == (3,)
+    assert np.allclose(np.stack([vert[u], vert[v]], 1), ouv)
+    # seam normals: a vertex per distinct corner normal, the overlay coordinates copied with it
+    cn = np.tile(np.array([[0, 0, 1]], np.float32), (9, 1))
+    cn[6:] = (0, 0.6, 0.8)                  # the third face's corners: vertices 1 and 2 get a second copy
+    info = ply_payload.write(_payload(overlay_uvs={3: corner}, vert_overlay_uvs={3: ouv}, corner_normals=cn),
+                             str(tmp_path / "s.ply"))
+    _h, vert, face = _read(info["path"])
+    assert info["n_v"] == 7 and info["normals"] == "free"
+    pos = np.stack([vert["x"], vert["y"], vert["z"]], 1)
+    want = {tuple(map(float, c)): tuple(map(float, o)) for c, o in zip(q["verts"], ouv)}
+    got = np.stack([vert[u], vert[v]], 1)
+    assert all(np.allclose(got[k], want[tuple(map(float, pos[k]))]) for k in range(7))
+
+
 def test_material_per_vertex(tmp_path):
     V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [5, 0, 0], [6, 0, 0], [5, 1, 0]], np.float32)
     F = np.array([[0, 1, 2], [3, 4, 5]], np.int32)

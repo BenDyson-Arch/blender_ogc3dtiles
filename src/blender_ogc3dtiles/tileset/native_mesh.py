@@ -16,6 +16,8 @@ Payload layout
   "faces":  (F,3) int32    — triangle vertex indices (empty for point clouds)
   "uvs":    (F*3,2) float32 or None  — per-loop, v flipped for Blender
   "vert_uvs": (N,2) float32 or None — the same UVs per vertex (uvs == vert_uvs[faces]), for PLY tiles
+  "overlay_uvs": {id: (F*3,2) float32} or None — raster overlay texture coordinates per loop
+  "vert_overlay_uvs": {id: (N,2) float32} or None — the same per vertex, for PLY tiles
   "colors": (N,4) float32 or None   — vertex colours (point clouds)
   "face_mat": (F,) int32   — material slot per face
   "points": bool           — True when every primitive is POINTS
@@ -547,6 +549,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
     vert_uvs = []             # per primitive, aligned with verts: the UVs per vertex (PLY tiles)
     overlay_uvs = {}          # texture coordinate id -> [per-primitive loop uv]
     overlay_missing = set()   # ids some primitive lacks: dropped at the end
+    vert_overlays = {}        # texture coordinate id -> [per-primitive per-vertex uv] (PLY tiles)
     n_tri_prims = 0
     point_overlays = {}       # texture coordinate id -> [per-primitive point uv]
     n_point_prims = 0
@@ -649,6 +652,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         seen = set()
         for tid, ouv in _overlay_coords(cs, model, prim, n, overlay_missing):
             overlay_uvs.setdefault(tid, []).append(ouv[tris.reshape(-1)])
+            vert_overlays.setdefault(tid, []).append(np.asarray(ouv, np.float32))
             seen.add(tid)
         for tid in overlay_uvs:
             if tid not in seen:
@@ -716,6 +720,10 @@ def extract_mesh_payload(cs, model, read_metadata=False):
                          if len(parts) == n_point_prims} or None) if all_points else
                        ({tid: np.concatenate(parts) for tid, parts in overlay_uvs.items()
                          if tid not in overlay_missing and len(parts) == n_tri_prims} or None),
+        # the same per vertex, when every primitive is a triangle primitive that has them (PLY tiles)
+        "vert_overlay_uvs": (None if all_points or len(verts) != n_tri_prims else
+                             ({tid: np.concatenate(parts) for tid, parts in vert_overlays.items()
+                               if tid not in overlay_missing and len(parts) == n_tri_prims} or None)),
         "colors": np.concatenate(colors) if (have_colors and colors) else None,
         "face_mat": np.concatenate(face_mat) if face_mat else np.zeros(0, np.int32),
         "points": all_points,

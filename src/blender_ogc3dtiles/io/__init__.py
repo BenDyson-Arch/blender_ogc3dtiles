@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.8"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.9"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -1155,7 +1155,7 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
         return None
     mp = mats[0]
     obj = ply_tiles.pool_take(ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")),
-                                                 ply.get("weld") is not None))
+                                                 ply.get("weld") is not None, ply.get("overlays") or ()))
     if obj is None:
         ply_tiles.POOL_STATS["miss"] += 1
         return None
@@ -2053,6 +2053,11 @@ def apply_point_scale(scale: float) -> None:
 #   again by ``audit_hidden`` (from the streaming tick, every AUDIT_PERIOD_S).
 #   Points and splats keep hide_viewport: their Geometry Nodes depend on the view (eye proxy, view direction),
 #   so evaluated while hidden they would re-evaluate on every view change.
+#   Parked tiles: the eye keeps a tile in the depsgraph, and every evaluation, even of one new tile, walks
+# every object of the depsgraph (~6 us per textured tile object on 5.3, so 10 ms per new tile with 1500
+# loaded, where cesium keeps far more tiles loaded than shown). So a tile hidden for ui.PARK_AFTER_S also gets
+# hide_viewport (``park_tile``), in batches (one relations rebuild each); shown again it gets it cleared, at
+# the cost of a rebuild and of a re-evaluation (the PLY file is read again).
 # Renders do not see the eye: ``hide_render`` still follows the tile, but each change of it rebuilds the
 # depsgraph relations (~25 ms for 1000 objects, the viewport does not even use it), so changes are queued and
 # written together by ``flush_render_visibility``: before a render on the main thread (command line, scripts,
@@ -2118,13 +2123,24 @@ def _hide_viewport(o, hidden: bool, layers=None) -> None:
         if o.hide_viewport != hidden:
             o.hide_viewport = hidden
         return
-    if o.hide_viewport:                      # hidden by an earlier version
+    if o.hide_viewport and not hidden:       # parked (or hidden by an earlier version)
         o.hide_viewport = False
     for vl in (layers if layers is not None else tile_view_layers(o)):
         try:
             o.hide_set(hidden, view_layer=vl)
         except (RuntimeError, ReferenceError):   # not in that view layer (excluded collection)
             pass
+
+
+def park_tile(holder_name: str) -> None:
+    """A tile hidden for a while leaves the depsgraph (see "parked tiles" above): its objects get hide_viewport
+    on top of the eye. Showing it (``set_tile_visible``) clears it again."""
+    holder = bpy.data.objects.get(holder_name)
+    if holder is None:
+        return
+    for o in ((holder, *holder.children_recursive) if holder.type == "EMPTY" else (holder,)):
+        if not o.hide_viewport:
+            o.hide_viewport = True
 
 
 def hide_new_tile(o, hidden: bool, coll=None) -> None:

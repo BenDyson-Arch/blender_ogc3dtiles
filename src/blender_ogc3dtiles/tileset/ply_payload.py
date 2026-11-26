@@ -15,7 +15,8 @@ written once per distinct normal among its corners, the faces pointing at the co
 written as ogc3d_nx ogc3d_ny ogc3d_nz, set as free normals by the node group), s t (per-vertex UV, imported as the ``UVMap`` corner
 attribute), red green blue alpha (vertex colours: the importer reads them as sRGB, so they are written
 sRGB-encoded and come back linear), ogc3d_mat (material slot, imported as a float point attribute that the node
-group turns into Set Material selections).
+group turns into Set Material selections), ogc3d_ov<id>_u ogc3d_ov<id>_v per raster overlay (the cesium-native
+overlay coordinates, per vertex: the node group stores them as the ``_CESIUMOVERLAY_<id>`` UV map).
 """
 from __future__ import annotations
 
@@ -27,7 +28,13 @@ import numpy as np
 MAX_MATERIALS = 8           # node group variants: one Set Material per slot
 MAT_ATTR = "ogc3d_mat"
 FREE_NORMAL_ATTRS = ["ogc3d_nx", "ogc3d_ny", "ogc3d_nz"]     # seam normals, set as free normals by the node group
+
 WELD_ATTR = "ogc3d_weld"      # 1 on the copies the node group's Merge by Distance joins (tileset.weld)
+
+
+def overlay_attrs(tid) -> list:
+    """The two per-vertex PLY properties of a raster overlay's texture coordinates (id ``tid``)."""
+    return [f"ogc3d_ov{int(tid)}_u", f"ogc3d_ov{int(tid)}_v"]
 
 CONFIG = {"enabled": False, "dir": None}
 _counter = itertools.count(1)
@@ -52,9 +59,14 @@ def ineligible(payload: dict):
     for flag in ("points", "splats", "voxel", "voxel_grid"):
         if payload.get(flag) is not None and payload.get(flag) is not False:
             return flag
-    for extra in ("features", "vertex_columns", "texels", "overlay_uvs"):
+    for extra in ("features", "vertex_columns", "texels"):
         if payload.get(extra):
             return extra                     # read later from obj.data by other features, not carried by PLY
+    ov = payload.get("overlay_uvs")
+    if ov:                                   # raster overlays: carried as per-vertex properties (overlay_attrs)
+        vov = payload.get("vert_overlay_uvs") or {}
+        if set(vov) != set(ov) or any(len(v) != len(V) for v in vov.values()):
+            return "overlay_uvs"
     n_v, n_f = len(V), len(F)
     uvs = payload.get("uvs")
     if uvs is not None and len(uvs) != n_f * 3:
@@ -155,6 +167,8 @@ def write(payload: dict, path: str):
         mv = mv[src] if mv is not None else None
         wmask = wmask[src] if wmask is not None else None
         n_v, has_normals = len(V), "free"
+    else:
+        src = None
     names = ["x", "y", "z"]
     cols = [(0, 3, V)]
     if has_normals:
@@ -175,6 +189,10 @@ def write(payload: dict, path: str):
     if wmask is not None:
         names.append(WELD_ATTR)
         cols.append((len(names) - 1, 1, wmask[:, None]))
+    overlays = sorted((payload.get("vert_overlay_uvs") or {}).items()) if payload.get("overlay_uvs") else []
+    for tid, ouv in overlays:              # raster overlay coordinates: the node group makes them UV maps
+        names += overlay_attrs(tid)
+        cols.append((len(names) - 2, 2, np.asarray(ouv, np.float32)[src] if src is not None else ouv))
     vert = np.empty((n_v, len(names)), np.float32)      # one contiguous block, written as is
     for at, width, values in cols:
         vert[:, at:at + width] = values
@@ -191,7 +209,8 @@ def write(payload: dict, path: str):
         lo = hi = [0.0, 0.0, 0.0]
     return {"path": path, "n_v": n_v, "n_f": n_f, "normals": has_normals if has_normals == "free" else bool(has_normals),
             "materials": max(n_mat, 0), "bounds": (lo, hi),
-            "weld": float(weld["dist"]) if wmask is not None else None}
+            "weld": float(weld["dist"]) if wmask is not None else None,
+            "overlays": tuple(int(t) for t, _ in overlays)}
 
 
 def prepare(payload: dict) -> None:

@@ -174,19 +174,20 @@ def cleanup(remove_dir=False) -> int:
 
 
 # ── node groups ───────────────────────────────────────────────────────────────
-def _group_name(n_mats, normals, weld=False) -> str:
+def _group_name(n_mats, normals, weld=False, overlays=()) -> str:
     return (f"{GROUP_PREFIX} {n_mats}{' F' if normals == 'free' else (' N' if normals else '')}"
-            f"{' W' if weld else ''}")
+            f"{' W' if weld else ''}{(' O' + '.'.join(str(t) for t in overlays)) if overlays else ''}")
 
 
-GROUP_VERSION = 3
+GROUP_VERSION = 4
 
 
-def node_group(n_mats: int, normals, weld: bool = False):
+def node_group(n_mats: int, normals, weld: bool = False, overlays=()):
     """Import PLY → materials (per face, before any merge) → [seam normals: captured per corner]
     → [weld: Merge by Distance of the ogc3d_weld vertices] → [seam normals: free corner normals |
     no normals: smooth faces, edges sharper than SKIRT_SHARP_DEG sharp] → helper attributes removed."""
-    name = _group_name(n_mats, normals, weld)
+    overlays = tuple(sorted(int(t) for t in overlays))
+    name = _group_name(n_mats, normals, weld, overlays)
     ng = bpy.data.node_groups.get(name)
     if ng is not None and ng.get("ogc3d_ply_v") == GROUP_VERSION:
         return ng
@@ -240,20 +241,33 @@ def node_group(n_mats: int, normals, weld: bool = False):
         if attr is not None:
             remove.append(ply_payload.MAT_ATTR)
     corner_normal = None
-    if normals == "free":
-        # seam normals (tileset.seam_normals): three float point attributes, captured per corner
-        comb = N("ShaderNodeCombineXYZ")
-        comb.location = (x, -250)
-        for nm, axis in zip(ply_payload.FREE_NORMAL_ATTRS, "XYZ"):
-            L(named(nm, y=-400), comb.inputs[axis])
+    captured_ov = {}
+    if normals == "free" or overlays:
+        # per-vertex values that are per corner in the mesh path: captured per corner before the copies of
+        # a vertex are joined (seam normals: three floats; raster overlay coordinates: two floats each)
         cap = N("GeometryNodeCaptureAttribute")
         cap.domain = "CORNER"
-        cap.capture_items.new("VECTOR", "Normal")
         cap.location = (x + 200, 0)
         L(geo, cap.inputs["Geometry"])
-        L(comb.outputs[0], cap.inputs["Normal"])
-        geo, corner_normal, x = cap.outputs["Geometry"], cap.outputs["Normal"], x + 400
-        remove += ply_payload.FREE_NORMAL_ATTRS
+
+        def combine(attrs, axes):
+            comb = N("ShaderNodeCombineXYZ")
+            comb.location = (x, -250)
+            for nm, axis in zip(attrs, axes):
+                L(named(nm, y=-400), comb.inputs[axis])
+            return comb.outputs[0]
+        if normals == "free":
+            cap.capture_items.new("VECTOR", "Normal")
+            L(combine(ply_payload.FREE_NORMAL_ATTRS, "XYZ"), cap.inputs["Normal"])
+            corner_normal = cap.outputs["Normal"]
+            remove += ply_payload.FREE_NORMAL_ATTRS
+        for tid in overlays:
+            item = f"ov{tid}"
+            cap.capture_items.new("VECTOR", item)
+            L(combine(ply_payload.overlay_attrs(tid), "XY"), cap.inputs[item])
+            captured_ov[tid] = cap.outputs[item]
+            remove += ply_payload.overlay_attrs(tid)
+        geo, x = cap.outputs["Geometry"], x + 400
     if weld:
         # the copies of a vertex (snapped onto one position by tileset.weld) joined; corner attributes (UVMap,
         # the captured normals) and face materials stay
@@ -268,6 +282,17 @@ def node_group(n_mats: int, normals, weld: bool = False):
         L(gi.outputs["Weld Distance"], mg.inputs["Distance"])
         geo, x = mg.outputs[0], x + 400
         remove.append(ply_payload.WELD_ATTR)
+    for tid, value in captured_ov.items():
+        # the UV map the overlay nodes of the material read (io.OVERLAY_UV_PREFIX + id), per corner as in the
+        # mesh path
+        from . import OVERLAY_UV_PREFIX
+        st = N("GeometryNodeStoreNamedAttribute")
+        st.data_type, st.domain = "FLOAT2", "CORNER"
+        st.inputs["Name"].default_value = f"{OVERLAY_UV_PREFIX}{tid}"
+        st.location = (x + 200, -150)
+        L(geo, st.inputs["Geometry"])
+        L(value, st.inputs["Value"])
+        geo, x = st.outputs[0], x + 400
     if corner_normal is not None:
         sn = N("GeometryNodeSetMeshNormal")
         sn.mode, sn.domain = "FREE", "CORNER"
@@ -351,7 +376,7 @@ def add_normals_mod(obj) -> None:
 def attach(obj, info, materials) -> None:
     """The PLY modifier, first in the stack, reading this tile's file with its materials."""
     from . import _mod_input_set
-    ng = node_group(len(materials), info["normals"], info.get("weld") is not None)
+    ng = node_group(len(materials), info["normals"], info.get("weld") is not None, info.get("overlays") or ())
     mod = obj.modifiers.new(PLY_MOD, "NODES")
     mod.node_group = ng
     mod.show_expanded = False
@@ -389,8 +414,9 @@ _wanted = set()                   # keys a build asked for: filled at rest
 POOL_STATS = {"hit": 0, "miss": 0, "made": 0}
 
 
-def pool_key(root, coll, normals, unlit, weld=False) -> tuple:
-    return (root.name, coll.name, str(normals), bool(unlit), bool(weld), wants_normals_mod(normals))
+def pool_key(root, coll, normals, unlit, weld=False, overlays=()) -> tuple:
+    return (root.name, coll.name, str(normals), bool(unlit), bool(weld), wants_normals_mod(normals),
+            tuple(sorted(int(t) for t in overlays)))
 
 
 def pool_size(key=None) -> int:
@@ -410,19 +436,34 @@ def pool_take(key):
     return None
 
 
-def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET) -> int:
-    """Main thread, at rest: make objects until the key has n. Returns how many were made."""
+def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET, overlays=(), slots=()) -> int:
+    """Main thread, at rest: make objects until the key has n. Returns how many were made. ``overlays``: the
+    raster overlay coordinate ids of the tiles; ``slots``: (uid, order) of the stream's raster overlays, whose
+    nodes and own image each pool material gets now (overlays.ensure_slot), hidden until a raster comes."""
     from . import _material_from_payload, _pool_image, hide_new_tile
-    key = pool_key(root, coll, normals, unlit, weld)
+    from .. import overlays as ovl
+    key = pool_key(root, coll, normals, unlit, weld, overlays)
     names = _pool.setdefault(key, [])
     made = 0
-    ng = node_group(1, normals, weld)
+    ng = node_group(1, normals, weld, overlays)
+    tid0 = min(overlays) if overlays else 0
     ids = {item.name: item.identifier for item in ng.interface.items_tree if getattr(item, "in_out", "") == "INPUT"}
     from . import _mod_input_set
+    tmpl = _slot_template(unlit, slots, tid0) if slots else None
     while len(names) < n:
         me = bpy.data.meshes.new("OGC3D pool")
         me.vertices.add(2)
-        mat = _material_from_payload({"name": "tile", "unlit": unlit}, _pool_image(), f"pool{id(me)}")
+        if tmpl is not None:                 # a copy of the nodes (~0.2 ms) instead of building them (~0.7 ms)
+            mat = tmpl[0].copy()
+            mat.name = f"tile_{id(me) % 10_000_000}"
+            nodes = mat.node_tree.nodes
+            nodes[tmpl[1]].image = _pool_image()
+            for (uid, _order), tex in zip(slots, tmpl[2]):
+                nodes[tex].image = ovl._own_image(uid)
+        else:
+            mat = _material_from_payload({"name": "tile", "unlit": unlit}, _pool_image(), f"pool{id(me)}")
+            for uid, order in slots:
+                ovl.ensure_slot(mat, uid, order, 0.0, tid0)
         me.materials.append(mat)
         o = bpy.data.objects.new("OGC3D pool", me)
         o[POOL_PROP] = 1
@@ -442,6 +483,36 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET) -> i
         made += 1
     POOL_STATS["made"] += made
     return made
+
+
+_slot_templates = {}              # (unlit, slots, overlay id) -> material name
+
+
+def _slot_template(unlit, slots, tid0):
+    """(material, main texture node, overlay texture nodes): a pool material with the overlay nodes of
+    ``slots`` and no images, copied for each pool object."""
+    from . import _material_from_payload
+    from .. import overlays as ovl
+    key = (bool(unlit), tuple(slots), int(tid0))
+    mat = bpy.data.materials.get(_slot_templates.get(key, ""))
+    if mat is None:
+        img = bpy.data.images.new(".OGC3D template", 1, 1)
+        mat = _material_from_payload({"name": "tile", "unlit": unlit}, img, "")
+        mat.name = ".OGC3D pool overlay template"
+        for uid, order in slots:
+            ovl.ensure_slot(mat, uid, order, 0.0, tid0)
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image is not None:
+                old, n.image = n.image, None
+                if old.users == 0:
+                    bpy.data.images.remove(old)
+        _slot_templates[key] = mat.name
+    nodes = mat.node_tree.nodes
+    texs = [ovl._names(uid)["tex"] for uid, _o in slots]
+    main = next((n.name for n in nodes if n.type == "TEX_IMAGE" and n.name not in texs), None)
+    if main is None or any(nodes.get(t) is None for t in texs):
+        return None
+    return mat, main, texs
 
 
 def pool_clear() -> int:
@@ -473,7 +544,8 @@ def pool_forget() -> None:
 
 
 def pool_wanted() -> list:
-    """(root, collection, normals, unlit, weld) of the keys builds asked for whose objects still exist."""
+    """(root, collection, normals, unlit, weld, overlay ids) of the keys builds asked for whose objects still
+    exist."""
     out = []
     for key in list(_wanted):
         root, coll = bpy.data.objects.get(key[0]), bpy.data.collections.get(key[1])
@@ -482,7 +554,7 @@ def pool_wanted() -> list:
             _pool.pop(key, None)
             continue
         normals = "free" if key[2] == "free" else key[2] == "True"
-        out.append((root, coll, normals, key[3], key[4]))
+        out.append((root, coll, normals, key[3], key[4], key[6]))
     return out
 
 

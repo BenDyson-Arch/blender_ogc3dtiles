@@ -197,6 +197,76 @@ def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0,
     return True
 
 
+# ── decoded rasters written into the tile's own image ───────────────────────
+# A raster arrives as decoded pixels (native backend, non-clip overlays). Each tile material keeps one image
+# per overlay (made with the material: the object pool makes it ahead) and a raster is *written into* it, with
+# the mapping set to the raster's translation and scale: no image is assigned or replaced, so no depsgraph
+# relations rebuild per raster or per tile (one cost O(objects): ~40 ms at 1000 tiles on the Mac). Rasters
+# shared by several tiles are copied into each (256 KB per 256 px raster and tile).
+OWN_PROP = "ogc3d_overlay_own"
+
+
+def _own_image(uid, w=256, h=256):
+    from .io import POOL_FREE_PROP, new_pixel_image
+    img = new_pixel_image(f"OGC3D overlay {uid}", w, h)
+    img[OWN_PROP] = 1
+    img[POOL_FREE_PROP] = 1                      # blank until a raster is written: not packed on save
+    return img
+
+
+def ensure_slot(mat, uid, order=0, alpha=0.0, tex_id=0, points=False) -> bool:
+    """The overlay nodes of ``uid`` with the material's own image, hidden (opacity 0) until a raster comes."""
+    if mat is None or not mat.use_nodes or mat.node_tree is None:
+        return False
+    tex = mat.node_tree.nodes.get(_names(uid)["tex"])
+    if tex is not None:
+        return True
+    img = _own_image(uid)
+    return attach(mat, tex_id, uid, img.name, (0.0, 0.0), (1.0, 1.0), alpha, order, points)
+
+
+def attach_pixels(mat, tex_id, uid, res, translation, scale, alpha=1.0, order=0, points=False) -> bool:
+    """A decoded raster (``res``: w, h, pixels) shown on the material: written into its own image."""
+    if mat is None or not mat.use_nodes or mat.node_tree is None:
+        return False
+    from .io import POOL_FREE_PROP, write_pixels
+    nt = mat.node_tree
+    nm = _names(uid)
+    tex = nt.nodes.get(nm["tex"])
+    if tex is None:
+        ensure_slot(mat, uid, order, alpha, tex_id, points)
+        tex = nt.nodes.get(nm["tex"])
+        if tex is None:
+            return False
+    img = tex.image
+    ip = {"w": res["w"], "h": res["h"], "px": res["pixels"]}
+    if img is None or OWN_PROP not in img or not write_pixels(img, ip):
+        img = _own_image(uid, res["w"], res["h"])       # packed by a save, or a raster image before: a new one
+        write_pixels(img, ip)
+        tex.image = img
+    if POOL_FREE_PROP in img:
+        del img[POOL_FREE_PROP]
+    mp = nt.nodes.get(nm["map"])
+    if mp is not None:
+        loc, sc = mp.inputs["Location"].default_value, mp.inputs["Scale"].default_value
+        if (loc[0], loc[1]) != (translation[0], translation[1]):
+            mp.inputs["Location"].default_value = (translation[0], translation[1], 0.0)
+        if (sc[0], sc[1]) != (scale[0], scale[1]):
+            mp.inputs["Scale"].default_value = (scale[0], scale[1], 1.0)
+    uv = nt.nodes.get(nm["uv"])
+    want = f"{OVERLAY_UV_PREFIX}{tex_id}"
+    if uv is not None and uv.type == "UVMAP" and uv.uv_map != want:
+        uv.uv_map = want
+    elif uv is not None and uv.type == "ATTRIBUTE":
+        for n in (uv, nt.nodes.get(nm["uv"] + " Instance")):
+            if n is not None and n.attribute_name != want:
+                n.attribute_name = want
+    fac = nt.nodes.get(nm["fac"])
+    if fac is not None and fac.inputs[0].default_value != float(alpha):
+        fac.inputs[0].default_value = float(alpha)
+    return True
+
+
 def detach(mat, uid) -> bool:
     """cesium-native detaches a raster when a finer one replaces it (and when
     an overlay is removed). Keep the nodes and only drop the image: an Image
@@ -208,6 +278,11 @@ def detach(mat, uid) -> bool:
     tex = mat.node_tree.nodes.get(_names(uid)["tex"])
     if tex is None:
         return False
+    if tex.image is not None and OWN_PROP in tex.image:
+        fac = mat.node_tree.nodes.get(_names(uid)["fac"])  # the own image stays: hidden (no relations rebuild)
+        if fac is not None and fac.inputs[0].default_value != 0.0:
+            fac.inputs[0].default_value = 0.0
+        return True
     tex.image = None
     return True
 
@@ -511,7 +586,10 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
         from .io.ply_tiles import is_ply
         points = obj.type == "MESH" and not is_ply(obj) and not obj.data.polygons
         for m in obj.data.materials:
-            attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
+            if isinstance(image, dict):              # decoded pixels: into the material's own image
+                attach_pixels(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
+            else:
+                attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
     elif ev[0] == "detach":
         uid = ev[3] if len(ev) > 3 else ""
         if is_clip_uid(uid):
