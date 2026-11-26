@@ -295,6 +295,12 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "instead; vertices are never shared between tiles. Copies with different vertex colours "
                     "stay apart. Off: the tiles' vertices as the file has them. Applies at the next Start",
         default=True)
+    record_load_timeline: BoolProperty(
+        name="Record Load Timeline",
+        description="Developer: from the next Start, record when each tile is requested, downloaded, prepared, "
+                    "built and first drawn (plus queue depths), for Save Load Timeline. Tile URLs are kept "
+                    "without their query string (no API keys). Costs a little memory and a thread per request",
+        default=False)
     seam_normals: BoolProperty(
         name="Smooth Normals Across Seams",
         description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
@@ -445,6 +451,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         if body is None:
             return
         body.prop(self, "traversal_backend", text="Backend")
+        row = body.row(align=True)
+        row.prop(self, "record_load_timeline")
+        row.operator("ogc3dtiles.save_load_timeline", text="Save", icon="EXPORT")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel Release Repo")
             row = body.row(align=True)

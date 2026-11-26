@@ -158,6 +158,19 @@ class _GlbPreparer:
 
     # worker thread -------------------------------------------------------
     def prepare_in_load_thread(self, async_system, tlr, transform):
+        from . import timeline
+        if not timeline.on():
+            return self._prepare_in_load_thread(async_system, tlr, transform)
+        req = tlr.completed_request
+        url = _val(req.url) if req is not None else ""
+        timeline.set_current(url)
+        try:
+            with timeline.span("prepare", url):
+                return self._prepare_in_load_thread(async_system, tlr, transform)
+        finally:
+            timeline.set_current(None)
+
+    def _prepare_in_load_thread(self, async_system, tlr, transform):
         if self._retired:
             return None
         cs = self._owner._cs
@@ -189,7 +202,9 @@ class _GlbPreparer:
             if self._owner.direct_mesh:
                 try:
                     from . import native_mesh
-                    payload = native_mesh.extract_mesh_payload(cs, model, self._owner.read_metadata)
+                    from .timeline import span
+                    with span("extract"):            # includes weld / seam / pixels / ply (load timeline)
+                        payload = native_mesh.extract_mesh_payload(cs, model, self._owner.read_metadata)
                 except Exception as exc:          # noqa: BLE001
                     payload = None
                     print("[3DTiles/native] direct mesh failed for %s, using GLB: %r" % (url, exc))
@@ -258,6 +273,15 @@ class _GlbPreparer:
         screen (no holes while our import queue catches up). Otherwise queue."""
         if load_result is None or self._retired:
             return None
+        from . import timeline
+        if timeline.on():
+            try:
+                lv, up = 0, tile.parent
+                while up is not None and lv < 64:
+                    lv, up = lv + 1, up.parent
+                timeline.add("ready", load_result.key, (lv, float(tile.geometric_error)))
+            except Exception:                 # noqa: BLE001
+                timeline.add("ready", load_result.key, None)
         payload = load_result.mesh_payload
         if payload is not None and "unit_verts" in payload:
             self._owner.place_voxels(tile, payload)
@@ -301,6 +325,8 @@ class _GlbPreparer:
     def free_tile(self, tile, load_result, main_result):
         rt = main_result or load_result
         if rt is not None:
+            from . import timeline
+            timeline.add("free", rt.key)
             self._owner.tile_info.pop(rt.key, None)
             self._owner.tile_volumes.pop(rt.key, None)
             self._owner.tile_dataset.pop(rt.key, None)
@@ -693,6 +719,8 @@ def _shared_externals(cs, cache_dir, max_loads):
     except Exception as e:                  # noqa: BLE001
         print(f"[3DTiles] no certifi CA bundle: {e}")
     inner = cs.curl.CurlAssetAccessor(copts)
+    from . import timeline
+    inner = timeline.make_net_accessor(cs, inner)      # load timeline: requests that went to the network
     if cache_dir:
         # tilesets on a NAS: served with an ETag so the cache below keeps them
         inner = asset_fixes.make_network_file_accessor(cs, inner)

@@ -991,6 +991,8 @@ class OGC3D_OT_StartStream(Operator):
         seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
         from ..tileset import weld
         weld.configure(addon_pref("share_vertices", True))         # Share Vertices Within Tiles: once per Start
+        from ..tileset import timeline
+        timeline.configure(addon_pref("record_load_timeline", False))   # developer: Record Load Timeline
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
@@ -1661,6 +1663,32 @@ class OGC3D_OT_ReloadTiles(Operator):
         return bpy.ops.ogc3dtiles.start_stream()
 
 
+class OGC3D_OT_SaveLoadTimeline(Operator):
+    """Write the load timeline recorded since the last Start (Preferences > Developer > Record Load Timeline) to a
+    JSON file in your home folder, with a summary per stage. Tile URLs are written without their query string,
+    so API keys and session tokens stay out of the file"""
+    bl_idname = "ogc3dtiles.save_load_timeline"
+    bl_label = "Save Load Timeline"
+
+    filepath: bpy.props.StringProperty(name="File", default="", subtype="FILE_PATH")
+
+    def execute(self, context):
+        import os
+        from ..tileset import timeline
+        if not timeline.events():
+            self.report({"WARNING"}, "No load timeline: tick Record Load Timeline, then Start")
+            return {"CANCELLED"}
+        path = self.filepath or os.path.join(os.path.expanduser("~"),
+                                             time.strftime("ogc3d_load_timeline_%Y%m%d_%H%M%S.json"))
+        timeline.dump(path)
+        summ = timeline.summary()
+        print("[3DTiles] load timeline summary:", json.dumps(summ, default=str)[:4000])
+        pct = summ.get("time_to_pct_s", {})
+        self.report({"INFO"}, f"Load timeline: {path} ({summ.get('events', 0)} events, 90 % of the tiles "
+                              f"on screen after {pct.get(90, '?')} s)")
+        return {"FINISHED"}
+
+
 class OGC3D_OT_ClearCache(Operator):
     """Delete the on-disk GLB cache"""
     bl_idname = "ogc3dtiles.clear_cache"
@@ -2009,6 +2037,8 @@ def _draw_pre():
 
 
 def _draw_post():
+    from ..tileset import timeline
+    timeline.frame()
     t = _ftime["t_pre"]
     if t:
         d = (time.perf_counter() - t) * 1000.0
@@ -2062,6 +2092,7 @@ def _build_share(st) -> float:
 def _evaluate_new(context, st, built: int, build_ms: float) -> None:
     """The new tiles evaluated now (PLY import, modifiers), inside the tick's budget instead of the next
     redraw; the measured split between building and evaluating sets the next ticks' build share."""
+    keys = st.pop("built_keys", [])
     if not built or bpy.app.background:
         return
     t0 = time.perf_counter()
@@ -2070,6 +2101,9 @@ def _evaluate_new(context, st, built: int, build_ms: float) -> None:
     except Exception:                            # noqa: BLE001
         return
     eval_ms = (time.perf_counter() - t0) * 1000.0
+    from ..tileset import timeline
+    if timeline.on():
+        timeline.add("eval", "", (eval_ms / 1000.0, [timeline.redact(k) for k in keys]))
     share = build_ms / max(build_ms + eval_ms, 1e-3)
     st["build_share"] = min(0.95, max(0.1, 0.7 * _build_share(st) + 0.3 * share))
 
@@ -2080,6 +2114,7 @@ def _view_for(st):
 
 
 def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
+    from ..tileset import timeline
     changed = False
     for k, rec in st["tiles"].items():
         vis = k in render_keys
@@ -2090,6 +2125,8 @@ def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
             rec.visible = vis
             changed = True
             st.setdefault("vis_changed", set()).add(k)
+            if timeline.on():
+                timeline.shown(k) if vis else timeline.add("hidden", k)
     st["render_keys"] = render_keys
     return changed
 
@@ -2265,6 +2302,15 @@ def _tick_python(scene, props, st, now) -> bool:
 
 def _build_native_tile(scene, props, st, rt) -> bool:
     """Create the Blender object for a native ReadyTile. Returns True on success."""
+    from ..tileset import timeline
+    if timeline.on():
+        st.setdefault("built_keys", []).append(rt.key)
+        with timeline.span("build", rt.key):
+            return _build_native_tile_now(scene, props, st, rt)
+    return _build_native_tile_now(scene, props, st, rt)
+
+
+def _build_native_tile_now(scene, props, st, rt) -> bool:
     import numpy as np
     from ..tileset.native_backend import blender_matrix_for_tile
 
@@ -2447,11 +2493,13 @@ def _tick_native(scene, props, st, now) -> bool:
     if need:
         st["offsets_sig"] = off_sig
         t_uv = time.perf_counter()
-        res = backend.update_view(view.position, view.direction, view.up,
-                                  view.viewport_width, view.viewport_height,
-                                  view.fov_x, view.fov_y, dt=now - st["last_sel_t"],
-                                  ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
-                                  extra=view.extra, hidden=hidden)
+        from ..tileset import timeline
+        with timeline.span("select", ""):        # cesium-native's selection and main-thread loading (load timeline)
+            res = backend.update_view(view.position, view.direction, view.up,
+                                      view.viewport_width, view.viewport_height,
+                                      view.fov_x, view.fov_y, dt=now - st["last_sel_t"],
+                                      ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
+                                      extra=view.extra, hidden=hidden)
         t_vis = time.perf_counter()
         _part(st, "update_view", t_uv, t_vis - t_uv - (st.get("import_s", 0.0) - import_s1))
         changed |= _apply_visibility(st, set(res.to_render), set(), now)
@@ -2468,6 +2516,10 @@ def _tick_native(scene, props, st, now) -> bool:
     _part(st, "evaluate", t_ev)
     s = st["stats"]
     st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    from ..tileset import timeline
+    if timeline.on():
+        timeline.add("tick", "", (int(s.get("worker_queue", 0)), int(s.get("main_queue", 0)), len(tiles),
+                                  len(st.get("render_keys", ()))))
     return changed
 
 
@@ -3954,6 +4006,7 @@ def _view_all_nodes(context, area):
 
 # ── Registration ──────────────────────────────────────────────────────────────
 _classes = [
+    OGC3D_OT_SaveLoadTimeline,
     OGC3D_OT_OpenNodes,
     OGC3D_OT_NodesReset,
     OGC3D_OT_RenderConverged,
