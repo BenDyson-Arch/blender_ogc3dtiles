@@ -323,6 +323,31 @@ def placeholder_mesh(me, info) -> None:
     me.vertices.foreach_set("co", [*lo, *hi])
 
 
+NORMALS_MOD = "OGC3D Normals"
+
+
+def wants_normals_mod(normals) -> bool:
+    """"Smooth Normals Across Seams" on a PLY tile without normals of its own: Blender computes them."""
+    from ..tileset import seam_normals
+    return not normals and seam_normals.CONFIG["enabled"]
+
+
+def add_normals_mod(obj) -> None:
+    """Area-weighted normals within the smoothing fans the node group's sharp edges (above SKIRT_SHARP_DEG)
+    bound: what tileset.seam_normals computed on the worker, here in Blender's C++ (Weighted Normal,
+    Face Area, Keep Sharp), right after the PLY modifier, on the tile joined across its seams."""
+    if obj.modifiers.get(NORMALS_MOD) is not None:
+        return
+    m = obj.modifiers.new(NORMALS_MOD, "WEIGHTED_NORMAL")
+    m.mode = "FACE_AREA"
+    m.weight = 50
+    m.keep_sharp = True
+    m.show_expanded = False
+    i = obj.modifiers.find(PLY_MOD)
+    if i >= 0 and obj.modifiers.find(NORMALS_MOD) != i + 1:
+        obj.modifiers.move(obj.modifiers.find(NORMALS_MOD), i + 1)
+
+
 def attach(obj, info, materials) -> None:
     """The PLY modifier, first in the stack, reading this tile's file with its materials."""
     from . import _mod_input_set
@@ -340,6 +365,8 @@ def attach(obj, info, materials) -> None:
             _mod_input_set(mod, ids[f"Material {i}"], m)
     if info.get("weld") is not None:
         _mod_input_set(mod, ids["Weld Distance"], float(info["weld"]))
+    if wants_normals_mod(info["normals"]):
+        add_normals_mod(obj)
     obj[PATH_PROP] = info["path"]
     obj[COUNT_PROP] = (int(info["n_v"]), int(info["n_f"]))
 
@@ -363,7 +390,7 @@ POOL_STATS = {"hit": 0, "miss": 0, "made": 0}
 
 
 def pool_key(root, coll, normals, unlit, weld=False) -> tuple:
-    return (root.name, coll.name, str(normals), bool(unlit), bool(weld))
+    return (root.name, coll.name, str(normals), bool(unlit), bool(weld), wants_normals_mod(normals))
 
 
 def pool_size(key=None) -> int:
@@ -407,6 +434,8 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET) -> i
         mod.node_group = ng
         mod.show_expanded = False
         _mod_input_set(mod, ids["Material 0"], mat)
+        if wants_normals_mod(normals):
+            add_normals_mod(o)
         hide_new_tile(o, True, coll)
         o.select_set(False)
         names.append(o.name)

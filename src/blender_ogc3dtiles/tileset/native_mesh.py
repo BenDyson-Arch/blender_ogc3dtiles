@@ -764,10 +764,11 @@ def finalize_payload(payload):
     from . import weld                       # "Share Vertices Within Tiles": one vertex per position in the tile
     with span("weld"):
         weld.prepare(payload)
-    from . import seam_normals               # "Smooth Normals Across Seams": corner normals of a normal-less mesh
-    with span("seam"):
-        seam_normals.prepare(payload)
     from . import ply_payload                # experimental: the PLY file of a tile Geometry Nodes will build
+    from . import seam_normals               # "Smooth Normals Across Seams": corner normals of a normal-less mesh
+    if not (ply_payload.CONFIG["enabled"] and ply_payload.ineligible(payload) is None):
+        with span("seam"):                   # a PLY tile gets them from Blender (io.ply_tiles: Weighted Normal)
+            seam_normals.prepare(payload)
     with span("ply"):
         ply_payload.prepare(payload)
     return payload

@@ -1964,6 +1964,7 @@ def _navigating(st, now) -> bool:
 FRAME_TARGET_MS = 16.7
 MIN_BUDGET_MS = 2.0
 FAST_INTERVAL = 0.02        # modal timer while tiles fill in at rest
+SELECT_SHARE = 0.25         # while tiles load: cesium-native's update at most this share of the time
 _ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None}
 
 
@@ -2421,8 +2422,14 @@ def _tick_native(scene, props, st, now) -> bool:
                                                                     st.get("coll") or ""))
         off_sig = (off_sig, hidden)
     import_s1 = st.get("import_s", 0.0)
+    # while tiles load, cesium-native's update (which starts loads, finishes the ready tiles and shows them)
+    # runs as often as the frame allows: every tick when cheap, else so that it takes at most
+    # SELECT_SHARE of the time (it was every SELECTION_MAX_AGE_S, which held every level of detail ~0.5 s)
+    loading = st.get("pending", 0) > 0
+    sel_ms = st.get("select_ms", 0.0)
     need = (view.signature != st["last_sig"] or changed or off_sig != st.get("offsets_sig", ())
-            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S)
+            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S
+            or (loading and now - st["last_sel_t"] >= sel_ms / 1000.0 / SELECT_SHARE))
     if need:
         st["offsets_sig"] = off_sig
         t_uv = time.perf_counter()
@@ -2434,6 +2441,8 @@ def _tick_native(scene, props, st, now) -> bool:
                                       ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
                                       extra=view.extra, hidden=hidden)
         t_vis = time.perf_counter()
+        own = (t_vis - t_uv - (st.get("import_s", 0.0) - import_s1)) * 1000.0   # without our builds inside it
+        st["select_ms"] = own if "select_ms" not in st else 0.8 * st["select_ms"] + 0.2 * own
         _part(st, "update_view", t_uv, t_vis - t_uv - (st.get("import_s", 0.0) - import_s1))
         changed |= _apply_visibility(st, set(res.to_render), set(), now)
         _part(st, "visibility", t_vis)
