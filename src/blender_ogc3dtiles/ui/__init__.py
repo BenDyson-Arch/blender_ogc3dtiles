@@ -943,6 +943,8 @@ class OGC3D_OT_StartStream(Operator):
         from ..io import addon_pref
         from ..tileset import seam_normals
         seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
+        from ..tileset import weld
+        weld.configure(addon_pref("share_vertices", True))         # Share Vertices Within Tiles: once per Start
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
@@ -1751,26 +1753,30 @@ def _pool_upkeep(now, pending) -> None:
         return
     if now - _state.get("pool_t", 0.0) < POOL_REFILL_S:
         return
-    for root, coll, normals, unlit in ply_tiles.pool_wanted():
-        key = ply_tiles.pool_key(root, coll, normals, unlit)
+    for root, coll, normals, unlit, weld in ply_tiles.pool_wanted():
+        key = ply_tiles.pool_key(root, coll, normals, unlit, weld)
         have = ply_tiles.pool_size(key)
         if have < ply_tiles.POOL_TARGET and (pending == 0 or have == 0):
             _state["pool_t"] = now
-            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit)
+            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld)
 
 
 def _visibility_upkeep(now, pending, moving=False) -> None:
     """Tiles are hidden with the view-layer hide (io, "tile visibility"): every AUDIT_PERIOD_S, while the view
-    rests, the hidden ones are hidden again where Alt+H or a new view layer showed them. The hide_render flags
-    queued this tick are written (no relations rebuild, see io)."""
+    rests, the hidden ones are hidden again where Alt+H or a new view layer showed them. The queued
+    hide_render changes go in once the streams have settled (nothing loading, no change for
+    io.RENDER_SETTLE_S, the view at rest): one relations rebuild per settle."""
     from .. import io as _io
-    if not moving and now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
+    if moving:
+        return
+    if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
         _state["vis_audit_t"] = now
         hidden = [rec.holder for st in _state["streams"].values() if st.get("backend") is not None
                   for rec in st["tiles"].values() if not rec.visible]
         if _io.audit_hidden(hidden):
             _state["last_change_t"] = now
-    _io.flush_render_visibility()
+    if pending == 0 and _io.render_flush_due(now):
+        _io.flush_render_visibility()
 
 
 def _elements(holder_name) -> int:

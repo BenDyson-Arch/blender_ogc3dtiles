@@ -50,8 +50,8 @@ def wanted(payload) -> bool:
     """A triangle mesh with no normals of its own (points, splats and voxels never)."""
     if not CONFIG["enabled"] or not isinstance(payload, dict):
         return False
-    if payload.get("normals") is not None:
-        return False
+    if payload.get("normals") is not None or payload.get("corner_normals") is not None:
+        return False                         # the file's own (per vertex, or per corner after tileset.weld)
     for flag in ("points", "splats", "voxel", "voxel_grid"):
         if payload.get(flag) is not None and payload.get(flag) is not False:
             return False
@@ -159,17 +159,12 @@ def corner_normals(V, F, sharp_deg: float = SHARP_DEG) -> np.ndarray:
 
 def split_vertices(F, corner_nrm):
     """For a file with one normal per vertex: (source vertex per new vertex, new faces (F,3) int32, normal per
-    new vertex). A vertex is copied once for each distinct normal among its corners (``corner_normals`` output:
-    quantised, so equal normals are bit-identical)."""
+    new vertex). A vertex is copied once for each distinct normal (exact float match) among its corners."""
     F = np.asarray(F).reshape(-1, 3)
-    cv = F.reshape(-1).astype(np.int64)
-    q = (np.rint(np.asarray(corner_nrm, np.float32) * NORMAL_QUANT).astype(np.int64) + 32768) & 0xFFFF
-    nkey = (q[:, 0] << 32) | (q[:, 1] << 16) | q[:, 2]
-    order = np.lexsort((nkey, cv))
-    sv, sk = cv[order], nkey[order]
-    new = np.r_[True, (sv[1:] != sv[:-1]) | (sk[1:] != sk[:-1])]
-    uid = np.cumsum(new) - 1
-    inverse = np.empty(len(cv), np.int32)
-    inverse[order] = uid
-    rep = order[new]
-    return cv[rep], inverse.reshape(-1, 3), np.asarray(corner_nrm, np.float32)[rep]
+    cv = F.reshape(-1).astype(np.int32)
+    rows = np.empty((len(cv), 4), np.int32)
+    rows[:, 0] = cv
+    rows[:, 1:] = np.ascontiguousarray(np.asarray(corner_nrm, np.float32) + np.float32(0.0)).view(np.int32)
+    _, rep, inverse = np.unique(rows.view(np.dtype((np.void, 16))).reshape(-1), return_index=True,
+                                return_inverse=True)
+    return cv[rep].astype(np.int64), inverse.reshape(-1, 3).astype(np.int32), np.asarray(corner_nrm, np.float32)[rep]

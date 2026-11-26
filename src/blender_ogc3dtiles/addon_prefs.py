@@ -200,6 +200,14 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "points, splats or voxels keep the Python mesh. The Streaming panel shows the main-thread "
                     "time per tile of both paths. Applies at the next Start",
         default=True)
+    share_vertices: BoolProperty(
+        name="Share Vertices Within Tiles",
+        description="Build each tile with one vertex per position: glTF splits a vertex into copies at every "
+                    "texture seam, hard edge and material boundary, which cuts a tile into islands for smooth "
+                    "shading and anything per vertex. UVs, normals and materials go per face corner and face "
+                    "instead; vertices are never shared between tiles. Copies with different vertex colours "
+                    "stay apart. Off: the tiles' vertices as the file has them. Applies at the next Start",
+        default=True)
     seam_normals: BoolProperty(
         name="Smooth Normals Across Seams",
         description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
@@ -319,6 +327,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row = body.row()
         row.active = self.direct_mesh
         row.prop(self, "seam_normals")
+        row = body.row()
+        row.active = self.direct_mesh
+        row.prop(self, "share_vertices")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
             row = body.row(align=True)
