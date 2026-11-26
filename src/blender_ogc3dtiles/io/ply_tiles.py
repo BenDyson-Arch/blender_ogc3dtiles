@@ -68,6 +68,8 @@ def configure() -> bool:
     from . import addon_pref
     on = bool(addon_pref("ply_tiles", True) and addon_pref("direct_mesh", True) and available())
     ply_payload.configure(on, session_dir() if on else None)
+    from ..tileset import native_mesh
+    native_mesh.PIXELS["enabled"] = on        # decoded pixels for the object pool's images
     reset_stats()
     cleanup()
     return on
@@ -420,7 +422,11 @@ def pool_clear() -> int:
                 ids.append(o)
                 if o.data is not None:
                     ids.append(o.data)
-                    ids.extend(m for m in o.data.materials if m is not None)
+                    for m in o.data.materials:
+                        if m is not None:
+                            ids.append(m)
+                            ids.extend(n.image for n in (m.node_tree.nodes if m.node_tree else ())
+                                       if n.type == "TEX_IMAGE" and n.image is not None)
     _pool.clear()
     _wanted.clear()
     if ids:
