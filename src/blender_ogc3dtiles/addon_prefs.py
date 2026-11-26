@@ -287,6 +287,15 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Key of Bing Maps raster overlays that have none of their own. Kept in your "
                     "preferences, not in the .blend file",
         subtype="PASSWORD", default="")
+    seam_normals: BoolProperty(
+        name="Smooth Normals Across Seams",
+        description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
+                    "face corner the area-weighted normal of all faces at its position, across texture seams, "
+                    "keeping edges sharper than 50 degrees (skirts, creases) sharp. Computed while the tile "
+                    "loads, off Blender's main thread. Off: Blender's own smooth shading with sharp edges, which "
+                    "shows dark, soft-edged triangles along texture seams and thin triangles. Applies at the next "
+                    "Start",
+        default=True)
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -347,6 +356,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row.active = self.direct_mesh
         row.prop(self, "ply_tiles", text="Build Tiles with Geometry Nodes (PLY)")
         col.prop(self, "direct_mesh", text="Direct Mesh (numpy)")
+        row = col.row()
+        row.active = self.direct_mesh
+        row.prop(self, "seam_normals")
         col.separator()
         col.prop(self, "imports_per_tick")
         col.prop(self, "nav_build_ms")

@@ -10,7 +10,9 @@ the Python backend, cesium-native's load threads for the native one), once ``con
 the file and leaves ``ply_path`` in the payload; ``io.build_tile_from_payload`` then only creates the object.
 
 What the file holds (vertex element, float32): x y z (already recentred on the float64 centroid), nx ny nz when
-the tile has normals (imported as custom normals), s t (per-vertex UV, imported as the ``UVMap`` corner
+the tile has normals (imported as custom normals; with ``corner_normals`` from ``seam_normals`` a vertex is
+written once per distinct normal among its corners, the faces pointing at the copies, and the normal is
+written as ogc3d_nx ogc3d_ny ogc3d_nz, set as free normals by the node group), s t (per-vertex UV, imported as the ``UVMap`` corner
 attribute), red green blue alpha (vertex colours: the importer reads them as sRGB, so they are written
 sRGB-encoded and come back linear), ogc3d_mat (material slot, imported as a float point attribute that the node
 group turns into Set Material selections).
@@ -24,6 +26,7 @@ import numpy as np
 
 MAX_MATERIALS = 8           # node group variants: one Set Material per slot
 MAT_ATTR = "ogc3d_mat"
+FREE_NORMAL_ATTRS = ["ogc3d_nx", "ogc3d_ny", "ogc3d_nz"]     # seam normals, set as free normals by the node group
 
 CONFIG = {"enabled": False, "dir": None}
 _counter = itertools.count(1)
@@ -108,30 +111,23 @@ def write(payload: dict, path: str):
     if F.dtype != np.int32 or F.ndim != 2:
         F = F.astype(np.int32).reshape(-1, 3)
     n_v, n_f = len(V), len(F)
-    names = ["x", "y", "z"]
-    cols = [(0, 3, V)]
-    nrm = payload.get("normals")
-    has_normals = nrm is not None and len(nrm) == n_v
-    if has_normals:
-        names += ["nx", "ny", "nz"]
-        cols.append((len(names) - 3, 3, nrm))
+    # per-vertex values first (UV, colour, material), on the payload's vertices
+    uv_v = None
     if payload.get("uvs") is not None:
         uv_v = payload.get("vert_uvs")
         if uv_v is None or len(uv_v) != n_v:
             uv_v = _per_vertex(np.asarray(payload["uvs"], np.float32).reshape(-1, 2), F, n_v)
             if uv_v is None:
                 return None
-        names += ["s", "t"]
-        cols.append((len(names) - 2, 2, uv_v))
+    rgba = None
     c = payload.get("colors")
     if c is not None and len(c) == n_v:
         C = np.asarray(c, np.float32)
-        names += ["red", "green", "blue", "alpha"]
         rgba = np.ones((n_v, 4), np.float32)
         rgba[:, :3] = _linear_to_srgb(C[:, :3])
         if C.shape[1] > 3:
             rgba[:, 3] = C[:, 3]
-        cols.append((len(names) - 4, 4, rgba))
+    mv = None
     n_mat = len(payload.get("materials") or [])
     fm = payload.get("face_mat")
     if n_mat > 1 and fm is not None and len(fm) == n_f:
@@ -141,6 +137,33 @@ def write(payload: dict, path: str):
             mv[F[:, k]] = fm
         if not (mv[F] == fm[:, None]).all():
             return None                      # a vertex shared by faces of two materials
+    nrm = payload.get("normals")
+    has_normals = nrm is not None and len(nrm) == n_v
+    cn = payload.get("corner_normals")
+    if not has_normals and cn is not None and len(cn) == n_f * 3:
+        # corner normals ("Smooth Normals Across Seams"): one vertex per distinct normal among its corners
+        from .seam_normals import split_vertices
+        src, F, nrm = split_vertices(F, cn)
+        V = np.asarray(V)[src]
+        uv_v = uv_v[src] if uv_v is not None else None
+        rgba = rgba[src] if rgba is not None else None
+        mv = mv[src] if mv is not None else None
+        n_v, has_normals = len(V), "free"
+    names = ["x", "y", "z"]
+    cols = [(0, 3, V)]
+    if has_normals:
+        # the file's normals: nx ny nz, which Import PLY turns into custom normals (encoded per corner fan, as
+        # the mesh path's normals_split_custom_set_from_vertices does). Ours: plain attributes that the node
+        # group sets as free normals, exactly as the mesh path's custom_normal attribute holds them
+        names += FREE_NORMAL_ATTRS if has_normals == "free" else ["nx", "ny", "nz"]
+        cols.append((len(names) - 3, 3, nrm))
+    if uv_v is not None:
+        names += ["s", "t"]
+        cols.append((len(names) - 2, 2, uv_v))
+    if rgba is not None:
+        names += ["red", "green", "blue", "alpha"]
+        cols.append((len(names) - 4, 4, rgba))
+    if mv is not None:
         names.append(MAT_ATTR)
         cols.append((len(names) - 1, 1, mv[:, None]))
     vert = np.empty((n_v, len(names)), np.float32)      # one contiguous block, written as is
@@ -157,7 +180,7 @@ def write(payload: dict, path: str):
         lo, hi = vert[:, :3].min(0).tolist(), vert[:, :3].max(0).tolist()
     else:
         lo = hi = [0.0, 0.0, 0.0]
-    return {"path": path, "n_v": n_v, "n_f": n_f, "normals": bool(has_normals),
+    return {"path": path, "n_v": n_v, "n_f": n_f, "normals": has_normals if has_normals == "free" else bool(has_normals),
             "materials": max(n_mat, 0), "bounds": (lo, hi)}
 
 

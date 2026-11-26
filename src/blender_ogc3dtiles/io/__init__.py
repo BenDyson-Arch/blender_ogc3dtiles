@@ -33,9 +33,10 @@ from typing import Dict, List, Optional, Tuple
 import bpy
 
 from ..tileset.origin import origin_lla
+from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.2"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.3"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -984,6 +985,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             me.normals_split_custom_set_from_vertices(np.ascontiguousarray(nrm, dtype=np.float32))
         except Exception:
             pass
+    elif n_f and payload.get("corner_normals") is not None and len(payload["corner_normals"]) == n_f * 3:
+        set_corner_normals(me, payload["corner_normals"])   # "Smooth Normals Across Seams" (tileset.seam_normals)
     elif n_f:
         # No normals in the tile (Google Photorealistic, most photogrammetry): Blender averages each vertex's
         # faces. Tiles end in a skirt, a near-vertical band that hides cracks between levels of detail; averaged
@@ -1086,7 +1089,25 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     return obj.name, data_names
 
 
-SKIRT_SHARP_DEG = 50.0
+def set_corner_normals(me, cn) -> None:
+    """Per-corner normals as the mesh's custom normals. Blender 5.0+ stores free custom normals as a
+    ``custom_normal`` float-vector corner attribute: one foreach_set (~1 ms for 500k corners), where
+    ``normals_split_custom_set`` encodes each corner in its fan's space (~1.3 s for 500k corners)."""
+    import numpy as np
+    flat = np.ascontiguousarray(cn, dtype=np.float32).ravel()
+    if bpy.app.version >= (5, 0, 0):
+        try:
+            old = me.attributes.get("custom_normal")
+            if old is not None:
+                me.attributes.remove(old)
+            me.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", flat)
+            return
+        except Exception:                       # noqa: BLE001
+            pass
+    try:
+        me.normals_split_custom_set(flat.reshape(-1, 3))
+    except Exception:                           # noqa: BLE001
+        pass
 
 
 def apply_payload_offset(matrix_rows, payload):

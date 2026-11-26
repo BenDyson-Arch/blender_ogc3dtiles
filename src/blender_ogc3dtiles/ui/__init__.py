@@ -986,6 +986,9 @@ class OGC3D_OT_StartStream(Operator):
         _state = _fresh_state()
         from ..io import ply_tiles
         ply_tiles.configure()                        # Build tiles with Geometry Nodes (PLY): read once per Start
+        from ..io import addon_pref
+        from ..tileset import seam_normals
+        seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
