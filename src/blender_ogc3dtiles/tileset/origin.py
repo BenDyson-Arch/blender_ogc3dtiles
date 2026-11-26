@@ -9,6 +9,12 @@ by ``set_origin()`` whenever the add-on picks an origin and by the fields'
 update callback when the user edits them. The ID property only counts while it
 rounds to the fields' values, so a .blend from an older version, or a field
 changed by a driver, falls back to the fields.
+
+Other tools read the origin from BlenderGIS's GeoScene keys: when the scene
+has no georeference of its own (no ``SRID``, ``crs x`` or ``crs y``), every
+origin the add-on sets is also written as ``latitude`` / ``longitude``
+(``sync_lat_lon``). A scene that has one is BlenderGIS's: its keys are left
+alone, and the origin follows them (see ``georef``).
 """
 from __future__ import annotations
 
@@ -16,6 +22,8 @@ import re
 import struct
 
 ORIGIN_KEY = "ogc3dtiles_origin"
+LAT_KEY, LON_KEY = "latitude", "longitude"          # BlenderGIS GeoScene keys
+_GEOREF_KEYS = ("SRID", "crs x", "crs y")
 
 
 def _f32(x: float) -> float:
@@ -48,13 +56,34 @@ def set_origin(props, lat: float, lon: float, height: float) -> None:
     owner = _owner(props)
     if owner is not None:
         owner[ORIGIN_KEY] = [lat, lon, height]
+        sync_lat_lon(owner, lat, lon, height)
 
 
 def on_origin_edit(props, _context=None) -> None:
     """Update callback of the three fields: an edited field replaces the exact value."""
     owner = _owner(props)
     if owner is not None:
-        owner[ORIGIN_KEY] = [float(props.origin_lat), float(props.origin_lon), float(props.origin_height)]
+        lla = [float(props.origin_lat), float(props.origin_lon), float(props.origin_height)]
+        owner[ORIGIN_KEY] = lla
+        sync_lat_lon(owner, *lla)
+
+
+def sync_lat_lon(owner, lat: float, lon: float, height: float) -> None:
+    """Write the origin as the GeoScene ``latitude`` / ``longitude`` keys, for other tools, unless the scene has
+    a georeference (``SRID``, ``crs x`` or ``crs y``): those keys, lat/lon included, are then BlenderGIS's.
+    A local origin (a tileset that is not georeferenced) is no place on the Earth: it removes them instead, as
+    BlenderGIS removes geographic coordinates it can no longer keep in step."""
+    try:
+        if any(k in owner for k in _GEOREF_KEYS):
+            return
+        if lat >= 89.999 and height < -6.0e6:               # ui._local_frame
+            for k in (LAT_KEY, LON_KEY):
+                if k in owner:
+                    del owner[k]
+        else:
+            owner[LAT_KEY], owner[LON_KEY] = float(lat), float(lon)
+    except (TypeError, KeyError, AttributeError):          # an owner that holds no ID properties
+        pass
 
 
 _NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")

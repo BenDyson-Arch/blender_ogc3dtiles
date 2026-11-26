@@ -8,6 +8,18 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Tilesets in BlenderGIS's georeference** (issue 6, first step). On a scene with BlenderGIS's `SRID`,
+  `crs x` and `crs y`, the scene origin goes to `crs x` / `crs y` and each tileset's Empty gets one fitted
+  rotation, scale and offset into the map projection, so tiles line up with BlenderGIS imports and other
+  data placed by those keys. A box in Scene Origin turns it off, and one line gives the projection, the
+  rotation and scale, the library used, or why nothing is applied. pyproj does the maths, else
+  BlenderGIS's own reprojection when it can work offline. On a synthetic MGA zone 56 site at 1.47° of grid
+  convergence: 0.12 mm median and 0.43 mm max at 100 m, 8 and 23 mm at 1 km, against 1 m and 10 m without.
+  The add-on also writes `latitude` / `longitude` when it sets the origin of a scene with no georeference.
+  A transform per tile and heights above sea level are later steps.
+- **Release workflow**: the platform zips wait for the release to exist before they are attached. On 0.6.9
+  one repository built them before its release was made and failed there; a rerun attached them.
+
 ## 0.6.9 (2026-11-26)
 
 - **Color correction reaches every tile at once.** Ticking the box, or Match Colors on a tileset that had it
