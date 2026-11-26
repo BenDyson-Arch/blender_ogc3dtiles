@@ -6,6 +6,7 @@ tile's box (so ``Object.bound_box`` is right before the first evaluation) and th
 everything that reads ``obj.data.materials`` keeps working), and a first Geometry Nodes modifier, ``OGC3D PLY``:
 
     Import PLY (Path) → [no normals: Set Shade Smooth (faces), sharp edges above SKIRT_SHARP_DEG]
+                      → [seam normals: Set Mesh Normal (Free, Point) from the ogc3d_n* attributes]
                       → Set Material (one per slot, by the ogc3d_mat vertex value) → Group Output
 
 The geometry is only in the evaluated mesh: ``geometry(o)`` gives it to the code that reads vertices.
@@ -170,7 +171,7 @@ def cleanup(remove_dir=False) -> int:
 
 # ── node groups ───────────────────────────────────────────────────────────────
 def _group_name(n_mats, normals) -> str:
-    return f"{GROUP_PREFIX} {n_mats}{' N' if normals else ''}"
+    return f"{GROUP_PREFIX} {n_mats}{' F' if normals == 'free' else (' N' if normals else '')}"
 
 
 def node_group(n_mats: int, normals: bool):
@@ -196,7 +197,29 @@ def node_group(n_mats: int, normals: bool):
     imp.location = (-700, 0)
     L(gi.outputs["Path"], imp.inputs["Path"])
     geo, x = imp.outputs[0], -500
-    if not normals:
+    if normals == "free":
+        # seam normals (tileset.seam_normals): three float point attributes → free custom normals, as is
+        comb = N("ShaderNodeCombineXYZ")
+        comb.location = (x, -250)
+        for i, (nm, axis) in enumerate(zip(ply_payload.FREE_NORMAL_ATTRS, "XYZ")):
+            na = N("GeometryNodeInputNamedAttribute")
+            na.data_type = "FLOAT"
+            na.inputs["Name"].default_value = nm
+            na.location = (x - 200, -200 - 120 * i)
+            L(na.outputs["Attribute"], comb.inputs[axis])
+        sn = N("GeometryNodeSetMeshNormal")
+        sn.mode, sn.domain = "FREE", "POINT"
+        sn.location = (x + 200, 0)
+        L(geo, sn.inputs["Mesh"])
+        L(comb.outputs[0], sn.inputs["Custom Normal"])
+        geo, x = sn.outputs[0], x + 400
+        for nm in ply_payload.FREE_NORMAL_ATTRS:
+            rm = N("GeometryNodeRemoveAttribute")
+            rm.inputs["Name"].default_value = nm
+            rm.location = (x, 0)
+            L(geo, rm.inputs["Geometry"])
+            geo, x = rm.outputs[0], x + 200
+    elif not normals:
         # the mesh path's look: smooth faces, edges sharper than the tile skirts split normals
         from . import SKIRT_SHARP_DEG
         sf = N("GeometryNodeSetShadeSmooth")

@@ -200,6 +200,15 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "points, splats or voxels keep the Python mesh. The Streaming panel shows the main-thread "
                     "time per tile of both paths. Applies at the next Start",
         default=True)
+    seam_normals: BoolProperty(
+        name="Smooth Normals Across Seams",
+        description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
+                    "face corner the area-weighted normal of all faces at its position, across texture seams, "
+                    "keeping edges sharper than 50 degrees (skirts, creases) sharp. Computed while the tile "
+                    "loads, off Blender's main thread. Off: Blender's own smooth shading with sharp edges, which "
+                    "shows dark, soft-edged triangles along texture seams and thin triangles. Applies at the next "
+                    "Start",
+        default=True)
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -307,6 +316,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row = body.row()
         row.active = self.direct_mesh
         row.prop(self, "ply_tiles")
+        row = body.row()
+        row.active = self.direct_mesh
+        row.prop(self, "seam_normals")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
             row = body.row(align=True)

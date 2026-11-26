@@ -706,6 +706,8 @@ def finalize_payload(payload):
       meshes and GPU buffers are float32: content whose node transforms or
       positions carry ECEF / projected-CRS magnitudes (1e6 m) would otherwise
       be quantised to ~0.1 m and wobble as the view matrix changes.
+    * ``corner_normals``: with "Smooth Normals Across Seams" on, (F*3, 3) normals of a triangle mesh
+      that has none (``seam_normals``), on this worker thread.
     * ``ply``: with "Build tiles with Geometry Nodes (PLY)" on, the file written for an eligible
       mesh (``ply_payload.prepare``), on this worker thread.
     * ``point_spacing``: mean spacing of a surface-like cloud,
@@ -726,6 +728,8 @@ def finalize_payload(payload):
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
+    from . import seam_normals               # "Smooth Normals Across Seams": corner normals of a normal-less mesh
+    seam_normals.prepare(payload)
     from . import ply_payload                # experimental: the PLY file of a tile Geometry Nodes will build
     ply_payload.prepare(payload)
     return payload
