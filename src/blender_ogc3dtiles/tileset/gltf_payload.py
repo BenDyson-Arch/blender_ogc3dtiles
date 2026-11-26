@@ -195,6 +195,7 @@ def glb_to_payload(glb: bytes):
         buffers[i] = b
 
     verts, normals, faces, uvs, colors, face_mat = [], [], [], [], [], []
+    vert_uvs = []             # per primitive, aligned with verts: the UVs per vertex (PLY tiles)
     have_normals = have_uvs = have_colors = True
     all_points = True
     mats_used = {}
@@ -211,6 +212,7 @@ def glb_to_payload(glb: bytes):
         p = pos[:, :3] @ T[:3, :3].T + T[:3, 3]
         p = p @ _YUP_TO_ZUP3.T
         verts.append(p)
+        vert_uvs.append(None)
         mode = int(prim.get("mode", _MODE_TRIANGLES))
 
         nrm = _accessor(doc, buffers, attrs.get("NORMAL"), as_float=True)
@@ -269,9 +271,10 @@ def glb_to_payload(glb: bytes):
                 tc_set = int(bct.get("texCoord", 0))
         uv = _accessor(doc, buffers, attrs.get(f"TEXCOORD_{tc_set}"), as_float=True)
         if uv is not None and len(uv) == n:
-            loop_uv = uv[tris.reshape(-1), :2].astype(np.float32)
-            loop_uv[:, 1] = 1.0 - loop_uv[:, 1]
-            uvs.append(loop_uv)
+            vuv = uv[:, :2].astype(np.float32)
+            vuv[:, 1] = 1.0 - vuv[:, 1]
+            vert_uvs[-1] = vuv
+            uvs.append(vuv[tris.reshape(-1)])
         else:
             have_uvs = False
         base += n
@@ -313,6 +316,9 @@ def glb_to_payload(glb: bytes):
         "normals": np.concatenate(normals) if (have_normals and normals) else None,
         "faces": F,
         "uvs": np.concatenate(uvs) if (have_uvs and uvs and not all_points) else None,
+        "vert_uvs": (np.concatenate([u if u is not None else np.zeros((len(v), 2), np.float32)
+                                     for u, v in zip(vert_uvs, verts)])
+                     if (have_uvs and uvs and not all_points) else None),
         "colors": np.concatenate(colors) if (have_colors and colors) else None,
         "face_mat": np.concatenate(face_mat) if face_mat else np.zeros(0, np.int32),
         "points": all_points,

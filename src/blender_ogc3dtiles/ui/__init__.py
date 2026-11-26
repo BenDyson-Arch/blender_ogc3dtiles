@@ -541,10 +541,14 @@ def _render_converged(props, t0, min_wait, frame):
     if (_state.get("pending_total", 1) == 0 and not clip_pending and quiet >= props.render_settle_s
             and now - t0 >= max(props.render_settle_s, min_wait)):
         print(f"[3DTiles] frame {frame}: tiles loaded in {now - t0:.1f} s")
+        from ..io import flush_render_visibility
+        flush_render_visibility()                     # the render sees exactly the tiles shown (main thread)
         return True
     if now - t0 >= props.render_max_wait_s:
         print(f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) "
               f"reached with {_state.get('pending_total', '?')} tiles still loading, rendered as is")
+        from ..io import flush_render_visibility
+        flush_render_visibility()
         return True
     return False
 
@@ -1434,7 +1438,8 @@ class OGC3D_OT_StopStream(Operator):
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
-        from ..io import ply_tiles
+        from ..io import flush_render_visibility, ply_tiles
+        flush_render_visibility()                    # the tiles left on screen render as shown
         if ply_tiles.stats_text():
             print(f"[3DTiles] {ply_tiles.stats_text()}")
         ply_tiles.cleanup()                          # files no tile uses; the tiles left on screen keep theirs
@@ -1698,6 +1703,7 @@ def stream_tick(context) -> bool:
             changed |= color_correct.tick(props, _state["streams"], now)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] color correction: {e}")
+    _visibility_upkeep(now, pending)
     # kept in _state, not in scene properties: a scene property write tags the
     # scene for update and restarts the Cycles viewport render every tick
     _tick_cap(props, now, pending)
@@ -1712,6 +1718,23 @@ def stream_tick(context) -> bool:
 
 CAP_PERIOD_S = 0.5
 CAP_STUCK_STEPS = 4
+
+
+def _visibility_upkeep(now, pending) -> None:
+    """Tiles are hidden with the view-layer hide (io, "tile visibility"): every AUDIT_PERIOD_S the hidden
+    ones are hidden again where Alt+H or a new view layer showed them; while no stream is being navigated,
+    the queued hide_render changes go in at most every RENDER_FLUSH_S (each costs a relations rebuild)."""
+    from .. import io as _io
+    if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
+        _state["vis_audit_t"] = now
+        hidden = [rec.holder for st in _state["streams"].values() if st.get("backend") is not None
+                  for rec in st["tiles"].values() if not rec.visible]
+        if _io.audit_hidden(hidden):
+            _state["last_change_t"] = now
+    if (_io.render_visibility_pending() and now - _state.get("render_flush_t", 0.0) >= _io.RENDER_FLUSH_S
+            and not any(_navigating(st, now) for st in _state["streams"].values())):
+        _state["render_flush_t"] = now
+        _io.flush_render_visibility()
 
 
 def _elements(holder_name) -> int:

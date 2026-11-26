@@ -73,7 +73,8 @@ def ineligible(payload: dict):
 
 
 def _per_vertex(loop_values, F, n_v):
-    """Per-loop values (n_f*3, k) as per-vertex ones, or None when a vertex has two different values (a seam)."""
+    """Per-loop values (n_f*3, k) as per-vertex ones, or None when a vertex has two different values (a seam).
+    Only for payloads without ``vert_uvs`` (both producers give it): the check costs ~2 ms per 20k faces."""
     idx = F.reshape(-1)
     out = np.zeros((n_v, loop_values.shape[1]), np.float32)
     out[idx] = loop_values
@@ -87,53 +88,77 @@ def _linear_to_srgb(c):
     return np.where(c <= 0.0031308, c * 12.92, 1.055 * np.power(np.maximum(c, 0.0), 1.0 / 2.4) - 0.055)
 
 
+def _face_block(F):
+    """The face element as bytes: (uchar 3, int32 a, b, c) per face, 13 bytes, unaligned: two numpy
+    assignments into one buffer (no Python loop, no structured dtype; numpy releases the GIL for them).
+    No per-thread cache: cesium-native's load threads get a fresh Python thread state for each call, and
+    a threading.local cleared with it crashed CPython 3.13."""
+    n = len(F)
+    buf = np.empty(n * 13, np.uint8)
+    buf[0::13] = 3
+    np.ndarray((n, 3), dtype="<i4", buffer=buf, offset=1, strides=(13, 4))[...] = F
+    return buf
+
+
 def write(payload: dict, path: str):
     """Write the payload's PLY file. Returns a dict for the builder (path, counts, flags, bounds) or None when
     the payload has to take the mesh path after all (UV or material seams)."""
-    V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
-    F = np.ascontiguousarray(payload["faces"], dtype=np.int32).reshape(-1, 3)
+    V = payload["verts"]
+    F = np.asarray(payload["faces"])
+    if F.dtype != np.int32 or F.ndim != 2:
+        F = F.astype(np.int32).reshape(-1, 3)
     n_v, n_f = len(V), len(F)
-    props = [("x", V[:, 0]), ("y", V[:, 1]), ("z", V[:, 2])]
+    names = ["x", "y", "z"]
+    cols = [(0, 3, V)]
     nrm = payload.get("normals")
     has_normals = nrm is not None and len(nrm) == n_v
     if has_normals:
-        N = np.asarray(nrm, np.float32)
-        props += [("nx", N[:, 0]), ("ny", N[:, 1]), ("nz", N[:, 2])]
-    uvs = payload.get("uvs")
-    if uvs is not None:
-        uv_v = _per_vertex(np.asarray(uvs, np.float32).reshape(-1, 2), F, n_v)
-        if uv_v is None:
-            return None
-        props += [("s", uv_v[:, 0]), ("t", uv_v[:, 1])]
-    cols = payload.get("colors")
-    if cols is not None and len(cols) == n_v:
-        C = np.asarray(cols, np.float32)
-        rgb = _linear_to_srgb(C[:, :3]).astype(np.float32)
-        a = C[:, 3] if C.shape[1] > 3 else np.ones(n_v, np.float32)
-        props += [("red", rgb[:, 0]), ("green", rgb[:, 1]), ("blue", rgb[:, 2]), ("alpha", a)]
+        names += ["nx", "ny", "nz"]
+        cols.append((len(names) - 3, 3, nrm))
+    if payload.get("uvs") is not None:
+        uv_v = payload.get("vert_uvs")
+        if uv_v is None or len(uv_v) != n_v:
+            uv_v = _per_vertex(np.asarray(payload["uvs"], np.float32).reshape(-1, 2), F, n_v)
+            if uv_v is None:
+                return None
+        names += ["s", "t"]
+        cols.append((len(names) - 2, 2, uv_v))
+    c = payload.get("colors")
+    if c is not None and len(c) == n_v:
+        C = np.asarray(c, np.float32)
+        names += ["red", "green", "blue", "alpha"]
+        rgba = np.ones((n_v, 4), np.float32)
+        rgba[:, :3] = _linear_to_srgb(C[:, :3])
+        if C.shape[1] > 3:
+            rgba[:, 3] = C[:, 3]
+        cols.append((len(names) - 4, 4, rgba))
     n_mat = len(payload.get("materials") or [])
     fm = payload.get("face_mat")
     if n_mat > 1 and fm is not None and len(fm) == n_f:
-        mv = _per_vertex(np.asarray(fm, np.float32).reshape(-1, 1).repeat(3, 0), F, n_v)
-        if mv is None:
+        fm = np.asarray(fm, np.float32)
+        mv = np.zeros(n_v, np.float32)
+        for k in range(3):
+            mv[F[:, k]] = fm
+        if not (mv[F] == fm[:, None]).all():
             return None                      # a vertex shared by faces of two materials
-        props.append((MAT_ATTR, mv[:, 0]))
-    vert = np.empty(n_v, dtype=[(name, "<f4") for name, _ in props])
-    for name, values in props:
-        vert[name] = values
-    face = np.empty(n_f, dtype=[("n", "u1"), ("i", "<i4", (3,))])
-    face["n"] = 3
-    face["i"] = F
+        names.append(MAT_ATTR)
+        cols.append((len(names) - 1, 1, mv[:, None]))
+    vert = np.empty((n_v, len(names)), np.float32)      # one contiguous block, written as is
+    for at, width, values in cols:
+        vert[:, at:at + width] = values
     header = ("ply\nformat binary_little_endian 1.0\n"
-              f"element vertex {n_v}\n" + "".join(f"property float {name}\n" for name, _ in props)
+              f"element vertex {n_v}\n" + "".join(f"property float {name}\n" for name in names)
               + f"element face {n_f}\nproperty list uchar int vertex_indices\nend_header\n")
     with open(path, "wb") as fh:
         fh.write(header.encode("ascii"))
-        fh.write(vert.tobytes())
-        fh.write(face.tobytes())
-    lo, hi = (V.min(0), V.max(0)) if n_v else (np.zeros(3, np.float32), np.zeros(3, np.float32))
+        vert.tofile(fh)
+        _face_block(F).tofile(fh)
+    if n_v:
+        lo, hi = vert[:, :3].min(0).tolist(), vert[:, :3].max(0).tolist()
+    else:
+        lo = hi = [0.0, 0.0, 0.0]
     return {"path": path, "n_v": n_v, "n_f": n_f, "normals": bool(has_normals),
-            "materials": max(n_mat, 0), "bounds": (lo.tolist(), hi.tolist())}
+            "materials": max(n_mat, 0), "bounds": (lo, hi)}
 
 
 def prepare(payload: dict) -> None:

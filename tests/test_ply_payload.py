@@ -107,3 +107,33 @@ def test_new_paths_unique(tmp_path, n):
         assert len(paths) == n
     finally:
         ply_payload.configure(False, None)
+
+
+def test_vert_uvs_from_the_glb_reader(tmp_path):
+    """The reader's per-vertex UVs are the per-loop ones before indexing: the PLY skips the seam check."""
+    from tests.test_gltf_payload import _quad_glb
+    from blender_ogc3dtiles.tileset.gltf_payload import glb_to_payload
+    p = glb_to_payload(_quad_glb())
+    assert p["vert_uvs"] is not None and len(p["vert_uvs"]) == len(p["verts"])
+    assert np.array_equal(p["vert_uvs"][p["faces"].reshape(-1)], p["uvs"])
+    a = ply_payload.write(p, str(tmp_path / "fast.ply"))
+    b = ply_payload.write(dict(p, vert_uvs=None), str(tmp_path / "checked.ply"))
+    assert open(a["path"], "rb").read() == open(b["path"], "rb").read()
+
+
+@pytest.mark.parametrize("c", [1, 2, 3, 4])
+def test_stored_png_roundtrip(c):
+    """Decoded pixels packed as a stored PNG: the image data comes back byte for byte."""
+    import struct
+    import zlib
+    from blender_ogc3dtiles.tileset.native_mesh import _png_stored
+    px = np.random.default_rng(c).integers(0, 256, (5, 7, c), dtype=np.uint8)
+    data = _png_stored(px)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
+    assert (w, h, depth, ctype) == (7, 5, 8, {1: 0, 2: 4, 3: 2, 4: 6}[c])
+    i = data.index(b"IDAT")
+    n = struct.unpack(">I", data[i - 4:i])[0]
+    assert zlib.crc32(data[i:i + 4 + n]) & 0xFFFFFFFF == struct.unpack(">I", data[i + 4 + n:i + 8 + n])[0]
+    raw = np.frombuffer(zlib.decompress(data[i + 4:i + 4 + n]), np.uint8).reshape(5, 1 + 7 * c)
+    assert (raw[:, 0] == 0).all() and np.array_equal(raw[:, 1:].reshape(5, 7, c), px)

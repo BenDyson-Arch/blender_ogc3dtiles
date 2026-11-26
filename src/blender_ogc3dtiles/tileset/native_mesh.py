@@ -15,6 +15,7 @@ Payload layout
   "normals": (N,3) float32 or None
   "faces":  (F,3) int32    — triangle vertex indices (empty for point clouds)
   "uvs":    (F*3,2) float32 or None  — per-loop, v flipped for Blender
+  "vert_uvs": (N,2) float32 or None — the same UVs per vertex (uvs == vert_uvs[faces]), for PLY tiles
   "colors": (N,4) float32 or None   — vertex colours (point clouds)
   "face_mat": (F,) int32   — material slot per face
   "points": bool           — True when every primitive is POINTS
@@ -225,24 +226,77 @@ def _color_array(cs, model, prim):
         return None
 
 
+# Stored (uncompressed) PNG for images cesium-native has decoded. Blender decodes such a PNG ~5x faster than a
+# deflated one (measured, Blender 5.3: 256 px 0.56 vs 3.2 ms, 1024 px 6.8 vs 29 ms, on the main thread when the
+# texture is first drawn), and writing it here is a copy plus zlib level 0 (0.2 ms at 256 px; zlib and numpy
+# release the GIL) instead of cesium-native's deflating PNG encoder. The cost is memory: the packed file is the
+# raw pixels (256 KB at 256 px) instead of a third of that.
+STORED_PNG_MAX_PIXELS = 512 * 512    # PNG originals re-encoded (PLY tiles only) up to this size
+
+
+def _png_stored(px) -> bytes:
+    """(h, w, c) uint8 pixels, top row first, c in 1..4 → PNG bytes: filter 0, zlib level 0."""
+    import struct
+    import zlib
+    h, w, c = px.shape
+    raw = np.empty((h, 1 + w * c), np.uint8)
+    raw[:, 0] = 0
+    raw[:, 1:] = px.reshape(h, w * c)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    ctype = {1: 0, 2: 4, 3: 2, 4: 6}[c]
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b""))
+
+
+def _asset_pixels(asset):
+    """The decoded pixels of an ImageAsset as (h, w, c) uint8, top row first, or None."""
+    try:
+        w, h, c = int(asset.width), int(asset.height), int(asset.channels)
+        if w <= 0 or h <= 0 or int(asset.bytes_per_channel) != 1 or c not in (1, 2, 3, 4):
+            return None
+        px = np.asarray(asset.pixel_data, dtype=np.uint8)
+        if px.size < w * h * c:
+            return None
+        return px[: w * h * c].reshape(h, w, c)
+    except Exception:                         # noqa: BLE001
+        return None
+
+
 def _image_payload(cs, model, image_index: int):
     img = model.images[image_index]
     mime = (img.mime_type or "").lower()
     name = img.name or f"image_{image_index}"
-    # 1. original compressed bytes still in the buffer → pack as a file (fast)
+    asset = _val(img.asset)
+    # 1. original compressed bytes still in the buffer → pack as a file (fast). A PNG of PLY tiles is packed
+    #    as a stored PNG of cesium-native's decoded pixels instead (see STORED_PNG_MAX_PIXELS): same pixels,
+    #    decoded ~5x faster by Blender
     if img.buffer_view >= 0 and ("jpeg" in mime or "jpg" in mime or "png" in mime):
         try:
             bv = model.buffer_views[img.buffer_view]
             buf = model.buffers[bv.buffer].cesium.data
             data = np.asarray(buf)[bv.byte_offset:bv.byte_offset + bv.byte_length].tobytes()
+            if data[:8] == b"\x89PNG\r\n\x1a\n" and asset is not None:
+                from . import ply_payload
+                if ply_payload.CONFIG["enabled"] and int(asset.compressed_pixel_format) == 0 \
+                        and int(asset.width) * int(asset.height) <= STORED_PNG_MAX_PIXELS:
+                    px = _asset_pixels(asset)
+                    if px is not None:
+                        return {"name": name, "kind": "file", "data": _png_stored(px), "ext": "png"}
             if data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n":
                 return {"name": name, "kind": "file", "data": data,
                         "ext": "jpg" if data[:3] == b"\xff\xd8\xff" else "png"}
         except Exception:
             pass
-    # 2. decoded pixels (KTX2 transcoded, or anything else) → PNG bytes
-    asset = _val(img.asset)
+    # 2. decoded pixels (KTX2 transcoded, or anything else) → a stored PNG
     if asset is not None and int(asset.compressed_pixel_format) == 0:
+        px = _asset_pixels(asset)
+        if px is not None:
+            try:
+                return {"name": name, "kind": "file", "data": _png_stored(px), "ext": "png"}
+            except Exception:                 # noqa: BLE001
+                pass
         try:
             if asset.channels != 4:
                 asset.change_number_of_channels(4, 255)
@@ -460,6 +514,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         return None
 
     verts, normals, faces, uvs, colors, face_mat = [], [], [], [], [], []
+    vert_uvs = []             # per primitive, aligned with verts: the UVs per vertex (PLY tiles)
     overlay_uvs = {}          # texture coordinate id -> [per-primitive loop uv]
     overlay_missing = set()   # ids some primitive lacks: dropped at the end
     n_tri_prims = 0
@@ -486,6 +541,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         p = pos @ T[:3, :3].T + T[:3, 3]
         p = p @ _YUP_TO_ZUP3.T
         verts.append(p.astype(np.float32))
+        vert_uvs.append(None)
         if read_metadata:
             feature_parts.append((n, feature_meta.primitive_features(cs, model, prim, n)))
             column_parts.append((n, feature_meta.point_columns(model, prim, n, _raw_accessor)))
@@ -542,6 +598,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         else:
             return None                       # lines etc.: let the GLB path handle it
         if len(tris) == 0:
+            base += n                         # its vertices are in verts: the next faces start after them
             continue
         # drop degenerate / out-of-range triangles
         ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
@@ -551,9 +608,10 @@ def extract_mesh_payload(cs, model, read_metadata=False):
 
         uv = _as_array(cs.gltf.get_tex_coord_accessor_view(model, prim, 0), np.float32)
         if uv is not None and len(uv) == n:
-            loop_uv = uv[tris.reshape(-1)]
-            loop_uv[:, 1] = 1.0 - loop_uv[:, 1]
-            uvs.append(loop_uv)
+            vuv = np.array(uv[:, :2], np.float32)
+            vuv[:, 1] = 1.0 - vuv[:, 1]
+            vert_uvs[-1] = vuv
+            uvs.append(vuv[tris.reshape(-1)])
         else:
             have_uvs = False
         # raster overlay texture coordinates cesium-native added for this tile
@@ -621,6 +679,9 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         "normals": np.concatenate(normals) if (have_normals and normals) else None,
         "faces": F,
         "uvs": np.concatenate(uvs) if (have_uvs and uvs and not all_points) else None,
+        "vert_uvs": (np.concatenate([u if u is not None else np.zeros((len(v), 2), np.float32)
+                                     for u, v in zip(vert_uvs, verts)])
+                     if (have_uvs and uvs and not all_points) else None),
         "overlay_uvs": ({tid: np.concatenate(parts) for tid, parts in point_overlays.items()
                          if len(parts) == n_point_prims} or None) if all_points else
                        ({tid: np.concatenate(parts) for tid, parts in overlay_uvs.items()

@@ -31,7 +31,11 @@ def _tile_root(o):
 
 
 def _visible(o) -> bool:
-    p = o
+    """Shown in the viewport: tiles are hidden with the view-layer hide (or hide_viewport for points)."""
+    from .io import tile_shown
+    if not tile_shown(o):
+        return False
+    p = o.parent
     while p is not None:
         if p.hide_viewport:
             return False

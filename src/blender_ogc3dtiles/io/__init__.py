@@ -35,7 +35,7 @@ import bpy
 from ..tileset.origin import origin_lla
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.1"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.2"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -515,11 +515,9 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
                 obj.parent = holder
                 obj.matrix_parent_inverse = Matrix.Identity(4)
                 obj.matrix_basis = local
-            obj.hide_viewport = hidden
-            obj.hide_render = hidden
+            hide_new_tile(obj, hidden)
             obj.select_set(False)
-        holder.hide_viewport = hidden
-        holder.hide_render = hidden
+        hide_new_tile(holder, hidden)
     new_mats = sorted(set(bpy.data.materials.keys()) - before_ma)
     if getattr(scene.ogc3dtiles, "auto_relight", False):
         from ..materials import apply_relight
@@ -554,8 +552,40 @@ def _node_of_type(nt, type_):
     return next((n for n in nodes if getattr(n, "is_active_output", False)), nodes[0] if nodes else None)
 
 
+_templates = {}      # (textured, unlit) -> (template material name, Principled node name, texture node name)
+
+
 def _material_from_payload(mp: dict, img, key: str):
-    mat = bpy.data.materials.new(f"{mp.get('name') or 'mat'}_{abs(hash(key)) % 10_000_000}"[:60])
+    """A tile material: a copy of a cached template built by ``_build_material`` (a third of the cost of
+    building the nodes), then the per-tile settings. Same nodes, names and values as building it."""
+    name = f"{mp.get('name') or 'mat'}_{abs(hash(key)) % 10_000_000}"[:60]
+    variant = (img is not None, bool(mp.get("unlit")) and img is not None)
+    entry = _templates.get(variant)
+    tmpl = bpy.data.materials.get(entry[0]) if entry else None
+    if tmpl is None or tmpl.node_tree is None:
+        tmpl = _build_material({"unlit": variant[1]}, variant[0],
+                               f".OGC3D tile material {int(variant[0])}{int(variant[1])}")
+        bsdf = _node_of_type(tmpl.node_tree, "BSDF_PRINCIPLED")
+        tex = _node_of_type(tmpl.node_tree, "TEX_IMAGE")
+        entry = _templates[variant] = (tmpl.name, bsdf.name if bsdf else None, tex.name if tex else None)
+        if bsdf is None:                     # no Principled node (an unusual default material): build each time
+            _templates.pop(variant)
+            bpy.data.materials.remove(tmpl)
+            return _build_material(mp, img, name)
+    mat = tmpl.copy()
+    mat.name = name
+    mat.use_backface_culling = not mp.get("double_sided", True)
+    nodes = mat.node_tree.nodes
+    if img is not None:
+        nodes[entry[2]].image = img
+    else:
+        nodes[entry[1]].inputs["Base Color"].default_value = mp.get("base_color", (0.8, 0.8, 0.8, 1.0))
+    return mat
+
+
+def _build_material(mp: dict, img, name: str):
+    """``img``: the image, or True for a template's empty texture node."""
+    mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     mat.use_backface_culling = not mp.get("double_sided", True)
     nt = mat.node_tree
@@ -568,9 +598,9 @@ def _material_from_payload(mp: dict, img, key: str):
         if name in bsdf.inputs:
             bsdf.inputs[name].default_value = val
     bc = mp.get("base_color", (0.8, 0.8, 0.8, 1.0))
-    if img is not None:
+    if img is not None and img is not False:
         tex = nt.nodes.new("ShaderNodeTexImage")
-        tex.image = img
+        tex.image = img if img is not True else None
         tex.location = (-400, 300)
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
         if mp.get("unlit"):
@@ -827,8 +857,7 @@ def build_voxel_lookup(payload: dict, key: str, scene: bpy.types.Scene,
     coll.objects.link(obj)
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden)
     return obj.name, []
 
 
@@ -890,8 +919,7 @@ def build_voxel_volume(payload: dict, key: str, scene: bpy.types.Scene,
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
     obj.matrix_world = root.matrix_world @ Matrix(world.tolist())
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden)
     obj.select_set(False)
     return obj.name, [vol.name]
 
@@ -1052,8 +1080,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     _new_tile_hooks(scene, [obj], list(me.materials))
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden)
     obj.select_set(False)
     clock.done("ply" if ply is not None else ("mesh" if n_f else None))
     return obj.name, data_names
@@ -1186,7 +1213,7 @@ def point_tiles_distance(scene, eye) -> float:
     hi = -lo
     n = 0
     for o in scene.objects:
-        if o.type != "MESH" or o.hide_render or o.modifiers.get("Points") is None:
+        if o.type != "MESH" or o.hide_viewport or o.modifiers.get("Points") is None:
             continue
         for c in o.bound_box:
             p = o.matrix_world @ Vector(c)
@@ -1793,9 +1820,10 @@ def _new_tile_hooks(scene, objs, mats):
     """Per-scene toggles that every newly built tile must honour."""
     props = scene.ogc3dtiles
     if getattr(props, "clip_materials", False):
-        from ..materials import apply_clip
-        for m in mats:
-            apply_clip(m)
+        from ..materials import apply_clip, clip_in_use
+        if clip_in_use():                            # else added to every tile when Alt+B first goes on
+            for m in mats:
+                apply_clip(m)
     by_column = getattr(props, "meta_source", "COLUMN") == "COLUMN"
     if getattr(props, "read_metadata", False) or (not by_column and getattr(props, "meta_color", False)):
         from ..materials import apply_metadata, new_tiles_color, sync_metadata
@@ -1868,17 +1896,148 @@ def apply_point_scale(scale: float) -> None:
             node.outputs[0].default_value = float(scale)
 
 
+# ── tile visibility ──────────────────────────────────────────────────────────
+# In the viewport a tile is hidden with the view-layer hide (the eye, ``Object.hide_set``), not with
+# ``hide_viewport``: an object with hide_viewport leaves the depsgraph, which frees its evaluated mesh and
+# rebuilds the relations of every object, so showing it again re-imports a PLY tile and costs milliseconds per
+# tile; an eye-hidden object stays evaluated, hiding and showing only flips a base flag.
+#   Which view layers: every view layer of every scene whose collections hold the tile (the tile's collection
+#   is under the scene's master collection). A view layer added later, or Alt+H, gets the hidden tiles hidden
+#   again by ``audit_hidden`` (from the streaming tick, every AUDIT_PERIOD_S).
+#   Points and splats keep hide_viewport: their Geometry Nodes depend on the view (eye proxy, view direction),
+#   so evaluated while hidden they would re-evaluate on every view change.
+# Renders do not see the eye: ``hide_render`` still follows the tile, but each change of it rebuilds the
+# depsgraph relations (~30 ms for 1000 objects), so changes are queued and applied together by
+# ``flush_render_visibility``: before a render (the renders that wait for tiles, and render_init on the main
+# thread), at Stop, and every RENDER_FLUSH_S while the view rests. A new tile gets its hide_render at once.
+AUDIT_PERIOD_S = 2.0
+RENDER_FLUSH_S = 2.0
+_render_pending = {}          # object name -> hide_render it must get
+_layers = {"sig": None, "t": 0.0, "by_coll": {}}
+
+
+def _view_dependent(o) -> bool:
+    return o.type == "MESH" and (o.modifiers.get("Points") is not None or o.modifiers.get("Splats") is not None
+                                 or bool(o.get("splats")))
+
+
+def _layers_sig():
+    return tuple((s.name, tuple(vl.name for vl in s.view_layers)) for s in bpy.data.scenes)
+
+
+def tile_view_layers(o) -> list:
+    """The view layers a tile is hidden on (see above). Only scene names are cached (per collection, for
+    AUDIT_PERIOD_S): view layer references are fetched each time, never kept across a file load."""
+    import time
+    now = time.monotonic()
+    sig = _layers_sig()
+    if sig != _layers["sig"] or now - _layers["t"] > AUDIT_PERIOD_S:
+        _layers.update(sig=sig, t=now, by_coll={})
+    coll = o.users_collection[0] if o.users_collection else None
+    key = coll.name if coll is not None else ""
+    names = _layers["by_coll"].get(key)
+    if names is None:
+        names = [sc.name for sc in bpy.data.scenes
+                 if coll is None or coll == sc.collection or coll in sc.collection.children_recursive]
+        _layers["by_coll"][key] = names
+    scenes = bpy.data.scenes
+    return [vl for n in names if scenes.get(n) is not None for vl in scenes[n].view_layers]
+
+
+def _hide_viewport(o, hidden: bool, layers=None) -> None:
+    if _view_dependent(o):
+        if o.hide_viewport != hidden:
+            o.hide_viewport = hidden
+        return
+    if o.hide_viewport:                      # hidden by an earlier version
+        o.hide_viewport = False
+    for vl in (layers if layers is not None else tile_view_layers(o)):
+        try:
+            o.hide_set(hidden, view_layer=vl)
+        except (RuntimeError, ReferenceError):   # not in that view layer (excluded collection)
+            pass
+
+
+def hide_new_tile(o, hidden: bool) -> None:
+    """A tile just built (linked to its collection): hidden in the viewport and in renders at once."""
+    _hide_viewport(o, hidden)
+    _render_pending.pop(o.name, None)
+    o.hide_render = hidden
+
+
+def tile_shown(o) -> bool:
+    """Drawn in the viewport now (the eye, hide_viewport and the collections), for the context's view layer."""
+    try:
+        return bool(o.visible_get())
+    except (RuntimeError, ReferenceError):
+        return False
+
+
 def set_tile_visible(holder_name: str, visible: bool) -> None:
     holder = bpy.data.objects.get(holder_name)
     if holder is None:
         return
     hidden = not visible
-    if holder.hide_viewport != hidden:
-        holder.hide_viewport = hidden
-        holder.hide_render = hidden
-        for child in holder.children_recursive:
-            child.hide_viewport = hidden
-            child.hide_render = hidden
+    # a glTF-importer tile is an Empty holding the meshes; a direct-mesh tile is one object (children_recursive
+    # scans every object of the file)
+    objs = (holder, *holder.children_recursive) if holder.type == "EMPTY" else (holder,)
+    layers = tile_view_layers(holder)
+    for o in objs:
+        _hide_viewport(o, hidden, layers)
+        if o.hide_render != hidden:
+            _render_pending[o.name] = hidden
+        else:
+            _render_pending.pop(o.name, None)
+
+
+def render_visibility_pending() -> int:
+    return len(_render_pending)
+
+
+def flush_render_visibility() -> int:
+    """Apply the queued hide_render changes (one relations rebuild for all of them)."""
+    n = 0
+    objs = bpy.data.objects
+    for name, hidden in list(_render_pending.items()):
+        o = objs.get(name)
+        if o is not None and o.hide_render != hidden:
+            o.hide_render = hidden
+            n += 1
+    _render_pending.clear()
+    return n
+
+
+def audit_hidden(holder_names) -> int:
+    """Tiles that must be hidden but are not on one of their view layers (Alt+H, a new view layer):
+    hidden again. Returns how many."""
+    n = 0
+    objs = bpy.data.objects
+    for name in holder_names:
+        o = objs.get(name)
+        if o is None:
+            continue
+        for x in ((o, *o.children_recursive) if o.type == "EMPTY" else (o,)):
+            if _view_dependent(x):
+                continue
+            for vl in tile_view_layers(x):
+                try:
+                    if not x.hide_get(view_layer=vl):
+                        x.hide_set(True, view_layer=vl)
+                        n += 1
+                except (RuntimeError, ReferenceError):
+                    pass
+    return n
+
+
+def _render_init(*_args):
+    """A render starts: on the main thread (command line, scripts) the queued hide_render changes go in first.
+    F12 in the window starts on the render job's thread: there the wait for tiles flushes them (ui)."""
+    import threading
+    if threading.current_thread() is threading.main_thread():
+        try:
+            flush_render_visibility()
+        except Exception as e:                       # noqa: BLE001
+            print(f"[3DTiles] render visibility: {e}")
 
 
 def remove_tiles(records, extra_objects=()) -> int:
@@ -1990,6 +2149,8 @@ def _render_pre(scene, _depsgraph=None, cam=None):
 
 def _upgrade_points_groups(_dummy=None):
     """Files saved with older point groups get the current nodes on load."""
+    _render_pending.clear()                          # names of the file that was open before
+    _layers.update(sig=None, by_coll={})
     try:
         for display, name in _GROUP_FOR_MODE.items():
             if bpy.data.node_groups.get(name) is not None:
@@ -2013,6 +2174,8 @@ def register():
             handlers.render_pre.append(handlers.persistent(_render_pre))
         if not any(getattr(h, "__name__", "") == "_upgrade_points_groups" for h in handlers.load_post):
             handlers.load_post.append(handlers.persistent(_upgrade_points_groups))
+        if not any(getattr(h, "__name__", "") == "_render_init" for h in handlers.render_init):
+            handlers.render_init.append(handlers.persistent(_render_init))
     _register_rest()
 
 
@@ -2029,6 +2192,9 @@ def unregister():
         for h in list(handlers.load_post):
             if getattr(h, "__name__", "") == "_upgrade_points_groups":
                 handlers.load_post.remove(h)
+        for h in list(handlers.render_init):
+            if getattr(h, "__name__", "") == "_render_init":
+                handlers.render_init.remove(h)
     _unregister_rest()
 
 
