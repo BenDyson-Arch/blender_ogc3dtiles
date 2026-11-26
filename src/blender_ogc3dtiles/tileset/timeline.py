@@ -67,6 +67,19 @@ def redact(url) -> str:
     return str(url).split("#", 1)[0].split("?", 1)[0]
 
 
+def _probe_thread_cpu():
+    """Per-thread CPU clock. Blender's Python on macOS has no ``time.thread_time``; there the
+    process CPU clock stands in (all threads together, so CPU shares read high) and the dump says so."""
+    try:
+        time.thread_time()
+        return time.thread_time, "thread"
+    except (AttributeError, OSError):
+        return time.process_time, "process"
+
+
+_cpu, CPU_CLOCK = _probe_thread_cpu()
+
+
 def add(stage: str, tile="", extra=None) -> None:
     if CONFIG["enabled"]:
         _events.append((time.perf_counter(), threading.get_ident(), stage, redact(tile), extra))
@@ -81,13 +94,13 @@ class span:
 
     def __enter__(self):
         if CONFIG["enabled"]:
-            self.t, self.c = time.perf_counter(), time.thread_time()
+            self.t, self.c = time.perf_counter(), _cpu()
         return self
 
     def __exit__(self, *exc):
         if CONFIG["enabled"]:
             _events.append((self.t, threading.get_ident(), self.stage, redact(self.tile),
-                            (time.perf_counter() - self.t, time.thread_time() - self.c)))
+                            (time.perf_counter() - self.t, _cpu() - self.c)))
         return False
 
 
@@ -258,7 +271,7 @@ def dump(path: str) -> str:
     """Write the events and the summary as JSON (tile URLs already redacted). Returns the path."""
     evs = events()
     t0 = _t0[0]
-    data = {"version": 1, "summary": summary(evs),
+    data = {"version": 1, "cpu_clock": CPU_CLOCK, "summary": summary(evs),
             "events": [(round(t - t0, 6), th, st, tile, ex) for t, th, st, tile, ex in evs]}
     with open(path, "w") as fh:
         json.dump(data, fh, default=str)

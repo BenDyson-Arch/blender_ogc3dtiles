@@ -46,3 +46,17 @@ def test_dump_has_no_query_and_a_summary(tmp_path, monkeypatch):
     assert {"prepare", "seam", "build", "http"} <= set(s["stages"])
     assert s["per_tile"]["request→http"]["n"] == 1
     assert [e[2] for e in d["events"]][:2] == ["request", "http"]
+
+
+def test_cpu_clock_without_thread_time(monkeypatch):
+    """Blender's Python on macOS has no time.thread_time: spans must still work (process CPU clock)."""
+    import time as _time
+
+    from blender_ogc3dtiles.tileset import timeline
+    monkeypatch.delattr(_time, "thread_time", raising=False)
+    cpu, name = timeline._probe_thread_cpu()
+    assert name == "process" and cpu is _time.process_time
+    monkeypatch.setattr(timeline, "_cpu", cpu)
+    monkeypatch.setitem(timeline.CONFIG, "enabled", True)
+    with timeline.span("weld", "t.glb"):
+        pass
