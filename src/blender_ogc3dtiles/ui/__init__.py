@@ -2510,16 +2510,12 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
                 col.operator("ogc3dtiles.install_cesium_wheel", icon="IMPORT",
                              text="Install cesium-native-python library")
 
-        box = layout.box()
-        icon = "RADIOBUT_ON" if props.is_streaming else "RADIOBUT_OFF"
-        box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
-                        else props.status_text), icon=icon)
-        from ..io import ply_tiles
-        ab = ply_tiles.stats_text()
-        if ab:
-            sub = box.row()
-            sub.active = False
-            sub.label(text=ab + ("  (PLY on)" if ply_tiles.enabled() else "  (PLY off)"), icon="TIME")
+        # the status, the PLY / mesh build timing and the points cap are lines of the viewport's info text
+        # (ui/viewport_status.py); only an error to act on stays here
+        if (props.status_text or "").startswith("tick error"):
+            row = layout.row()
+            row.alert = True
+            row.label(text=props.status_text[:80], icon="ERROR")
         row = layout.row(align=True)
         if not props.is_streaming:
             row.operator("ogc3dtiles.start_stream", icon="PLAY", text="Start")
@@ -2528,11 +2524,6 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
         row.operator("ogc3dtiles.freeze_tiles", icon="FREEZE", text="Freeze")
         row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="Clear")
         layout.prop(props, "max_screen_space_error", text="Max SSE")
-        if props.max_elements_m > 0 and props.is_streaming:     # the cap itself is in the preferences
-            sub = layout.row()
-            sub.active = False
-            sub.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
-                           f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
         if any(o.type == "MESH" and "tile_url" not in o and o.users_collection
                and any(c.name == "Frozen tiles" for c in o.users_collection) for o in context.selected_objects):
             layout.operator("ogc3dtiles.export_frozen", icon="EXPORT")
@@ -2550,15 +2541,6 @@ def _prefs_button(layout, text="Preferences: Performance, Cache, Tokens"):
 
 def _backend_choice(context) -> str:
     return getattr(_get_prefs(context), "traversal_backend", "AUTO") or "AUTO"
-
-
-def _enum_name(data, prop: str) -> str:
-    """The display name of an enum property's current value."""
-    value = getattr(data, prop)
-    for item in data.bl_rna.properties[prop].enum_items:
-        if item.identifier == value:
-            return item.name
-    return str(value)
 
 
 def _active_entry(context):
@@ -2579,22 +2561,6 @@ def _tile_kinds() -> tuple:
             if o.modifiers.get("Points") is not None or o.get("splats"):
                 return True, True
     return any_tile, False
-
-
-class OGC3D_PT_ViewPanel(_OGC3DSidebar, Panel):
-    """Which view selects the tiles: folded under the first panel, its choice shown in the header."""
-    bl_label = "Stream For"
-    bl_idname = "OGC3D_PT_view"
-    bl_parent_id = "OGC3D_PT_stream"
-    bl_options = {"DEFAULT_CLOSED"}
-
-    def draw_header_preset(self, context):
-        row = self.layout.row()
-        row.active = False
-        row.label(text=_enum_name(context.scene.ogc3dtiles, "view_source"))
-
-    def draw(self, context):
-        _draw_view_source(self.layout, context.scene.ogc3dtiles)
 
 
 class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
@@ -2629,17 +2595,13 @@ def _draw_properties(b, it, st) -> None:
     """What the tileset is: its type and address (its own Max SSE and the rest are in Tileset Options)."""
     b.prop(it, "kind", text="Type")
     if it.kind == "GLOBE":
-        b.label(text="Bare WGS84 ellipsoid: add Raster Overlays below", icon="WORLD")
-    elif it.kind == "AGGREGATE":
+        if not it.overlays:                      # hints only while something is missing
+            b.label(text="Bare WGS84 ellipsoid: add Raster Overlays below", icon="WORLD")
+    elif it.kind == "AGGREGATE":                 # its server parameters are in Tileset Options
         row = b.row(align=True)
         row.prop(it, "url", text="Set")
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
-        b.prop(it, "agg_params")
-        from .. import aggregate
-        value = it.url.strip()
-        if value and not aggregate.is_set_name(value):
-            b.label(text="Manifest file: sent to the 3dtiled server on Start", icon="INFO")
-        elif not value:
+        if not it.url.strip():
             b.label(text="A set name (opendata), or a manifest file", icon="INFO")
     elif it.kind == "ION":
         b.prop(it, "ion_asset_id", text="Asset ID")
@@ -2647,7 +2609,7 @@ def _draw_properties(b, it, st) -> None:
         row = b.row(align=True)
         row.prop(it, "url", text="URL")
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
-        if it.kind == "TERRAIN":
+        if it.kind == "TERRAIN" and not it.url.strip():
             b.label(text="layer.json URL. Worldwide: set a Custom origin", icon="WORLD")
     _draw_key_hint(b, it)
     if st is not None and st.get("error"):
@@ -2730,6 +2692,16 @@ class OGC3D_PT_TilesetOptions(_TilesetSection, Panel):
     def draw(self, context):
         layout = self.layout
         it, st = _active_entry(context)
+        if it.kind == "AGGREGATE":               # the field takes the full width, its label above it
+            col = layout.column(align=True)
+            col.label(text="Server Parameters")
+            col.prop(it, "agg_params", text="")
+            from .. import aggregate
+            value = it.url.strip()
+            if value and not aggregate.is_set_name(value):
+                row = layout.row()
+                row.active = False
+                row.label(text="Manifest file: sent to the 3dtiled server on Start", icon="INFO")
         row = layout.row(align=True)
         row.prop(it, "use_own_sse", text="")
         sub = row.row(align=True)
@@ -2934,8 +2906,8 @@ def _draw_overlays(b, it, st) -> None:
 
 
 def _draw_view_source(layout, props) -> None:
-    """Which view selects the tiles (Stream For, under the first panel)."""
-    layout.prop(props, "view_source", text="")
+    """Which view selects the tiles (Render panel: the cameras are what renders)."""
+    layout.prop(props, "view_source", text="Stream For")
     if props.view_source == "OBJECT":
         layout.prop(props, "view_camera", text="Camera")
         if props.view_camera is None:
@@ -3027,7 +2999,11 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
-        layout.prop(props, "origin_mode", text="Mode")
+        row = layout.row(align=True)                 # the origin itself: Advanced > Coordinate Info
+        row.prop(props, "origin_mode", text="Mode")
+        sub = row.row(align=True)
+        sub.enabled = props.origin_valid
+        sub.operator("ogc3dtiles.origin_reset", text="", icon="FILE_REFRESH")
         if props.origin_mode == "SEARCH":
             row = layout.row(align=True)
             row.prop(props, "place_query", text="", icon="VIEWZOOM")
@@ -3055,16 +3031,8 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
             col.prop(props, "origin_text", text="", placeholder="Paste lat, lon, height (exact)")
             if props.origin_text_status:
                 col.label(text=props.origin_text_status, icon="INFO")
-        row = layout.row()
         if props.origin_valid and is_local_origin(props):
-            row.label(text="Local tileset (not georeferenced)", icon="CHECKMARK")
-        elif props.origin_valid and props.origin_mode != "CUSTOM":
-            row.label(text=f"{props.origin_lat:.5f}°, {props.origin_lon:.5f}°, {props.origin_height:.0f} m",
-                      icon="CHECKMARK")
-        else:
-            row.label(text="Origin set" if props.origin_valid else "Origin not set yet",
-                      icon="CHECKMARK" if props.origin_valid else "INFO")
-        row.operator("ogc3dtiles.origin_reset", text="", icon="FILE_REFRESH")
+            layout.label(text="Local tileset (not georeferenced)", icon="INFO")
 
 
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
@@ -3207,9 +3175,7 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
-        row = layout.row()                   # the choice itself: OGC 3D Tiles > Stream For
-        row.active = False
-        row.label(text=f"Stream For: {_enum_name(props, 'view_source')}", icon="OUTLINER_OB_CAMERA")
+        _draw_view_source(layout, props)     # the viewport's status line says "for <camera>" when not the viewport
         col = layout.column(align=True)
         col.prop(props, "render_warmup_s", text="Warm-up s (First Frame)")
         col.prop(props, "render_settle_s", text="Settle s (Every Frame)")
@@ -3597,7 +3563,8 @@ class OGC3D_PT_CoordPanel(_OGC3DSidebar, Panel):
             x, y, z = blender_to_ecef(tuple(cursor), lat, lon, h)
             clat, clon, ch = ecef_to_geodetic(x, y, z)
             layout.separator()
-            layout.label(text=f"Origin: {lat:.5f}°, {lon:.5f}°, {h:.1f}m")
+            layout.label(text=f"Origin: {lat:.5f}°, {lon:.5f}°, {h:.1f}m" if props.origin_valid
+                         else "Origin: not set yet (the next Start sets it)")
             layout.label(text=f"Cursor: {clat:.6f}°, {clon:.6f}°, {ch:.1f}m")
             layout.label(text=f"Cursor ECEF: ({x:.0f}, {y:.0f}, {z:.0f})")
         except Exception:
@@ -3632,7 +3599,6 @@ _classes = [
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
     OGC3D_PT_StreamPanel,
-    OGC3D_PT_ViewPanel,
     OGC3D_PT_MainPanel,
     OGC3D_PT_TilesetOptions,
     OGC3D_PT_Overlays,
@@ -3678,8 +3644,9 @@ def register():
     _refresh_cesium_status()
     for cls in _classes:
         bpy.utils.register_class(cls)
-    from . import extras
+    from . import extras, viewport_status
     extras.register()
+    viewport_status.register()
     if not bpy.app.background and not bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.register(_eye_tick, first_interval=1.0, persistent=True)
     if _clip_depsgraph_watch not in bpy.app.handlers.depsgraph_update_post:
@@ -3716,7 +3683,8 @@ def unregister():
                 dm.shutdown()
             except Exception:
                 pass
-    from . import extras
+    from . import extras, viewport_status
+    viewport_status.unregister()
     extras.unregister()
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

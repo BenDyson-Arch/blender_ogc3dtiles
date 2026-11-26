@@ -55,6 +55,14 @@ def _save_prefs(_self, context):
     context.preferences.is_dirty = True
 
 
+def _redraw_viewports():
+    try:
+        from .ui import viewport_status
+        viewport_status.redraw_viewports()
+    except Exception:          # noqa: BLE001
+        pass
+
+
 def _on_concurrent_requests(_self, context):
     """Live, as the scene property it replaces: the running cesium-native streams change their loads."""
     try:
@@ -257,6 +265,12 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Keep downloaded tiles in the cache folder, so coming back to a place is fast. "
                     "Applies at the next Start",
         default=True)
+    show_viewport_status: BoolProperty(
+        name="Show Status in Viewport",
+        description="While tiles stream, a line under the 3D viewport's info text (top left) says how many "
+                    "are loaded and loading, and shows errors; hidden with the viewport's overlays or "
+                    "Text Info",
+        default=True, update=lambda _self, _context: _redraw_viewports())
     default_ion_token: StringProperty(
         name="Cesium ion Token",
         description="Cesium ion access token for ion tilesets and ion raster overlays that have none of "
@@ -342,6 +356,11 @@ class OGC3DTilesPreferences(AddonPreferences):
             col.prop(self, "native_cache_mb")
         if self.traversal_backend == "PYTHON" or not ok:
             col.prop(self, "max_loaded_tiles", text="Max Tiles per Tileset (Python)")
+
+        # ── Interface ──────────────────────────────────────────────────────────
+        boxi = layout.box()
+        boxi.label(text="Interface", icon="WINDOW")
+        boxi.column().prop(self, "show_viewport_status")
 
         # ── Cache / library ───────────────────────────────────────────────────
         boxc = layout.box()
