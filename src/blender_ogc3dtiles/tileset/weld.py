@@ -65,12 +65,25 @@ def prepare(payload) -> None:
         print(f"[3DTiles] shared vertices: {e}")
 
 
+def _group_ids(*keys) -> np.ndarray:
+    """(N,) id per distinct tuple of the int64 key columns (last key most significant): a lexsort, which
+    releases the GIL, instead of np.unique on a void view, which holds it for the whole sort."""
+    order = np.lexsort(keys)
+    diff = np.zeros(len(order), bool)
+    diff[0] = True
+    for k in keys:
+        sk = k[order]
+        diff[1:] |= sk[1:] != sk[:-1]
+    ids = np.empty(len(order), np.int64)
+    ids[order] = np.cumsum(diff) - 1
+    return ids
+
+
 def position_keys(V) -> np.ndarray:
     """(N,) id per distinct float32 position (exact match; -0.0 and 0.0 are one)."""
     P = np.ascontiguousarray(np.asarray(V, np.float32).reshape(-1, 3) + np.float32(0.0))
-    rows = P.view(np.dtype((np.void, P.dtype.itemsize * 3))).reshape(-1)
-    _, inv = np.unique(rows, return_inverse=True)
-    return inv.reshape(-1)
+    b = P.view(np.uint32).astype(np.int64)
+    return _group_ids(b[:, 2], (b[:, 0] << 32) | b[:, 1])
 
 
 def plan(V, F, extra=None):
