@@ -6,6 +6,8 @@ import os
 import threading
 
 import bpy
+
+from ..hints import hint
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator, PropertyGroup, UIList
 
@@ -510,7 +512,7 @@ class OGC3D_OT_TilesetCopy(Operator):
         lay.prop(self, "min_geometric_error")
         lay.prop(self, "switch_entry")
         if not bpy.data.filepath:
-            lay.label(text="Save the .blend first for a project-relative folder", icon="INFO")
+            hint(lay, "Save the .blend first for a project-relative folder")
 
     def execute(self, context):
         from ..io.tileset_export import export_tileset
@@ -651,10 +653,9 @@ class OGC3D_OT_KeyToPrefs(Operator):
 
 
 def draw_entry_tools(layout, it, save: bool = True, progress: bool = True) -> None:
-    """Library save (Tileset Options), and the progress of Copy Tileset into Project (under the entry's
-    fields). Copy Tileset into Project (the whole tileset, or a crop, as files) is no longer a button:
-    Freeze keeps what is on screen; the operator stays in the F3 search, and its progress shows while it
-    runs."""
+    """Library save (Tilesets > Options), and the progress of Copy Tileset into Project (under the entry's
+    fields). Copy Tileset into Project (the whole tileset, or a crop, as files) is a button of Render & Export;
+    its progress shows here while it runs."""
     if save:
         layout.operator("ogc3dtiles.library_save", text="Save to Library", icon="BOOKMARKS")
     if progress and _export["thread"] is not None:

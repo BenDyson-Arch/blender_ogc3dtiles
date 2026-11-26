@@ -33,6 +33,8 @@ import math
 import time
 
 import bpy
+
+from .hints import hint
 import numpy as np
 from bpy.types import Operator, Panel
 try:
@@ -1099,8 +1101,9 @@ class OGC3D_PT_GlobeNav(Panel):
     bl_category = "3D Tiles"
     bl_label = "Globe Navigation (Beta)"
     bl_idname = "OGC3D_PT_globe_nav"
-    bl_parent_id = "OGC3D_PT_origin"          # a section of Scene Origin: both move the origin
-    bl_options = {"DEFAULT_CLOSED"}           # folded; a leaning vertical shows in the first panel anyway
+    bl_parent_id = "OGC3D_PT_appearance"     # a viewing aid: the last section of Appearance
+    bl_options = {"DEFAULT_CLOSED"}           # folded; a leaning vertical shows in Tilesets anyway
+    bl_order = 9
 
     @classmethod
     def poll(cls, context):
@@ -1108,7 +1111,7 @@ class OGC3D_PT_GlobeNav(Panel):
 
     def draw_header_preset(self, context):
         if _nav["active"]:                    # folded while it runs: say so, the stop button is inside
-            self.layout.label(text="On", icon="WORLD")
+            hint(self.layout, "On")
 
     def draw(self, context):
         layout = self.layout
@@ -1119,7 +1122,7 @@ class OGC3D_PT_GlobeNav(Panel):
         layout.operator("ogc3dtiles.globe_frame_selected", icon="ZOOM_SELECTED")
         g = globe()
         if g is None:
-            layout.label(text="Makes an Empty that carries every tileset", icon="INFO")
+            hint(layout, "Makes an Empty that carries every tileset")
             return
         col = layout.column(align=True)
         col.label(text="Wheel: zoom about the cursor")
@@ -1150,7 +1153,7 @@ class OGC3D_PT_GlobeNav(Panel):
 
 
 def draw_tilt_warning(layout) -> None:
-    """In the first panel, whatever is folded: the vertical leans, in red, with the button that puts it back."""
+    """At the top of Tilesets, whatever is folded: the vertical leans, in red, with the button that puts it back."""
     g = globe()
     tilt = math.degrees(globe_tilt(g)) if g is not None else 0.0
     if tilt < TILT_WARN_DEG:

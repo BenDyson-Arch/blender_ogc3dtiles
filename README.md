@@ -50,7 +50,7 @@ although I keep a python native fallback.
 
 ![Google Photorealistic 3D Tiles over the Colosseum in Blender: viewport with the add-on sidebar, then EEVEE, Cycles with a 10 kW lamp, and EEVEE through the beauty compositor (EDL 16)](docs/img/rome_google_3dtiles.jpg)
 
-![Sidebar in three columns: main panel with raster overlays, clipping and viewport-region clip - Scene Origin, LOD / Streaming, Nodes: Material, Nodes: Geometry, Coordinate Info - Nodes: Compositing, Nodes: Metadata, Render](docs/img/sidebar.jpg)
+![Sidebar in three columns: Location and Tilesets - Appearance with Shading, Points, Color by Data, Compositor Look, Geometry Graph and Globe Navigation - Location's Change… on a BlenderGIS scene, and Render & Export](docs/img/sidebar.jpg)
 
 ## Installation
 
@@ -73,8 +73,11 @@ from a checkout, where the wheels come from.
    Photorealistic 3D Tiles, a local file, a share link.
 3. For Cesium ion or Google, paste your token or API key once in the add-on preferences, *Tokens and
    Services*: every tileset uses it, and it stays out of your .blend files.
-4. Leave the origin mode on *Auto*: the first tileset centres the scene.
+4. Leave *Location* as it is: the first tileset centres the scene, or the scene's own georeference (BlenderGIS, GeoTools) places it.
 5. Press **Start** and navigate: tiles load as the camera moves.
+
+The tab has four panels: **Location** (where it is), **Tilesets** (what you stream), **Appearance** (how it
+looks) and **Render & Export** (what you take away).
 
 ## Development
 

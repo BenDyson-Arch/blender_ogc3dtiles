@@ -126,7 +126,7 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "downloaded and pip-installed into Blender's Python",
         default="jo-chemla/cesium-native-python",
     )
-    # ── Place search (Scene Origin > Search place) ────────────────────────────
+    # ── Place search (Location > Change… > Search for a Place) ────────────────────────────
     photon_url: StringProperty(
         name="Photon geocoder",
         description="Photon search endpoint (OpenStreetMap places; komoot's public instance or "
@@ -206,7 +206,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         default=False)
     beta_material_controls: BoolProperty(
         name="Material controls",
-        description="Relight sliders in the Nodes: Material panel, gold transfer included. Off, the "
+        description="Relight sliders in Appearance > Shading, gold transfer included. Off, the "
                     "shared 'OGC3D Relight' node group is the place to edit them",
         default=False)
     direct_mesh: BoolProperty(
@@ -220,8 +220,8 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Experimental (needs Direct mesh, Blender 5.2+): write each plain triangle-mesh tile to a "
                     "temporary PLY file and let a Geometry Nodes Import PLY modifier build it, on all cores, "
                     "instead of building the mesh in Python. Tiles with feature metadata, raster overlays, "
-                    "points, splats or voxels keep the Python mesh. The Streaming panel shows the main-thread "
-                    "time per tile of both paths. Applies at the next Start",
+                    "points, splats or voxels keep the Python mesh. The viewport's status line shows the "
+                    "main-thread time per tile of both paths. Applies at the next Start",
         default=True)
     # ── Performance: per machine. tileset/props.py reads them through scene properties of the same name ──
     imports_per_tick: IntProperty(
@@ -410,7 +410,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         boxb.label(text="Beta Features", icon="EXPERIMENTAL")
         col = boxb.column()
         col.prop(self, "beta_material_controls", text="Material Controls")
-        col.prop(self, "beta_terrain_blend", text="Terrain Blending")
+        col.prop(self, "beta_terrain_blend", text="Blend with Terrain")
         col.prop(self, "beta_phases", text="Phases Timeline")
         sub = col.row()
         sub.active = self.beta_phases

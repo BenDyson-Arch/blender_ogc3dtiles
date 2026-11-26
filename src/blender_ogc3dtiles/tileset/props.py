@@ -359,17 +359,140 @@ def _on_use_scene_georef(self, context):
 
 
 def _on_origin_text(self, context):
-    from .origin import parse_origin_text, set_origin
+    from .origin import OriginTextError, read_origin_text, read_projected_text, set_origin
     if not self.origin_text:
         self.origin_text_status = ""
         return
-    lla = parse_origin_text(self.origin_text)
-    if lla is None:
-        self.origin_text_status = "Expected: latitude, longitude[, height]"
+    proj, crs = entry_projection(self)
+    try:
+        if proj is not None:
+            from .. import scene_georef
+            from .georef import GeorefError
+            e, n, h = read_projected_text(self.origin_text)
+            try:
+                lat, lon = scene_georef.from_crs(proj, e, n)
+            except GeorefError as err:
+                raise OriginTextError(str(err)) from err
+            lla = (lat, lon, h)
+        else:
+            lla = read_origin_text(self.origin_text)
+    except OriginTextError as err:
+        self.origin_text_status = f"Not set: {err}"
         return
     set_origin(self, *lla)
     self.origin_valid = True
-    self.origin_text_status = f"Origin set: {lla[0]:.8f}, {lla[1]:.8f}, {lla[2]:.3f} m"
+    self.origin_text_status = f"Set: {lla[0]:.8f}°, {lla[1]:.8f}°, {lla[2]:.3f} m"
+
+
+# ── Location: one choice over origin_mode and use_scene_georef, and the CRS it is shown / entered in ──────────
+LOCATION_CHOICES = [
+    ("GEOREF", "Use Scene Georeference", "The georeference the scene already has (BlenderGIS's SRID, crs x and "
+     "crs y, or a GeoTools project): the origin follows it, and with a CRS each tileset is fitted to its map "
+     "projection. Read-only: nothing is written to it", 0),
+    ("AUTO", "Centre on First Tileset", "Centre on the first tileset; later starts keep the origin when the new "
+     "tileset is within 'Keep Within' of it", 1),
+    ("SEARCH", "Search for a Place", "Find a place by name (Photon, OpenStreetMap) and put the origin on the "
+     "ground there; until one is picked, centres on the first tileset", 2),
+    ("CUSTOM", "Enter Coordinates", "Type or paste the origin: latitude, longitude[, height], or easting, "
+     "northing in a projected CRS", 3),
+    ("KEEP", "Keep Current Origin", "Never move the origin once it has been set", 4),
+    ("DATASET", "Origin at a Dataset", "The centre of a dataset of a tileset of tilesets, picked by the name of "
+     "its Empty; until one is picked, centres on the first tileset", 5),
+]
+_CHOICE_ID = {v: k for k, _n, _d, v in LOCATION_CHOICES}
+_MODE_VALUE = {k: v for k, _n, _d, v in LOCATION_CHOICES if k != "GEOREF"}
+
+
+def georef_found(props) -> bool:
+    from .. import scene_georef
+    return scene_georef.detect(props.id_data) is not None
+
+
+def _get_location_choice(self):
+    if self.use_scene_georef and georef_found(self):
+        return 0
+    return _MODE_VALUE.get(self.origin_mode, 1)
+
+
+def _set_location_choice(self, value):
+    ident = _CHOICE_ID.get(value, "AUTO")
+    found = georef_found(self)
+    if ident == "GEOREF":
+        if found and not self.use_scene_georef:
+            self.use_scene_georef = True
+        return
+    if found and self.use_scene_georef:
+        self.use_scene_georef = False
+    self.origin_mode = ident
+
+
+CRS_CHOICES = [
+    ("SCENE", "Scene CRS", "The scene's projected CRS (BlenderGIS's SRID, or a GeoTools project's CRS); "
+     "latitude / longitude when it has none"),
+    ("LATLON", "Latitude / Longitude", "WGS84 degrees"),
+    ("EPSG", "Other CRS", "A projected CRS typed as an EPSG code"),
+]
+
+
+def _crs_of(props, which: str) -> str:
+    from .. import scene_georef
+    if which == "SCENE":
+        return scene_georef.scene_crs(props.id_data)
+    if which == "EPSG":
+        return props.origin_epsg.strip()
+    return ""
+
+
+def show_projection(props):
+    """(Projection or None, CRS text, why) of Show As."""
+    from .. import scene_georef
+    crs = _crs_of(props, props.origin_show_as)
+    proj, why = scene_georef.crs_projection(crs) if crs else (None, "")
+    return proj, crs, why
+
+
+def entry_projection(props):
+    """(Projection or None, CRS text) of Coordinates In: None means latitude / longitude."""
+    from .. import scene_georef
+    crs = _crs_of(props, props.origin_entry_in)
+    proj, _why = scene_georef.crs_projection(crs) if crs else (None, "")
+    return proj, crs
+
+
+def _get_en(index):
+    def get(self):
+        proj, _crs = entry_projection(self)
+        if proj is None:
+            return ""
+        from .. import scene_georef
+        from .origin import origin_lla
+        lat, lon, _h = origin_lla(self)
+        try:
+            return f"{scene_georef.to_crs(proj, lat, lon)[index]:.3f}"
+        except Exception:                            # noqa: BLE001 — a point the CRS can't hold
+            return ""
+    return get
+
+
+def _set_en(index):
+    def put(self, value):
+        from .. import scene_georef
+        from .georef import GeorefError
+        from .origin import OriginTextError, origin_lla, read_projected_text, set_origin
+        proj, _crs = entry_projection(self)
+        if proj is None:
+            return
+        lat, lon, h = origin_lla(self)
+        try:
+            en = list(scene_georef.to_crs(proj, lat, lon))
+            en[index] = read_projected_text(f"{value} 0")[0]
+            lat, lon = scene_georef.from_crs(proj, *en)
+        except (OriginTextError, GeorefError, ValueError) as err:
+            self.origin_text_status = f"Not set: {err}"
+            return
+        set_origin(self, lat, lon, h)
+        self.origin_valid = True
+    return put
 
 
 class OverlayItem(PropertyGroup):
@@ -595,11 +718,12 @@ class TilesetItem(PropertyGroup):
                     "(use the eye to hide the loaded tiles)",
         default=True)
     use_own_sse: BoolProperty(
-        name="Override Max SSE", description="Stream this tileset with its own Max SSE instead of the "
-                                             "scene's (Streaming panel)",
+        name="Own Detail", description="Stream this tileset with its own Detail (maximum screen-space error, "
+                                       "SSE) instead of the scene's (Tilesets panel)",
         default=False, update=_on_item_sse)
-    max_sse: FloatProperty(name="Max SSE", description="Screen-space error threshold (px) for "
-                           "this tileset when 'Override Max SSE' is ticked; lower = finer tiles. Live",
+    max_sse: FloatProperty(name="Own Detail", description="This tileset's detail when 'Own Detail' is ticked: "
+                           "the maximum screen-space error (SSE), in pixels. Lower = finer tiles, more of "
+                           "them. Live",
                            default=8.0, min=1.0, max=512.0, update=_on_item_sse)
     uid: StringProperty(default="", options={'HIDDEN'})
     # dataset_empties: {external tileset URL: the 16 numbers of its Empty's own matrix}, as JSON
@@ -629,7 +753,7 @@ class TilesetItem(PropertyGroup):
     # folded or not, whether the box is ticked or not (a panel with a checkbox in its header, as Blender's own);
     # ticking a box opens it
     show_properties: BoolProperty(name="Properties", default=True,
-                                  description="Unfold the tileset's type, address and own Max SSE")
+                                  description="Unfold the tileset's type, address and own detail")
     show_overlays: BoolProperty(name="Show", description="Unfold the raster overlays", default=False)
     show_clipping: BoolProperty(name="Show", description="Unfold the clipping settings", default=False)
     show_color: BoolProperty(name="Show", description="Unfold the color correction", default=False)
@@ -717,13 +841,38 @@ class TilesSceneProps(PropertyGroup):
                     "above are single precision (up to 0.7 m at longitude 150), this is not",
         default="", update=_on_origin_text)
     origin_text_status: StringProperty(default="", options={'SKIP_SAVE'})
+    # Location's one choice: origin_mode and use_scene_georef, which keep what is saved
+    location_choice: EnumProperty(
+        name="Where Is the Scene",
+        description="Where the scene origin, the point of the Earth at Blender's origin, comes from",
+        items=LOCATION_CHOICES, get=_get_location_choice, set=_set_location_choice)
+    location_edit: BoolProperty(name="Change…", description="Choose where the scene is on the Earth",
+                                default=False, options={'SKIP_SAVE'})
+    origin_show_as: EnumProperty(
+        name="Show As", description="How Location shows the origin (display only: it is kept as latitude, "
+                                    "longitude and height)",
+        items=CRS_CHOICES, default="SCENE")
+    origin_entry_in: EnumProperty(
+        name="Coordinates In", description="What Enter Coordinates takes: latitude / longitude, or easting / "
+                                           "northing in a projected CRS, converted to latitude / longitude",
+        items=CRS_CHOICES, default="SCENE")
+    origin_epsg: StringProperty(
+        name="EPSG", description="A projected CRS as an EPSG code (7856, or EPSG:7856), for Show As and "
+                                 "Coordinates In. Needs pyproj, or BlenderGIS for WGS84 UTM and Web Mercator",
+        default="")
+    origin_easting: StringProperty(
+        name="Easting", description="The origin's easting in the CRS of Coordinates In, exact", get=_get_en(0),
+        set=_set_en(0), options={'SKIP_SAVE'})
+    origin_northing: StringProperty(
+        name="Northing", description="The origin's northing in the CRS of Coordinates In, exact",
+        get=_get_en(1), set=_set_en(1), options={'SKIP_SAVE'})
     origin_mode: EnumProperty(
         name="Origin",
         description="How the scene origin (ENU anchor) is chosen when streaming starts",
         items=[
             ("AUTO", "Auto",
              "Centre on the first tileset; later starts keep the current origin when the "
-             "new tileset is within 'Reuse within' km of it (CloudCompare-style)"),
+             "new tileset is within 'Keep Within (km)' of it (CloudCompare-style)"),
             ("KEEP", "Keep current", "Never move the origin once it has been set"),
             ("CUSTOM", "Custom", "Use the latitude / longitude / height entered below"),
             ("SEARCH", "Search place", "Find a place by name (Photon, OpenStreetMap) and put the "
@@ -746,25 +895,27 @@ class TilesSceneProps(PropertyGroup):
     place_status: StringProperty(default="", options={'SKIP_SAVE'})
     origin_place: StringProperty(name="Place", description="Name of the picked place", default="")
     origin_reuse_km: FloatProperty(
-        name="Reuse within (km)",
+        name="Keep within (km)",
         description="Auto mode: keep the existing origin if the new tileset centre is "
                     "closer than this",
         default=10.0, min=0.0, max=20000.0,
     )
     origin_valid: BoolProperty(default=False, options={'HIDDEN'})
     use_scene_georef: BoolProperty(
-        name="Use Scene Georeference (BlenderGIS)",
-        description="When the scene has BlenderGIS's georeference (SRID, crs x, crs y), put the scene origin "
-                    "at crs x / crs y and fit each tileset's root Empty to that map projection: rotation, "
-                    "scale and offset, so tiles line up with BlenderGIS imports. Needs pyproj, or BlenderGIS "
-                    "able to reproject the CRS offline",
+        name="Use Scene Georeference",
+        description="When the scene has a georeference (BlenderGIS's SRID, crs x, crs y, or a GeoTools "
+                    "project), put the scene origin there; with a CRS, fit each tileset's root Empty to that map "
+                    "projection: rotation, scale and offset, so tiles line up with BlenderGIS and GeoTools "
+                    "imports. Needs pyproj, or BlenderGIS able to reproject the CRS offline. Location's choice "
+                    "sets it",
         default=True, update=_on_use_scene_georef)
 
     # --- LOD / traversal ---
     max_screen_space_error: FloatProperty(
-        name="Max SSE",
-        description="Screen-space error threshold in pixels for every tileset without "
-                    "its own (Override Max SSE); lower = finer tiles. Live while streaming",
+        name="Detail",
+        description="How fine the tiles are: the maximum screen-space error (SSE) a tile may show, in "
+                    "pixels, for every tileset without its own detail. Lower = finer tiles, more of them "
+                    "(8 is the default). Live while streaming",
         default=8.0, min=1.0, max=512.0,
         update=_on_global_sse,
     )
@@ -794,7 +945,7 @@ class TilesSceneProps(PropertyGroup):
         default=0.3, min=0.0, max=1.0,
     )
     foveated_relaxation: FloatProperty(
-        name="Edge SSE relaxation",
+        name="Edge coarsening",
         description="Python backend: how much the SSE threshold grows for tiles outside "
                     "the cone (0 = same detail everywhere, 2 = up to 3x coarser at the edges)",
         default=0.0, min=0.0, max=8.0,
@@ -981,9 +1132,9 @@ class TilesSceneProps(PropertyGroup):
         name="Edges",
         description="Edge darkening in the beauty compositor",
         items=[
-            ("EDL", "Eye-dome lighting", "From the depth pass: silhouettes and concavities, "
-                                         "ignores flat tile borders"),
-            ("NORMAL", "Normal creases", "Sobel on the normal pass: ink-like creases, also traces "
+            ("EDL", "Depth", "Eye-dome lighting (EDL), from the depth pass: silhouettes and concavities, "
+                         "ignores flat tile borders"),
+            ("NORMAL", "Creases", "Sobel on the normal pass: ink-like creases, also traces "
                                          "tile borders where per-tile normals disagree"),
             ("BOTH", "Both", "Multiply both"),
         ],
@@ -1023,7 +1174,7 @@ class TilesSceneProps(PropertyGroup):
         name="Also the datasets not loaded yet (beta)",
         description="Beta. In a tileset that only gathers other tilesets, an Empty for every dataset its "
                     "tileset.json lists, before any tile of it is loaded: a sphere of the dataset's size at its "
-                    "centre, named after the dataset. Scene Origin > Dataset then lists them all, so the origin "
+                    "centre, named after the dataset. Location > Change… > More > Origin at a Dataset then lists them all, so the origin "
                     "can go to a dataset that is not loaded yet",
         default=False, update=_on_dataset_marker_size)
     blend_dataset_fade: FloatProperty(

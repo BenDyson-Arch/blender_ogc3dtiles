@@ -10,7 +10,17 @@ With the GeoScene keys (``SRID``, ``crs x``, ``crs y``) on the scene and *Use Sc
 - ``tick``: on every streaming tick, the keys and the box are compared with those the fits were made from.
   New keys move the origin, so the streams restart there (as after a place search); the box unticked takes the
   fits off, ticked again puts them back;
-- ``draw``: the box and one status line, in Scene Origin.
+- ``detect``: which georeference the scene already has, if any (BlenderGIS's GeoScene keys, a GeoTools
+  project: its CRS, or its Anchor point when there are no keys). Location offers it as the default choice;
+- ``status`` / ``details``: one line, and the details behind it, for Location (no UI code here);
+- ``scene_crs`` / ``crs_projection``: the CRS the origin is shown and entered in, through the same projection
+  helpers as the fits.
+
+A GeoTools Anchor project (``scene.geotools``: placement mode ANCHOR, ``anchor_lat`` / ``anchor_lon`` /
+``anchor_height`` as the text of a float64), on a scene without GeoScene keys, puts the scene origin at its
+anchor and nothing else: no fit, and its heading and scene offset are not applied. Nothing is ever written to
+the GeoScene keys or to GeoTools' properties; an anchor origin is not even copied to ``latitude`` /
+``longitude``, which a GeoTools Anchor project does not keep.
 
 A tileset that is not georeferenced (its own local frame) gets no fit. Without pyproj, or BlenderGIS able to
 reproject the CRS offline, there is no sync: plain ENU, as without the keys, and the status line says why.
@@ -31,6 +41,8 @@ from types import SimpleNamespace
 import bpy
 import numpy as np
 
+from dataclasses import dataclass
+
 from .tileset import georef
 from .tileset.origin import origin_lla, set_origin
 
@@ -45,7 +57,128 @@ _projections: dict = {}
 
 def signature(scene, props) -> tuple:
     """What the fits depend on, cheap to read on every tick."""
-    return (bool(props.use_scene_georef),) + tuple(_plain(scene.get(k)) for k in georef.GEOSCENE_KEYS)
+    return (bool(props.use_scene_georef),) + tuple(_plain(scene.get(k)) for k in georef.GEOSCENE_KEYS) \
+        + _geotools_signature(scene)
+
+
+# ── what the scene already has ─────────────────────────────────────────────────────────────────────────────────
+GEOTOOLS_ANCHOR = ("anchor_lat", "anchor_lon", "anchor_height")
+GEOTOOLS_EXTRA = ("heading", "scene_offset_x", "scene_offset_y", "scene_offset_z")
+
+
+@dataclass(frozen=True)
+class Found:
+    """A georeference found on the scene. ``kind``: "crs" (GeoScene keys) or "anchor" (a GeoTools anchor
+    point, ``lla``). ``source``: "BlenderGIS" or "GeoTools". ``problem``: why it can't be used, else ""."""
+    kind: str
+    source: str
+    crs: str = ""
+    lla: tuple | None = None
+    note: str = ""
+    problem: str = ""
+
+
+def _geotools(scene):
+    """GeoTools' project of the scene (``scene.geotools``), when that add-on is enabled."""
+    try:
+        return getattr(scene, "geotools", None)
+    except Exception:                                # noqa: BLE001 — a scene being freed, a broken add-on
+        return None
+
+
+def _geotools_signature(scene) -> tuple:
+    gt = _geotools(scene)
+    if gt is None:
+        return ()
+    return (str(getattr(gt, "placement_mode", "")),) + tuple(str(getattr(gt, a, "")) for a in GEOTOOLS_ANCHOR)
+
+
+def _float_text(value) -> float | None:
+    """GeoTools keeps its numbers as the text of a float64 (``repr``): the float, or None."""
+    try:
+        v = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def detect(scene) -> Found | None:
+    """The georeference the scene already has, in this order:
+
+    1. any of BlenderGIS's GeoScene keys (``SRID``, ``crs x``, ``crs y``): a CRS georeference. GeoTools keeps a
+       CRS project in the same keys, so its source is GeoTools when ``scene.geotools`` is a CRS project
+       (placement mode SOURCE_CRS), else BlenderGIS. Incomplete or unreadable keys are still found, with the
+       problem, since they are someone else's and are never overwritten;
+    2. else a GeoTools Anchor project: its anchor latitude, longitude and height;
+    3. else nothing (a GeoTools Local project, or a CRS one whose CRS the keys can't hold, has no place to use).
+
+    ``latitude`` / ``longitude`` alone are not a georeference: this add-on writes them itself (``sync_lat_lon``)."""
+    gt = _geotools(scene)
+    mode = str(getattr(gt, "placement_mode", "") or "") if gt is not None else ""
+    if georef.has_keys(scene):
+        source = "GeoTools" if mode == "SOURCE_CRS" else "BlenderGIS"
+        try:
+            keys = georef.read_keys(scene)
+        except georef.GeorefError as e:
+            return Found("crs", source, _plain(scene.get(georef.SRID_KEY)) or "", problem=str(e))
+        if keys is None:
+            return Found("crs", source, str(scene.get(georef.SRID_KEY, "") or ""),
+                         problem="incomplete: SRID, crs x and crs y are needed")
+        return Found("crs", source, keys.srid)
+    if mode == "ANCHOR":
+        lat, lon, h = (_float_text(getattr(gt, a, None)) for a in GEOTOOLS_ANCHOR)
+        if lat is None or lon is None or h is None:
+            return Found("anchor", "GeoTools", problem="the anchor's latitude, longitude or height is not a number")
+        if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+            return Found("anchor", "GeoTools", problem="the anchor is outside -90..90, -180..180")
+        moved = any((_float_text(getattr(gt, a, 0)) or 0.0) != 0.0 for a in GEOTOOLS_EXTRA)
+        return Found("anchor", "GeoTools", lla=(lat, lon, h),
+                     note="its heading and scene offset are not applied" if moved else "")
+    return None
+
+
+def scene_crs(scene) -> str:
+    """The projected CRS the scene works in, for showing and entering the origin: the GeoScene SRID, else a
+    GeoTools CRS project's own CRS. "" when there is none (or it can't be read)."""
+    found = detect(scene)
+    if found is not None and found.kind == "crs" and found.crs and not found.problem:
+        return found.crs
+    gt = _geotools(scene)
+    if gt is not None and str(getattr(gt, "placement_mode", "")) == "SOURCE_CRS":
+        return str(getattr(gt, "crs", "") or "").strip()
+    return ""
+
+
+_crs_failures: dict = {}
+
+
+def crs_projection(crs: str):
+    """(Projection, "") for showing and entering coordinates in ``crs``, or (None, why): pyproj, else
+    BlenderGIS's offline maths (WGS84 UTM, Web Mercator), never its web service."""
+    crs = (crs or "").strip()
+    if not crs:
+        return None, "no CRS"
+    if crs.isdigit():
+        crs = f"EPSG:{crs}"
+    try:
+        return _projection(crs), ""
+    except georef.GeorefError as e:
+        _crs_failures[crs] = str(e)
+        return None, str(e)
+
+
+def to_crs(proj, lat: float, lon: float) -> tuple[float, float]:
+    x, y = proj.forward(np.array([lon], np.float64), np.array([lat], np.float64))
+    return float(x[0]), float(y[0])
+
+
+def from_crs(proj, e: float, n: float) -> tuple[float, float]:
+    """(lat, lon) of easting / northing ``e``, ``n``. GeorefError outside the CRS."""
+    lon, lat = proj.inverse(np.array([e], np.float64), np.array([n], np.float64))
+    lat, lon = float(lat[0]), float(lon[0])
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise georef.GeorefError(f"E {e:g}, N {n:g} is outside {proj.srid}")
+    return lat, lon
 
 
 def _plain(v):
@@ -79,19 +212,24 @@ def _projection(srid: str) -> georef.Projection:
 
 
 class _Geo(SimpleNamespace):
-    """keys (GeoKeys), proj (Projection), origin (lat, lon, h)."""
+    """found (Found), keys (GeoKeys) and proj (Projection) for a CRS (None for an anchor), origin (lat, lon, h)."""
 
 
 def _evaluate(scene, props):
     """(_Geo, "") when the sync is on, else (None, why)."""
     if not props.use_scene_georef:
-        return None, "unticked, plain ENU"
+        return None, "not used: the tilesets are placed by the Location choice"
+    found = detect(scene)
+    if found is None:
+        return None, "no georeference on the scene"
+    if found.problem:
+        return None, found.problem
+    if found.kind == "anchor":
+        return _Geo(found=found, keys=None, proj=None, origin=found.lla), ""
     try:
         keys = georef.read_keys(scene)
-        if keys is None:
-            return None, "no SRID, crs x and crs y on the scene"
         proj = _projection(keys.srid)
-        return _Geo(keys=keys, proj=proj, origin=georef.georef_origin(keys, proj)), ""
+        return _Geo(found=found, keys=keys, proj=proj, origin=georef.georef_origin(keys, proj)), ""
     except georef.GeorefError as e:
         return None, str(e)
 
@@ -108,12 +246,16 @@ def start(scene, props) -> bool:
     geo, why = _evaluate(scene, props)
     _live.update(sig=sig, geo=geo, why=why)
     if geo is None:
-        if georef.has_keys(scene):
-            print(f"[3DTiles] GeoScene: no sync ({why})")
+        if detect(scene) is not None:
+            print(f"[3DTiles] Scene georeference: not used ({why})")
         return False
     lat, lon, h = geo.origin
-    set_origin(props, lat, lon, h)
+    set_origin(props, lat, lon, h, sync=geo.keys is not None)   # an anchor scene keeps no latitude / longitude
     props.origin_valid = True
+    if geo.keys is None:
+        print(f"[3DTiles] Scene origin from the GeoTools anchor: lat={lat:.8f} lon={lon:.8f} h={h:.3f} m"
+              + (f" ({geo.found.note})" if geo.found.note else ""))
+        return True
     k = geo.keys
     print(f"[3DTiles] Scene origin from GeoScene {k.srid} ({k.x:.3f}, {k.y:.3f}): lat={lat:.8f} lon={lon:.8f} "
           f"h={h:.1f} m, {geo.proj.backend}")
@@ -159,7 +301,8 @@ def _apply(scene, props, st) -> None:
     root = bpy.data.objects.get(st.get("root_obj") or "")
     geo = _live["geo"]
     fit = None
-    if geo is not None and st.get("frame") is None and st.get("georef_volume") is not None:
+    if geo is not None and geo.keys is not None and st.get("frame") is None \
+            and st.get("georef_volume") is not None:
         try:
             fit = georef.fit_root(origin_lla(props), geo.keys, geo.proj, st["georef_volume"])
         except georef.GeorefError as e:
@@ -221,36 +364,77 @@ def on_toggle(scene) -> None:
     _refresh(scene, props, ui._state["streams"], can_restart=False)
 
 
-# ── the panel ──────────────────────────────────────────────────────────────────────────────────────────────────
-def status(scene, props):
-    """(text, icon) of the status line."""
-    from . import ui
+# ── for Location ───────────────────────────────────────────────────────────────────────────────────────────────
+def _current(scene, props):
+    """(geo, why) as the tilesets are placed now (while streaming) or would be at the next Start."""
     sig = signature(scene, props)
     if props.is_streaming and sig == _live["sig"]:
-        geo, why = _live["geo"], _live["why"]
-    else:
-        if sig != _preview["sig"]:
-            geo, why = _evaluate(scene, props)
-            _preview.update(sig=sig, geo=geo, why=why)
-        geo, why = _preview["geo"], _preview["why"]
-    if geo is None:
-        return (why[:1].upper() + why[1:], "CHECKBOX_DEHLT") if not props.use_scene_georef else \
-            ("No sync: " + why, "ERROR")
+        return _live["geo"], _live["why"]
+    if sig != _preview["sig"]:
+        geo, why = _evaluate(scene, props)
+        _preview.update(sig=sig, geo=geo, why=why)
+    return _preview["geo"], _preview["why"]
+
+
+def _fit(scene, props):
+    """The fit of the selected tileset, else of any stream, while it matches the keys."""
+    from . import ui
+    if signature(scene, props) != _live["sig"]:
+        return None, ""
     streams = ui._state["streams"]
     item = props.tilesets[props.active_tileset] if 0 <= props.active_tileset < len(props.tilesets) else None
     order = ([streams.get(item.uid)] if item is not None else []) + list(streams.values())
     for st in order:
         if st is not None and st.get("georef_error"):
-            return "No fit: " + st["georef_error"], "ERROR"
-        if st is not None and st.get("georef_fit") is not None and sig == _live["sig"]:
-            return georef.describe(st["georef_fit"], geo.keys.srid, geo.proj.backend), "CHECKMARK"
-    return f"{geo.keys.srid}  {geo.proj.backend}  (fitted at Start)", "INFO"
+            return None, st["georef_error"]
+        if st is not None and st.get("georef_fit") is not None:
+            return st["georef_fit"], ""
+    return None, ""
 
 
-def draw(layout, scene, props) -> None:
-    """The box and the status line, only when the scene has GeoScene keys."""
-    if not georef.has_keys(scene):
-        return
-    layout.prop(props, "use_scene_georef")
-    text, icon = status(scene, props)
-    layout.label(text=text, icon=icon)
+def status(scene, props):
+    """(text, problem): one line saying where the georeference comes from, and why it can't be used ("" when
+    it can). The rotation, scale and library are in ``details``."""
+    found = detect(scene)
+    if found is None:
+        return "", "no georeference on the scene"
+    what = (f"{found.crs} · {found.source}" if found.kind == "crs"
+            else f"{found.source} anchor · {found.lla[0]:.5f}°, {found.lla[1]:.5f}°" if found.lla
+            else f"{found.source} anchor")
+    if found.problem:
+        return what, found.problem
+    geo, why = _current(scene, props)
+    if geo is None:
+        return what, why
+    fit, err = _fit(scene, props)
+    return what, (f"no fit: {err}" if err else "")
+
+
+def details(scene, props) -> list:
+    """Lines behind the status: the CRS origin, the fit (rotation, scale, residual) and the library used."""
+    found = detect(scene)
+    if found is None:
+        return []
+    lines = [f"Set by {found.source}" + (" (GeoTools anchor point)" if found.kind == "anchor" else "")]
+    if found.note:
+        lines.append(found.note[:1].upper() + found.note[1:])
+    if found.problem:
+        return lines + ["Not used: " + found.problem]
+    geo, why = _current(scene, props)
+    if geo is None:
+        return lines + [why[:1].upper() + why[1:]]
+    lat, lon, h = geo.origin
+    if geo.keys is not None:
+        e, n = (f"{v:,.2f}".replace(",", " ") for v in (geo.keys.x, geo.keys.y))
+        lines.append(f"Origin: {geo.keys.srid} · E {e} · N {n}")
+    lines.append(f"Origin: {lat:.7f}°, {lon:.7f}°, {h:.2f} m (ellipsoid)")
+    if geo.keys is not None:
+        fit, err = _fit(scene, props)
+        if err:
+            lines.append("No fit: " + err)
+        elif fit is not None:
+            lines.append(f"Rotation {fit.rotation_deg:+.4f}°, scale {fit.scale:.7f}")
+        else:
+            lines.append("Rotation and scale are fitted at Start")
+        lines.append(f"Projection: {geo.proj.backend}")
+    return lines

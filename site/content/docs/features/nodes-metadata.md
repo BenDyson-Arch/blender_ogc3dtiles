@@ -1,10 +1,10 @@
 ---
-title: "Nodes: Metadata"
+title: "Appearance: Color by Data"
 description: "Colour tiles by class or by number, class opacity"
 ---
 
 Tiles often carry data besides their geometry: a building's type and height, a LiDAR point's class
-and intensity. The **Nodes: Metadata** panel reads it and colours the tiles with it.
+and intensity. **Appearance > Color by Data** reads it and colours the tiles with it.
 
 ![swissBUILDINGS3D over Bern colored by building type, with the per-class legend in the Metadata panel](/img/metadata_classes.jpg)
 
@@ -12,29 +12,29 @@ and intensity. The **Nodes: Metadata** panel reads it and colours the tiles with
 
 ## Use it
 
-1. Choose **Property** in *Color tiles by* and tick **Read feature metadata** under it, before pressing
+1. Choose **Property** in *Color Tiles By* and tick **Read feature metadata** under it, before pressing
    Start or while streaming: in that case a line under it
    offers **Reload Tiles with their Properties**, which loads the tiles on screen again. It needs the
    cesium-native backend. The
-   *Color tiles by* row is always shown; its properties come with the metadata.
+   *Color Tiles By* row is always shown; its properties come with the metadata.
 
    ![Read feature metadata ticked while streaming: a warning line and the button Reload Tiles with their Properties](/img/metadata_reload.png)
 
    ![The Autzen stadium point cloud, colored by its LiDAR classification after one reload](/img/metadata_reload_classes.jpg)
 
-2. Once tiles are in, tick **Color tiles by**, leave the source on **Property** and pick one.
+2. Once tiles are in, tick **Color Tiles By**, leave the source on **Property** and pick one.
 3. Text and class properties get a legend, numbers get a colour ramp.
 
-*Color tiles by* has four sources. The last three need no metadata and work on any tileset:
+*Color Tiles By* has four sources. The last three need no metadata and work on any tileset:
 
 | Source | Colours |
 |---|---|
 | **Property** | A property the tiles carry, read with their metadata: a LiDAR classification or intensity, a building's year or height, any vertex, feature or texture property. The list also has **feature id**, one colour per feature of each tile (per building in swissBUILDINGS3D, say). Without *Read feature metadata* the list is empty, and the checkbox is offered right there. |
 | **Elevation** | Height above the ellipsoid, through the Color Ramp. The range is that of the loaded tiles and widens as tiles load; *Custom range* sets it by hand. The heights are true metres at any world scale of the Globe: the material undoes the Globe's scale, rotation and offset. Far from the scene origin the Earth curves away from the scene's vertical, about 8 m at 10 km. |
 | **Tile** | One value per tile, picked on the row below: **Random** (a colour per tile: how the tileset is cut), **Level** or **Error** (through the Color Ramp: which level of detail is loaded where). See [Colour by level of detail](#colour-by-level-of-detail). |
-| **Tileset** | One colour per tileset, and with *Dataset Markers* on, one per dataset of an aggregate: what comes from where. |
+| **Tileset** | One colour per tileset, and with *Markers* on, one per dataset of an aggregate: what comes from where. |
 
-Clicking a source ticks *Color tiles by* if it was not.
+Clicking a source ticks *Color Tiles By* if it was not.
 
 | Setting | What it does |
 |---|---|
@@ -85,7 +85,7 @@ Before this version these were three entries of the property list (*tile level*,
 
 ## The node group
 
-*Color tiles by* is the `OGC3D Metadata` group, placed before the shared shader nodes in each tile's
+*Color Tiles By* is the `OGC3D Metadata` group, placed before the shared shader nodes in each tile's
 material: a palette lookup for classes, a Color Ramp for numbers, and the mix with the tile's own
 colour.
 

@@ -11,7 +11,7 @@ same camera: a drone scan inside the city model around it, a point cloud over a 
 | Type | Source |
 |---|---|
 | **3D Tiles** | A `tileset.json` URL, or a local path. |
-| **Cesium ion** | An asset id. The token is the add-on preferences' *Cesium ion Token* (a per-tileset override is in *Tileset Options > Advanced*); it is only sent to Cesium ion. |
+| **Cesium ion** | An asset id. The token is the add-on preferences' *Cesium ion Token* (a per-tileset override is in *Options > Advanced*); it is only sent to Cesium ion. |
 | **WGS84 globe** | A bare globe to drape imagery on. Its *Raster overlays* box is ticked for you. |
 | **Quantized-mesh terrain** | The `layer.json` URL of a terrain server. For Cesium World Terrain, use a Cesium ion entry. |
 | **3dtiled aggregate** | Many datasets as one [tileset of tilesets](#a-3dtiled-aggregate-set), built by a 3dtiled server from a set name or a manifest file. |
@@ -31,8 +31,8 @@ Ion, globe and terrain entries need the cesium-native backend.
 - Editing the URL of a running entry restarts it with the new URL.
 - Each tileset has a root Empty, `3D Tiles · <name>`, and a collection, `Tiles · <name>`. Move, rotate
   or scale the Empty to place the tileset; streaming follows.
-- Under the entry's fields, *Tileset Options*, *Raster Overlays*, *Dataset Markers*, *Clipping*, *Color
-  Correction* and *Terrain Blending (Beta)* are folded sections of the Tilesets panel; all but the first
+- Under the entry's fields, *Imagery*, *Markers*, *Clip*, *Match Colors*, *Blend with Terrain (Beta)*
+  and *Options* are folded sections of the Tilesets panel; all but the last
   have a checkbox in their header, which switches them on whether they are folded or not.
 - **Match Height to Terrain** and **Color correction** are on
   [Heights and colors between tilesets](/features/height-references).
@@ -54,13 +54,13 @@ Each dataset also gets:
   tiles. Its eye in the Outliner hides one dataset among overlapping ones (several surveys of one monument).
   A hidden dataset stops streaming: its tiles go and nothing more of it loads until it is shown again. Closing
   the eye of the dataset's Empty does the same.
-- **A white dot** in the 3D viewport, of the **Dot Radius (px)** set in *Dataset Markers* (5
+- **A white dot** in the 3D viewport, of the **Dot Radius (px)** set in *Markers* (5
   pixels by default, 0 for none), the same at any distance and any Globe scale: a site of a few metres shows
   from space. A dot is faint where a tile is in front of it, and gone behind the globe. Only a visible
   dataset has one: hide the dataset, or its tileset, and its dot goes. **Click a dot** to select the
   dataset's Empty (Shift click adds to the selection). Not in renders.
 
-The section **Dataset Markers** of the Tilesets panel, under *Raster Overlays*, works like the sections
+The section **Markers** of the Tilesets panel, under *Imagery*, works like the sections
 around it: the checkbox in its header turns the Empties and the dots on. It is the scene's, not one
 tileset's. It shows for a tileset that is not streaming yet, and for one that streams datasets; it is
 hidden for a globe, a terrain, a running tileset without datasets, and with the pure Python backend.
@@ -72,7 +72,7 @@ more than 500 m under the ellipsoid, the Empty goes to the ellipsoid on the same
 **Also the datasets not loaded yet (beta)**, the second checkbox, makes those Empties at Start for every
 dataset the aggregate's `tileset.json` lists, before any tile of it is loaded: a sphere at its centre. The
 sphere has the dataset's size, up to a kilometre: Blender draws an Empty no larger, which is what the dots are
-for. With markers on, a dataset keeps its sphere once its tiles are in. *Scene Origin > Dataset* then lists them all, so the origin can go to a dataset on the other side
+for. With markers on, a dataset keeps its sphere once its tiles are in. *Location > Change… > More > Origin at a Dataset* then lists them all, so the origin can go to a dataset on the other side
 of the world, and its tiles load there. A marker becomes the dataset's ordinary Empty with its first tile.
 Unticking removes the markers no tile took over. It reads the root `tileset.json` only: datasets listed in
 a sub-tileset of a very large aggregate get no marker yet. The grouping tiles get none.
@@ -97,7 +97,7 @@ a sub-tileset of a very large aggregate get no marker yet. The grouping tiles ge
   of its original size.
 - The names of the Empties also serve the scene origin: its *Dataset* mode puts the origin at the
   dataset picked by name. See [Scene origin](/features/scene-origin#dataset).
-- The checkbox of the *Dataset Markers* section turns this off for the tiles
+- The checkbox of the *Markers* section turns this off for the tiles
   loaded from then on.
 - A tileset that pages its own hierarchy through external files, as Google Photorealistic 3D Tiles
   does, has no datasets and gets no extra Empty.
@@ -140,8 +140,8 @@ manifest's links are sent to that server and to no one else, and are not kept in
 
 ## Level of detail
 
-**Max SSE** (first panel) applies to every tileset, live. Lower is finer and heavier. Tick
-the checkbox next to **Tileset Max SSE**, in the entry's *Tileset Options*, to give that tileset its own value.
+**Detail** (Tilesets panel) applies to every tileset, live. Lower is finer and heavier. Tick
+the checkbox next to **Own Detail**, in the entry's *Options*, to give that tileset its own value.
 
 The value is the error a tile declares, in screen pixels, so what a number looks like depends on the
 data and on the tool that tiled it:
@@ -160,5 +160,5 @@ The view that selects the tiles can be another camera than the one you navigate 
 - Share links (`/s/<token>/<asset>.json`) are labelled by the asset, never by the token.
 - *Start* discards the tiles a previous *Stop* left on screen.
 - Load order: missing ancestors first, then shallow tiles, then by screen-space error weighted toward
-  the centre of the view, as CesiumJS does. With the pure Python backend, *Foveation cone* and *Edge
-  SSE relax* (Advanced) tune that weighting.
+  the centre of the view, as CesiumJS does. With the pure Python backend, *Foveation Cone* and *Edge
+  Coarsening* (Tilesets > Advanced) tune that weighting.

@@ -70,7 +70,7 @@ def status_lines(scene) -> list:
         main += f" · for {_enum_name(props, 'view_source')}"
     factor = float(_state.get("cap_factor", 1.0) or 1.0)
     if props.max_elements_m > 0 and factor > 1.0:
-        main += f" · SSE ×{factor:.2f} (points cap)"
+        main += f" · {factor:.2f}× coarser (points cap)"
     lines = [(main, "info")]
     req = _state.get("render_req")
     prog = _state.get("render_progress") or ""

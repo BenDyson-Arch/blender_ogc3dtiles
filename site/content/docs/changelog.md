@@ -8,6 +8,29 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A sidebar of four panels, in plain words.** The 3D Tiles tab now asks four questions: **Location** (where
+  is it: one quiet line, such as *EPSG:7856 · BlenderGIS* or *Centred on the first tileset*, details in
+  its tooltip, and **Change…** with one choice: Use Scene Georeference, Centre on First Tileset, Search for a
+  Place, Enter Coordinates), **Tilesets** (what am I streaming: Start / Stop, Clear, **Detail**, the list, and
+  the selected tileset's Imagery, Markers, Clip, Match Colors, Blend with Terrain and Options, with one
+  Advanced section at the bottom), **Appearance** (how does it look:
+  the Lit, Shadeless and X-ray looks, then Shading, Points, Color by Data, Compositor Look and Geometry Graph,
+  each with **Edit Nodes** for its node group) and **Render & Export** (Freeze, Export Frozen, Copy Tileset
+  Files into Project, renders that wait for the tiles). *Max SSE* is now called *Detail*; the tooltips keep
+  the technical terms. The streaming status stays in the viewport's info text, the per-computer settings in
+  the preferences. Property names are unchanged, so scripts and older .blend files keep working. Where each
+  control went is listed in [The sidebar](/guide/sidebar#where-things-moved-from-069).
+- **Location finds the scene's own georeference.** BlenderGIS's keys, a GeoTools CRS project (the same keys) or
+  a GeoTools Anchor project (its anchor point, when there are no keys) is offered as *Use Scene Georeference*,
+  chosen by default, and named in the summary. Nothing is written to them.
+- **The origin in a projected CRS.** Location shows the origin in the scene's CRS when it has one (*Show As*
+  changes it), and *Enter Coordinates* takes easting, northing[, height] in the scene's CRS or an EPSG code,
+  through pyproj, or BlenderGIS's own maths for WGS84 UTM and Web Mercator. The origin is still kept as
+  latitude, longitude and ellipsoidal height.
+- **Pasted coordinates keep their sign.** `−27.47` (U+2212 minus) and `27.47° S, 153.02° E` were read as
+  +27.47 and set the origin in the wrong hemisphere, and `12°20′S 132°55′E` was refused. The paste field now
+  takes any minus sign, N / S / E / W before or after each number, and degrees, minutes and seconds, and says
+  why it refuses ambiguous text instead of guessing.
 - **Tilesets in BlenderGIS's georeference** (issue 6, first step). On a scene with BlenderGIS's `SRID`,
   `crs x` and `crs y`, the scene origin goes to `crs x` / `crs y` and each tileset's Empty gets one fitted
   rotation, scale and offset into the map projection, so tiles line up with BlenderGIS imports and other

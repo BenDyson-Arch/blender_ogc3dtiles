@@ -57,7 +57,7 @@ the geoid is *Search place*, to turn the ground's height above sea level into th
 
 ## Match Height to Terrain
 
-A button in the entry's *Tileset Options*, for any tileset that is streaming and is not itself a background.
+A button in the entry's *Options*, for any tileset that is streaming and is not itself a background.
 
 1. Add the dataset and a background (a terrain entry, Cesium World Terrain, Google or Bing 3D Tiles) and
    Start. Any background that streams counts; terrain blending does not have to be on.
@@ -69,7 +69,7 @@ them. In every cell both have, the lowest height of the terrain minus the lowest
 taken, and the dataset moves by the median, along the local vertical. The report says by how much.
 
 - **What moves** is the tileset's root Empty. In a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets)
-  with *Dataset Markers* on, each dataset that has tiles shown moves by its own amount, through its own
+  with *Markers* on, each dataset that has tiles shown moves by its own amount, through its own
   Empty (its *Location Z*), and the others are left alone: zoom on the datasets you care about first. The
   offsets are remembered on the entry, like any move of those Empties.
 - **Once.** Nothing holds the dataset there afterwards. Undo, or the Empty's location, brings it back.
@@ -88,7 +88,7 @@ onto Google through its own Empty (0.9 s, 38 and 88 tiles).
 
 ## Color correction
 
-A folded section under the tileset list, per tileset: tick **Color Correction** in its header.
+A folded section under the tileset list, per tileset: tick **Match Colors** in its header.
 
 ![The Color correction box of a tileset, after Match Colors: gain and gamma per channel, the tileset matched to. Raster overlays and Clipping are ticked and folded by the arrow at their right](/img/color_correction_panel.png)
 
@@ -105,7 +105,7 @@ A folded section under the tileset list, per tileset: tick **Color Correction** 
 It is live, for meshes and point clouds, and it is part of the tile materials: Material Preview, Rendered
 view, EEVEE and Cycles renders, not Solid view. Each tileset has its own node group, *OGC3D Color*, between
 the tile's texture or point colors and the rest of its material; the node button beside *Gain and Gamma*
-opens it. *Color tiles by* colors are not corrected. Moving a slider compiles nothing; ticking the box
+opens it. *Color Tiles By* colors are not corrected. Moving a slider compiles nothing; ticking the box
 compiles the materials of the tiles loaded once. A tile that loads later gets the group as it is built, so
 it never shows uncorrected.
 

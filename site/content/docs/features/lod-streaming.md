@@ -3,8 +3,8 @@ title: "LOD / Streaming"
 description: "How fine the tiles are, how fast they come in, and which camera decides"
 ---
 
-Three settings decide what is streamed: which view the tiles are selected for (*Stream For*, folded
-under the first panel, **OGC 3D Tiles**), how detailed they get (**Max SSE**, in that panel), and how
+Three settings decide what is streamed: which view the tiles are selected for (*Load Tiles For*, in
+**Render & Export**), how detailed they get (**Detail**, in **Tilesets**), and how
 fast they are brought into Blender (the *Performance* section of the add-on preferences, a setting of
 your computer rather than of the .blend).
 
@@ -69,16 +69,16 @@ dropped because another camera does not see it. The small button next to the col
 - cesium-native selects for the union of the views. The Pure Python backend only uses the first
   one.
 
-## Max SSE: how fine
+## Detail: how fine
 
 A tileset is a pyramid: a few coarse tiles at the top, and under each tile finer ones that replace
 it. Every tile declares its **geometric error**: how far, in metres, it is from the real shape.
 
 Seen from a distance, that error covers a number of pixels on screen: the **screen-space error**
-(SSE). A tile whose error covers more pixels than **Max SSE** is replaced by its finer children; one
+(SSE). **Detail** is the largest SSE a tile may show: a tile whose error covers more pixels than it is replaced by its finer children; one
 under it is fine enough and stays.
 
-| Max SSE | Result |
+| Detail | Result |
 |---|---|
 | 2 to 4 | Very fine. Many more tiles, more memory, slower. |
 | **8** (default) | A good balance for meshes. |
@@ -87,10 +87,10 @@ under it is fine enough and stays.
 - The setting is live: change it and tiles are re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.
 - What a value looks like depends on the tileset and on the tool that made it, since each tool
-  declares its errors its own way. Tick the checkbox next to **Tileset Max SSE** on a tileset entry to
+  declares its errors its own way. Tick the checkbox next to **Own Detail**, in a tileset's *Options*, to
   give it its own value instead of this one.
 - To see the levels on screen, colour the tiles by *Tile*, then *Level* or *Error*, in
-  [Nodes: Metadata](/features/nodes-metadata#colour-by-level-of-detail).
+  [Appearance > Color by Data](/features/nodes-metadata#colour-by-level-of-detail).
 
 ## Concurrent Requests and the build budgets: how fast
 
@@ -111,14 +111,14 @@ tile whatever these are.
 ## Max points / vertices (beta)
 
 In the add-on preferences, *Performance*. A ceiling, in millions, on what is shown across all tilesets. Over it, every tileset is streamed
-coarser until the view fits, and the first panel shows by how much (*SSE x1.50*) while streaming. Detail returns when there
+coarser until the view fits, and the viewport's status line shows by how much (*1.50× coarser*) while streaming. Detail returns when there
 is room. 0, the default, means no ceiling. The coarsest tiles of a tileset are always shown, so a
 ceiling below their size cannot be met.
 
 ## Tile bounds
 
-In the *Advanced* panel. Draws a wire outline around every visible tile, in the 3D view only: nothing is added to the scene
-and nothing shows in renders. Drag *Max SSE* or move the view with it on to watch tiles split into
+In *Tilesets > Advanced*, as *Tile Outlines*. Draws a wire outline around every visible tile, in the 3D view only: nothing is added to the scene
+and nothing shows in renders. Drag *Detail* or move the view with it on to watch tiles split into
 finer ones and coarser ones come back.
 
 - **Off**, the default.
@@ -143,5 +143,5 @@ under *Performance*:
   back to a view is instant. It is not a ceiling on what is shown: tiles in view are never dropped.
 - With the pure Python backend, **Max Tiles per Tileset**.
 
-The pure Python backend's traversal settings, *Foveation Cone*, *Edge SSE Relax*, *Detail Falloff* and
-*Max Distance*, are per scene, in the sidebar's *Advanced* panel.
+The pure Python backend's traversal settings, *Foveation Cone*, *Edge Coarsening*, *Detail Falloff* and
+*Max Distance*, are per scene, in *Tilesets > Advanced*.

@@ -1,11 +1,11 @@
 ---
-title: "Nodes: Geometry"
+title: "Appearance: Geometry Graph"
 description: "One Geometry Nodes graph on every tile, and the point display"
 ---
 
-## Shared geometry nodes
+## Geometry Graph
 
-Tick **Shared geometry nodes** to put one Geometry Nodes modifier on every tile, those loaded and
+In *Appearance > Geometry Graph*, tick **On Every Tile** to put one Geometry Nodes modifier on every tile, those loaded and
 those that stream in later. A single graph then edits the vertices, edges or attributes of all tiles:
 displace them, scatter objects on them, turn a mesh into points.
 
@@ -42,5 +42,5 @@ shared one. [Point clouds](/features/point-clouds) describes its settings.
 
 ## Relation lines
 
-*Hide Relation Lines*, in the *Advanced* panel, turns off the dashed object-to-parent lines in every 3D viewport. Each tile is
+*Hide Relation Lines*, in *Tilesets > Advanced*, turns off the dashed object-to-parent lines in every 3D viewport. Each tile is
 parented to its tileset's root, so those lines would otherwise fill the view.

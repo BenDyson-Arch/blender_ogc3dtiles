@@ -5,7 +5,7 @@ description: "The phases timeline and other experiments"
 
 ## Globe navigation
 
-A folded section of the sidebar's *Scene Origin* panel, *Globe Navigation (Beta)* (its header says *On*
+A folded section of the sidebar's *Appearance* panel, *Globe Navigation (Beta)* (its header says *On*
 while it runs), for moving around a whole planet without the view
 running out of precision or of clipping range. Press **Globe Navigation**; a thin blue frame around the 3D
 view shows it is on, and the same button stops it.
@@ -39,7 +39,7 @@ Everything else stays Blender's own navigation.
   the Globe do not turn with it. The panel shows the angle, and **Reset Vertical** does the same at once
   when it is not zero: after a grab that left the view looking at the sky, or in a camera view that
   cannot be moved, where the Globe is not levelled by itself.
-- A place search, or a new scene origin typed in the Scene Origin panel, puts the Globe back in place
+- A place search, or a new scene origin typed in *Location > Change…*, puts the Globe back in place
   at 1:1 with the view on the new origin. **Reset Globe** does the same for the current origin, when
   the planet has gone out of sight.
 
@@ -56,7 +56,7 @@ fade into the terrain.
 
 1. Add the dataset and the background to the list: a *WGS84 globe*, a *Quantized-mesh terrain*, Cesium
    World Terrain, Google Photorealistic 3D Tiles or Bing.
-2. Select the background. Under the tileset list, tick **Terrain Blending (Beta)**. The section only
+2. Select the background. Under the tileset list, tick **Blend with Terrain (Beta)**. The section only
    shows on an entry of type *WGS84 globe* or *Quantized-mesh terrain*, and on any tileset whose root
    volume is more than 1000 km in radius once it streams (Google, Bing, Cesium World Terrain). A Cesium
    ion entry shows it before the first Start too, since it may be a terrain. A tileset of tilesets is never
@@ -79,7 +79,7 @@ The distances are one setting for the scene, and they are live.
 
 ![A point cloud of the Geghard monastery over Cesium World Terrain. With Keep terrain below off, third row, the ground between the points is cut away](/img/terrain_blend_geghard.jpg)
 
-- **What stays of each.** *Color tiles by > Tileset* (Nodes: Metadata) gives every tileset one color: it
+- **What stays of each.** *Color Tiles By > Tileset* (Appearance > Color by Data) gives every tileset one color: it
   shows at once where the dataset ends and the terrain starts.
 - **Why not lower the terrain, or cut it with a clipping polygon?** Both were tried. A terrain is not a
   constant height away from a dataset: over the Giza plateau, Cesium World Terrain is between 38 m under
@@ -138,5 +138,5 @@ Off by default, under *Preferences > Add-ons > OGC 3D Tiles > Beta features*:
   metres toward the viewer to *Behind* metres away; an outline that wraps around a corner
   needs a stroke per face. *Build class grid* then treats both like any other volume.
   Checked with generated strokes, not yet with hand-drawn ones.
-- **Material controls.** The sliders of the shared shader nodes, in the Nodes: Material panel. See
-  [Nodes: Material Shader](/features/nodes-material).
+- **Material controls.** The sliders of the shared shader (Relight), in Appearance > Shading. See
+  [Appearance: Shading](/features/nodes-material).

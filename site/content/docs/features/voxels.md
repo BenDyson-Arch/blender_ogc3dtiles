@@ -6,13 +6,13 @@ description: "3D Tiles voxel tilesets as blocks or volumes"
 A voxel tileset is a 3D grid of values: a geological model under a city, for one. It streams like
 any other tileset, coarse grids from afar and finer ones up close, and needs the cesium-native
 backend. Add its `tileset.json` and press Start: the values show as colours at the first voxel tile,
-with the legend and ramp of [Nodes: Metadata](/features/nodes-metadata).
+with the legend and ramp of [Appearance: Color by Data](/features/nodes-metadata).
 
 ![The voxel tilesets below in Blender: Blocks on top, Volume underneath. Volume blends classes through the layers, so it is faint on GeoTOP, and VoxelBox doesn't show in it at this framing. Bedrock's region tiles can't be Volumes and stay blocks](/img/voxel_tilesets.jpg)
 
 ## Display
 
-**Voxels**, in the Nodes: Metadata panel, picks how they show. Set it before Start.
+**Voxels**, in Appearance > Color by Data, picks how they show. Set it before Start.
 
 - **Blocks**: a mesh of the cell faces next to empty space. Crisp and opaque. Best for
   classes. About 50,000 faces and 80 ms per tile on

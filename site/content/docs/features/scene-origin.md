@@ -3,17 +3,49 @@ title: "Scene origin"
 description: "Where the Blender origin sits on the globe, and how to move it to a place by name"
 ---
 
-3D Tiles are positioned on the globe; Blender works best near its own origin. The **Scene Origin**
-panel says which point of the globe the Blender origin stands on. Every tileset shares it, with X to
-the east, Y to the north, Z up, in metres.
+3D Tiles are positioned on the globe; Blender works best near its own origin. The **Location**
+panel, first in the 3D Tiles tab, says in one line which point of the globe the Blender origin stands on:
+*EPSG:7856 · BlenderGIS*, *Centred on the first tileset*, a place name, or the origin itself (in the
+scene's CRS when it has one, else latitude and longitude). Hover it for the details. Every tileset shares the
+origin, with X to the east, Y to the north, Z up, in metres.
 
-| Mode | The origin is |
+**Change…** opens one choice:
+
+| Choice | The origin is |
 |---|---|
-| **Auto** | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Reuse within* km of it (10 km by default); otherwise the scene is re-centred. |
-| **Keep current** | Never moved once set. |
-| **Custom** | The latitude, longitude and height you type. |
-| **Search place** | A place found by name. |
-| **Dataset** | The centre of a dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name. |
+| **Use Scene Georeference** | The georeference the scene already has: [BlenderGIS's keys](#blendergis-georeference), a GeoTools CRS project (the same keys), or a [GeoTools anchor](#geotools-anchor). Shown, and chosen by default, only when one is found. Read-only: a *Details* fold says where it comes from. |
+| **Centre on First Tileset** | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Keep Within (km)* of it (10 km by default); otherwise the scene is re-centred. |
+| **Search for a Place** | A place found by name; until one is picked, the first tileset centres it. |
+| **Enter Coordinates** | What you paste or type, in latitude / longitude or in a projected CRS (below). |
+
+Under *More*: **Keep Current Origin** (never moved once set), **Origin at a Dataset** (the centre of a
+dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name),
+**Show As** (latitude / longitude, the scene's CRS, or another EPSG code: display only), **Reset Origin**,
+and the 3D cursor's latitude, longitude and height.
+
+The choice is stored as before, so older files keep their origin: the first four are the *Auto*,
+*Search place*, *Custom* modes and the *Use Scene Georeference* box; *Keep current* and *Dataset* are under
+*More*.
+
+## Enter Coordinates
+
+**In** picks what you type: latitude / longitude (WGS84), the scene's CRS (BlenderGIS's `SRID`, or a GeoTools
+project's CRS; latitude / longitude when it has none), or another CRS as an EPSG code. The paste field takes
+the whole origin at once, at full precision:
+
+- latitude / longitude: `-27.4698, 153.0251`, `27.4698° S, 153.0251° E`, `S 27.4698 E 153.0251`,
+  `27°28′11″S 153°01′30″E`, with an optional height. Any minus sign works (U+2212 and the dashes too), N / S /
+  E / W go before or after each number, and the letters can put the longitude first. A minus sign *and* S,
+  two latitudes, 60 minutes or more, or minutes without degrees are refused with the reason, rather than
+  guessed;
+- a CRS: `easting, northing[, height]`, converted to latitude / longitude with pyproj, or with BlenderGIS's
+  own maths for WGS84 UTM and Web Mercator when pyproj is missing (never its web service). Without either,
+  only latitude / longitude can be entered, and a line says a CRS needs pyproj.
+
+*Exact Values* has the fields one by one: latitude and longitude, or easting and northing, and the height.
+Heights are metres above the WGS84 ellipsoid; the vertical datum is a later step. The origin is always kept as
+latitude, longitude and height: a CRS is only a way to show and enter it, and it never changes `crs x` /
+`crs y` or GeoTools' properties.
 
 The origin is saved in the .blend. *Reset Origin* forgets it.
 
@@ -25,18 +57,24 @@ The origin is saved in the .blend. *Reset Origin* forgets it.
 
 ![Origin on the Grand Canyon, from Yavapai Point](/img/origin_grand_canyon.jpg)
 
+## GeoTools anchor
+
+A GeoTools project in *Anchor* placement keeps its place as an anchor latitude, longitude and ellipsoidal
+height (`scene.geotools`), and writes no GeoScene keys. When the scene has no keys and such an anchor, Location
+offers it as **Use Scene Georeference** (*GeoTools anchor · lat, lon*): the scene origin goes to the anchor.
+Its heading and scene offset are not applied (the Details say so when they are not zero), and nothing is
+written to the scene, not even `latitude` / `longitude`.
+
 ## Precision
 
 Blender keeps the three fields in single precision: at longitude 150 the step between two
 representable values is about 1.5 x 10^-5 degrees, up to 0.7 m on the ground. The add-on
 therefore keeps the exact origin in a scene property (`ogc3dtiles_origin`, three doubles) and
-places tiles and cameras from it. It is written whenever the add-on picks an origin (Auto, Search
-place, a local tileset, a [BlenderGIS georeference](#blendergis-georeference)) and whenever you edit a
-field.
+places tiles and cameras from it. It is written whenever the add-on picks an origin (Centre on First Tileset, Search for a Place, a
+local tileset, a [scene georeference](#blendergis-georeference)) and whenever you edit a field.
 
 A value typed in a float field is rounded before the add-on sees it. To set an exact origin, use
-the **Paste** field under the three: `latitude, longitude[, height]`, any separator, full
-precision. The three fields then show the rounded values and the scene property holds the exact
+the paste field of *Enter Coordinates* (above), at full precision. The three fields then show the rounded values and the scene property holds the exact
 ones. The scene property only counts while it rounds to the fields, so a .blend saved by an older
 version, or a field changed by a driver, falls back to the fields.
 
@@ -47,9 +85,10 @@ the scene: `SRID` (the map projection, such as `EPSG:7856`), `crs x` and `crs y`
 is in that projection). Other add-ons use the same keys. In that frame Blender units are the projection's
 units, +Y is grid north, not true north, and distances are those of the map, not of the ground.
 
-When the scene has these keys, Scene Origin shows **Use Scene Georeference (BlenderGIS)**, ticked by
-default, and one line saying what it does: the SRID, the rotation and scale applied, and the library used,
-or why nothing is applied.
+When the scene has these keys, Location offers **Use Scene Georeference**, chosen by default, and says
+*EPSG:7856 · BlenderGIS* (or *EPSG:… · GeoTools* for a GeoTools CRS project, which keeps its CRS in the same
+keys). The rotation and scale applied and the library used are in the line's tooltip and in *Details*, and
+when nothing can be applied the line says why, in red.
 
 - At Start the scene origin goes to `crs x`, `crs y`, whatever the mode, on the ellipsoid: Z is the
   height above the ellipsoid, as everywhere in the add-on.
@@ -58,7 +97,7 @@ or why nothing is applied.
   and the height's) and an offset. It is fitted, by least squares, over the tileset's bounding volume, or
   over the 2 km around the origin when the tileset is larger than that (Google, a terrain, a city).
 - Tiles keep streaming under the Empty as before; the transform stays. Changing the keys moves the origin
-  and restarts the stream there; unticking the box takes the transform off.
+  and restarts the stream there; another choice in Location takes the transform off.
 - A move, turn or scale you give the Empty by hand is kept: the add-on only replaces its own transform,
   which it records on the Empty (`ogc3dtiles_georef_fit`).
 - Globe Navigation leaves the scene origin where it is meanwhile (it does not re-anchor).

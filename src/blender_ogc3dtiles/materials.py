@@ -15,6 +15,8 @@ from __future__ import annotations
 import colorsys
 
 import bpy
+
+from .hints import hint
 from bpy.types import Operator
 
 from .tileset.feature_meta import FEATURE_ID_ATTR, MAX_CLASSES, REGISTRY, attribute_name
@@ -1574,14 +1576,18 @@ def _relight_sliders():
 OGC3D_RelightSliders = _relight_sliders()
 
 
-def draw_panel(layout, props):
-    """Body of the collapsible "Materials" sub-panel."""
-    from . import node_rows
+def draw_looks(layout, props):
+    """The look presets of every tile, at the top of Appearance."""
     look = current_look(props)
-    relit = node_rows.draw(layout, props, "auto_relight", "Shared shader nodes", "RELIGHT")
     row = layout.row(align=True)
     for key, name, _d in LOOKS:
         row.operator("ogc3dtiles.material_look", text=name, depress=key == look).look = key
+
+
+def draw_panel(layout, props):
+    """Body of Appearance > Shading (the look presets are above it, in Appearance)."""
+    from . import node_rows
+    relit = node_rows.draw(layout, props, "auto_relight", "Relight", "RELIGHT")
     layout.prop(props, "backface_mode", text="Faces")
     from .io import addon_pref
     ng = bpy.data.node_groups.get(GROUP_NAME)
@@ -1596,11 +1602,11 @@ def draw_panel(layout, props):
             if ng.nodes.get(name) is not None:
                 col.prop(bpy.context.window_manager.ogc3d_relight, _tunable_prop(name),
                          slider=True)
-    layout.operator("ogc3dtiles.open_nodes", text="Open a tile's material",
+    layout.operator("ogc3dtiles.open_nodes", text="Edit a Tile's Material",
                     icon="MATERIAL").kind = "TILE"
     if props.xray:           # the X-ray presets above turn it on; only its settings are shown here
         box = layout.box()
-        box.label(text="X-ray", icon="XRAY")
+        box.label(text="X-ray")
         col = box.column(align=True)
         col.prop(props, "xray_strength")                # points, splats and meshes alike
         row = col.row(align=True)                       # 0: each tile in its own colours; 1: one colour, the tint
@@ -1615,7 +1621,7 @@ def draw_panel(layout, props):
         sub = col.column(align=True)
         sub.active = props.xray_meshes
         sub.prop(props, "xray_mesh_edge")
-        box.label(text="Use a dark background", icon="INFO")
+        hint(box, "Use a dark background")
 
 
 _MAX_LEGEND_ROWS = 32
@@ -1675,11 +1681,11 @@ def _draw_metadata_columns(layout, props):
     from .tileset.feature_meta import TILESET_METADATA
     if TILESET_METADATA.tileset:
         box = layout.column(align=True)
-        box.label(text="Tileset", icon="INFO")
+        hint(box, "Tileset")
         for name, value in sorted(TILESET_METADATA.tileset.items()):
             box.label(text=f"{name}: {value}")
     from . import node_rows
-    node_rows.draw(layout, props, "meta_color", "Color tiles by", "METADATA")
+    node_rows.draw(layout, props, "meta_color", "Color Tiles By", "METADATA")
     layout.row(align=True).prop(props, "meta_source", expand=True)
     if props.meta_source != "COLUMN":
         by_tile = props.meta_source == "OBJECT"
@@ -1697,7 +1703,7 @@ def _draw_metadata_columns(layout, props):
                     text = f"Level {lo:.0f} (root side) to {hi:.0f}"
                 else:
                     text = f"{2.0 ** lo:.3g} m to {2.0 ** hi:.3g} m, log scale"
-                layout.label(text=text, icon="IPO_LINEAR")
+                layout.label(text=text)
                 layout.template_color_ramp(ramp, "color_ramp", expand=True)
             layout.prop(props, "meta_range_custom")
             if props.meta_range_custom:
@@ -1711,20 +1717,20 @@ def _draw_metadata_columns(layout, props):
         layout.prop(props, "meta_all_columns")
     if not props.meta_columns:
         if not props.read_metadata:
-            layout.label(text="Tick it to load the tiles' properties", icon="INFO")
+            hint(layout, "Tick it to load the tiles' properties")
         elif not reload:
-            layout.label(text="No property loaded yet", icon="INFO")
+            hint(layout, "No property loaded yet")
         return
     layout.prop_search(props, "meta_column", props, "meta_columns", text="Property")
     layout.prop(props, "meta_strength")
     if props.meta_column == FEATURE_COLUMN:
-        layout.label(text="One color per feature of each tile", icon="INFO")
+        hint(layout, "One color per feature of each tile")
         return
     col = REGISTRY.get(props.meta_column)
     if col is None:
         return
     if col.kind == "number":
-        layout.label(text=f"{col.lo:g} to {col.hi:g}", icon="IPO_LINEAR")
+        layout.label(text=f"{col.lo:g} to {col.hi:g}")
         ng = bpy.data.node_groups.get(META_GROUP)
         ramp = ng.nodes.get("Ramp") if ng is not None else None
         if ramp is not None:        # the group's own Color Ramp: edits are kept

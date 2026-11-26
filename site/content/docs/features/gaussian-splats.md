@@ -32,7 +32,7 @@ which has degree-3 spherical harmonics.
 ## Tilesets without a location
 
 Converters often write a splat tileset with no position on the globe. The add-on detects that at
-Start: the tileset keeps its own axes and metres, Z up, centred vertically, and the Scene Origin
+Start: the tileset keeps its own axes and metres, Z up, centred vertically, and the Location
 panel reads "Local tileset".
 
 When the scene origin is already set (Custom, Keep, a place, or an earlier tileset with a location),
