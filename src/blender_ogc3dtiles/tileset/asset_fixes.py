@@ -174,7 +174,11 @@ def make_accessor(cs, inner):
                 response = aio.AssetResponse(200, decoded[0], {}, decoded[1])
                 return async_system.create_resolved_future_asset_request(
                     aio.AssetRequest("GET", url, {}, response))
+            from . import timeline
             future = inner.get(async_system, url, headers)
+            if timeline.on():
+                timeline.add("request", url)
+                future = timeline.timed_future(aio, async_system, url, future)
             if not _is_json_url(url):
                 return future
             # a thread, not then_in_worker_thread: the binding's continuations drop

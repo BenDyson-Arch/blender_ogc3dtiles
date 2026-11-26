@@ -292,10 +292,13 @@ def _image_payload(cs, model, image_index: int):
     #    object pool's), which costs no relations rebuild and no new material (io._build_pooled)
     if PIXELS["enabled"] and asset is not None and int(asset.compressed_pixel_format) == 0 \
             and int(asset.width) * int(asset.height) <= PIXELS_MAX:
-        px = _asset_pixels(asset)
-        if px is not None:
-            h, w = px.shape[:2]
-            return {"name": name, "kind": "pixels", "w": int(w), "h": int(h), "px": pixels_rgba(px)}
+        from .timeline import span
+        with span("pixels"):
+            px = _asset_pixels(asset)
+            out = None if px is None else {"name": name, "kind": "pixels", "w": int(px.shape[1]),
+                                           "h": int(px.shape[0]), "px": pixels_rgba(px)}
+        if out is not None:
+            return out
     # 1. original compressed bytes still in the buffer → pack as a file (fast). A PNG of PLY tiles is packed
     #    as a stored PNG of cesium-native's decoded pixels instead (see STORED_PNG_MAX_PIXELS): same pixels,
     #    decoded ~5x faster by Blender
@@ -757,10 +760,14 @@ def finalize_payload(payload):
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
+    from .timeline import span               # load timeline (developer): the parts of the worker's time
     from . import weld                       # "Share Vertices Within Tiles": one vertex per position in the tile
-    weld.prepare(payload)
+    with span("weld"):
+        weld.prepare(payload)
     from . import seam_normals               # "Smooth Normals Across Seams": corner normals of a normal-less mesh
-    seam_normals.prepare(payload)
+    with span("seam"):
+        seam_normals.prepare(payload)
     from . import ply_payload                # experimental: the PLY file of a tile Geometry Nodes will build
-    ply_payload.prepare(payload)
+    with span("ply"):
+        ply_payload.prepare(payload)
     return payload
