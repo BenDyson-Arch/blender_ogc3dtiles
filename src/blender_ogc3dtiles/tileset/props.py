@@ -724,7 +724,7 @@ class TilesetItem(PropertyGroup):
     max_sse: FloatProperty(name="Own Detail", description="This tileset's detail when 'Own Detail' is ticked: "
                            "the maximum screen-space error (SSE), in pixels. Lower = finer tiles, more of "
                            "them. Live",
-                           default=8.0, min=1.0, max=512.0, update=_on_item_sse)
+                           default=16.0, min=1.0, max=512.0, update=_on_item_sse)
     uid: StringProperty(default="", options={'HIDDEN'})
     # dataset_empties: {external tileset URL: the 16 numbers of its Empty's own matrix}, as JSON
     dataset_offsets: StringProperty(default="", options={'HIDDEN'})
@@ -915,8 +915,8 @@ class TilesSceneProps(PropertyGroup):
         name="Detail",
         description="How fine the tiles are: the maximum screen-space error (SSE) a tile may show, in "
                     "pixels, for every tileset without its own detail. Lower = finer tiles, more of them "
-                    "(8 is the default). Live while streaming",
-        default=8.0, min=1.0, max=512.0,
+                    "(16 is the default, as in CesiumJS). Live while streaming",
+        default=16.0, min=1.0, max=512.0,
         update=_on_global_sse,
     )
     max_concurrent_requests: IntProperty(

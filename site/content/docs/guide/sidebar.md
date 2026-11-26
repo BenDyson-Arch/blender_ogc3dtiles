@@ -34,8 +34,8 @@ top left (it follows *Overlays > Text Info*, and *Show Status in Viewport* in th
 The sections of a tileset have their checkbox in the header, like Blender's own, and a number on the
 right when they hold something (overlays, clip volumes, datasets).
 
-**Detail** is the maximum screen-space error, in pixels: lower is finer, with more tiles. 8 is the
-default. A tileset's *Options > Own Detail* replaces it for that tileset.
+**Detail** is the maximum screen-space error, in pixels: lower is finer, with more tiles. 16 is the
+default, as in CesiumJS. A tileset's *Options > Own Detail* replaces it for that tileset.
 
 ## In the add-on preferences
 
@@ -56,7 +56,7 @@ saved in the .blend:
 Older .blend files keep the values they saved for the performance settings, unused: the preferences'
 values apply. Tokens saved in a .blend still work; a *Move to Preferences* button takes them out of it.
 
-Defaults: Detail 8 px, 20 concurrent requests, 4 imports per tick. See
+Defaults: Detail 16 px, 20 concurrent requests, 4 imports per tick. See
 [LOD / Streaming](/features/lod-streaming) for what each does.
 
 ## Edit Nodes

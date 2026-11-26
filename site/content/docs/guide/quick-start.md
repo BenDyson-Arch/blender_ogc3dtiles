@@ -17,7 +17,7 @@ description: "Stream a first tileset in five steps"
   button. See [Raster overlays](/features/raster-overlays).
 - **Somewhere else**: *Location > Change… > Search for a Place*, type a city. See
   [Scene origin](/features/scene-origin).
-- **Less or more detail**: *Detail*, in Tilesets. Lower is finer and heavier; 8 is the default.
+- **Less or more detail**: *Detail*, in Tilesets. Lower is finer and heavier; 16 is the default, as in CesiumJS.
 - **A cut**: add a mesh or a curve to a tileset's *Clip* list. See [Clipping](/features/clipping).
 - **A different look**: in *Appearance*, tick *Shading > Relight* or *Compositor Look > Compositor*. See
   [Appearance: Shading](/features/nodes-material) and [Appearance: Compositor Look](/features/nodes-compositor).

@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Detail defaults to 16,** as in CesiumJS, instead of 8: about a quarter of the tiles for a view, so
+  scenes load much faster. Scenes that set their own Detail keep it.
 - **A sidebar of four panels, in plain words.** The 3D Tiles tab now asks four questions: **Location** (where
   is it: one quiet line, such as *EPSG:7856 · BlenderGIS* or *Centred on the first tileset*, details in
   its tooltip, and **Change…** with one choice: Use Scene Georeference, Centre on First Tileset, Search for a

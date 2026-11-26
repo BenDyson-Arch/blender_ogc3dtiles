@@ -81,8 +81,9 @@ under it is fine enough and stays.
 | Detail | Result |
 |---|---|
 | 2 to 4 | Very fine. Many more tiles, more memory, slower. |
-| **8** (default) | A good balance for meshes. |
-| 16 to 32 | Coarse and fast: far views, heavy point clouds, slow connections. |
+| 8 | Finer than the default: close-up views of detailed meshes, with about four times the tiles. |
+| **16** (default, as in CesiumJS) | A good balance: fast to load, and sharp at normal viewing distances. |
+| 32 | Coarse and fast: far views, heavy point clouds, slow connections. |
 
 - The setting is live: change it and tiles are re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.
