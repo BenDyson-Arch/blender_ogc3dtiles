@@ -109,7 +109,8 @@ def _signature(scene, props):
         roots = [bpy.data.objects.get(st.get("root_obj") or "") for st in _streams()]
         mats = tuple(tuple(v for r in o.matrix_world for v in r) for o in roots if o is not None)
         return hash((look, keys, mats))
-    tiles = [o for o in scene.objects if "tile_url" in o and not o.hide_viewport]
+    from .io import tile_shown
+    tiles = [o for o in scene.objects if "tile_url" in o and tile_shown(o)]
     parents = {o.parent for o in tiles if o.parent is not None}
     return hash((look, tuple(o.name for o in tiles),
                  tuple(sorted(tuple(v for r in p.matrix_world for v in r) for p in parents))))

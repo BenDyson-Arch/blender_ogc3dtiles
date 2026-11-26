@@ -463,13 +463,30 @@ def set_clip_materials(enabled: bool) -> int:
     return n
 
 
+def clip_in_use() -> bool:
+    """Whether new tile materials need the clip mix: once the viewport's clipping region (Alt+B) has been on
+    in this file (the group exists), every tile gets it; before that the mix would do nothing, and building it
+    is the most expensive part of a tile's materials. ``update_clip_planes`` adds it to every tile material
+    the first time Alt+B is seen on."""
+    return bpy.data.node_groups.get(CLIP_GROUP) is not None
+
+
 def update_clip_planes(force=False):
     """Copy the first 3D viewport's clipping region (Alt+B) into the group:
     Clip Enable follows ``use_clip_planes``, so Alt+B toggles the effect."""
+    from .camera import find_view3d
     ng = bpy.data.node_groups.get(CLIP_GROUP)
     if ng is None:
-        return
-    from .camera import find_view3d
+        r3d, _ = find_view3d()
+        if r3d is None or not r3d.use_clip_planes:
+            return
+        ensure_clip_group()                          # Alt+B on for the first time: the tiles get the mix now
+        for m in tile_materials():
+            apply_clip(m)
+        force = True
+        ng = bpy.data.node_groups.get(CLIP_GROUP)
+        if ng is None:
+            return
     r3d, _ = find_view3d()
     if r3d is None:
         return
