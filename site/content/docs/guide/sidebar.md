@@ -4,43 +4,54 @@ description: "Every panel of the 3D Tiles tab, top to bottom"
 ---
 
 Each section is a panel of its own: boxed, collapsible, and re-orderable with the drag handle in its
-header. Blender remembers the order and which ones are folded.
+header. Blender remembers the order and which ones are folded. Only what gets tiles on screen is open
+at first; the rest is folded, and what depends on your computer is in the add-on preferences.
 
 ![The sidebar in three columns](/img/sidebar.jpg)
 
-| Panel | What is in it |
-|---|---|
-| **OGC 3D Tiles** | Status line, Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. |
-| **Tilesets** | The tileset list and the selected tileset's fields. Below: its **Raster overlays** and its **Clipping**, each in a box with the checkbox that switches it on. **Clip to viewport region (Alt+B)** is the first row of the Clipping box and applies to all tilesets. |
-| **Scene Origin** | Where the Blender origin sits on the globe. |
-| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, the *Cache* section, and *Viewport Performance*, folded, after it, with the points / vertices cap. |
-| **Nodes: Geometry** | Shared geometry nodes, point display and radius, relation lines. |
-| **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |
-| **Nodes: Metadata** | Read feature metadata, colour tiles by a property, elevation, tile or tileset, voxel display. |
-| **Nodes: Compositing** | Beauty compositor nodes with their sliders. |
-| **Render** | Stream for the viewport or the scene camera, converged animation. |
-| **Coordinate Info** | Origin and cursor coordinates. |
+| Panel | Open | What is in it |
+|---|---|---|
+| **OGC 3D Tiles** | yes | Status, Start / Stop, Freeze, Clear (all tiles), **Max SSE**. The gear in its header opens the add-on preferences. |
+| &nbsp;&nbsp;Stream For | no | Which view selects the tiles: the 3D viewport, the scene camera, a chosen camera or the cameras of a collection. The header shows the current choice. |
+| **Tilesets** | yes | The tileset list, and the selected tileset's type and URL. |
+| &nbsp;&nbsp;Tileset Options | no | Its own **Tileset Max SSE**, **Save to Library**, **Match Height to Terrain**; *Advanced* holds its token override. |
+| &nbsp;&nbsp;Raster Overlays | no | Imagery draped on the tileset (cesium-native). |
+| &nbsp;&nbsp;Dataset Markers | no | An Empty and a dot per dataset of a tileset of tilesets. Shown only for such a tileset. |
+| &nbsp;&nbsp;Clipping | no | Clip volumes, and **Clip to Viewport Region (Alt+B)**, which applies to all tilesets. |
+| &nbsp;&nbsp;Color Correction | no | Gamma, gain, exposure, **Match Colors**. |
+| &nbsp;&nbsp;Terrain Blending (Beta) | no | On background tilesets, with the beta preference on. |
+| **Scene Origin** | yes | Where the Blender origin sits on the globe. The latitude, longitude and height fields show in *Custom* mode; the other modes show the origin on one line. |
+| &nbsp;&nbsp;Globe Navigation (Beta) | no | Moving around a whole planet. |
+| **Nodes: Geometry** | no | Shared geometry nodes; point display and radius (shown once point tiles are loaded, or before any tile is). |
+| **Nodes: Material** | no | Shared shader nodes and looks, back faces, a tile's own material. |
+| **Nodes: Metadata** | no | Read feature metadata, colour tiles by a property, voxel display. |
+| **Nodes: Compositing** | no | Beauty compositor nodes with their sliders. |
+| **Render** | no | Converged animation and its wait times. |
+| **Advanced** | no | Tile bounds, Hide Relation Lines, Auto origin's *Reuse Within*, the pure Python backend's traversal settings. *Coordinate Info* is folded inside. |
 
-The backend (cesium-native or pure Python) is chosen in the add-on preferences, in the folded *Developer*
-section.
+The child panels have their checkbox in the header, like Blender's own, and a number on the right when
+they hold something (overlays, clip volumes, datasets).
 
-## LOD / Streaming
+## In the add-on preferences
 
-Defaults: Max SSE 8 px, 20 concurrent requests, 4 imports per tick.
+*Edit > Preferences > Add-ons > OGC 3D Tiles*. These are per computer and per user, so they are not
+saved in the .blend:
 
-**Max points / vertices (M, beta)**, in *Viewport Performance*, caps what is shown, all tilesets together. Over the cap every
-tileset is streamed coarser (its SSE is multiplied, and the panel shows by how much) until the view
-fits; detail returns when there is room. 0, the default, means no cap. The coarsest tiles of a tileset
-are always shown, so a cap below their size cannot be met.
+- **Performance**: *Build Tiles with Geometry Nodes (PLY)* (experimental), *Direct Mesh*, *Imports per
+  Tick*, *Build ms While Navigating*, *Max Points / Vertices (M)*, *Concurrent Requests*, the
+  cesium-native cache in MB, and with the pure Python backend *Max Tiles per Tileset*.
+- **Cache, Local Tilesets, Libraries**: *Disk Cache* and its bin, the cache folder and size cap,
+  network shares, library files.
+- **Tokens and Services**: the *Cesium ion Token*, the *Google Maps API Key* and the *Bing Maps Key*
+  used by every tileset and overlay whose own field is empty; the place search and terrain services.
+- **Beta Features**, then **Developer**, folded: the backend (cesium-native or pure Python), the wheel
+  source, the backend comparison.
 
-*Viewport Performance* holds Imports / tick and the build time while navigating: how much tile building
-each step of the viewport loop does. Renders wait for every tile whatever they are.
+Older .blend files keep the values they saved for the performance settings, unused: the preferences'
+values apply. Tokens saved in a .blend still work; a *Move to Preferences* button takes them out of it.
 
-*Cache*, open by default, holds the disk cache, and:
-
-- with cesium-native, its cache size in MB. This is memory for tiles that are loaded but no longer
-  shown; it is not a cap on what is shown.
-- with the pure Python backend, Max Tiles, foveation, detail falloff and max distance.
+Defaults: Max SSE 8 px, 20 concurrent requests, 4 imports per tick. See
+[LOD / Streaming](/features/lod-streaming) for what each does.
 
 ## The four node rows
 

@@ -58,6 +58,25 @@ def _on_global_sse(self, context):
         pass
 
 
+def _pref_backed(name: str, default):
+    """get / set of a scene property whose value lives in the add-on preferences: a per machine setting
+    (cache, download and build budgets) that older versions kept in the .blend. The identifier stays, so
+    every ``props.<name>`` keeps working; a value an older file stored is left in it, unused."""
+    def get(self):
+        from ..io import addon_pref
+        return addon_pref(name, default)
+
+    def put(self, value):
+        try:
+            from ..addon_prefs import _get_prefs
+            prefs = _get_prefs(bpy.context)
+            if prefs is not None:
+                setattr(prefs, name, value)
+        except Exception:      # noqa: BLE001 — preferences not registered (tests)
+            pass
+    return {"get": get, "set": put}
+
+
 def _on_concurrent_requests(self, context):
     try:
         from ..ui import _state
@@ -572,7 +591,7 @@ class TilesetItem(PropertyGroup):
         default=True)
     use_own_sse: BoolProperty(
         name="Override Max SSE", description="Stream this tileset with its own Max SSE instead of the "
-                                             "scene's (LOD / Streaming)",
+                                             "scene's (Streaming panel)",
         default=False, update=_on_item_sse)
     max_sse: FloatProperty(name="Max SSE", description="Screen-space error threshold (px) for "
                            "this tileset when 'Override Max SSE' is ticked; lower = finer tiles. Live",
@@ -743,11 +762,12 @@ class TilesSceneProps(PropertyGroup):
                     "(download and decoding), live; 20 is its own default. Python backend: "
                     "parallel downloads, applied at the next Start",
         default=20, min=1, max=64, update=_on_concurrent_requests,
+        **_pref_backed("max_concurrent_requests", 20),
     )
     max_loaded_tiles: IntProperty(
         name="Max Loaded Tiles",
         description="Evict least-recently-wanted hidden tiles beyond this count",
-        default=500, min=10, max=5000,
+        default=500, min=10, max=5000, **_pref_backed("max_loaded_tiles", 500),
     )
     load_distance: FloatProperty(
         name="Load Distance (m)",
@@ -781,7 +801,7 @@ class TilesSceneProps(PropertyGroup):
                     "a view is instant. Tiles in view are never dropped, even far over the "
                     "limit. Counts cesium-native's own copy in RAM, not Blender's meshes or "
                     "GPU memory. Applies at the next Start",
-        default=512, min=0, soft_max=8192,
+        default=512, min=0, soft_max=8192, **_pref_backed("native_cache_mb", 512),
     )
     detail_falloff: FloatProperty(
         name="Detail Falloff (m)",
@@ -796,21 +816,21 @@ class TilesSceneProps(PropertyGroup):
         description="Tiles built per 50 ms tick of the streaming loop (update and draw of the "
                     "viewport): lower keeps the UI smoother while loading, higher fills the view "
                     "faster. Converged renders wait for every tile whatever it is. Live",
-        default=4, min=1, max=16,
+        default=4, min=1, max=16, **_pref_backed("imports_per_tick", 4),
     )
     max_elements_m: FloatProperty(
         name="Max points / vertices (millions)",
         description="Cap on the points and mesh vertices shown, all tilesets together. "
                     "Over it, every tileset is streamed coarser (its SSE is multiplied) until "
                     "the view fits; detail returns when there is room. 0 = no cap. Live",
-        default=0.0, min=0.0, soft_max=100.0, step=50, precision=1,
+        default=0.0, min=0.0, soft_max=100.0, step=50, precision=1, **_pref_backed("max_elements_m", 0.0),
     )
     nav_build_ms: FloatProperty(
         name="Build budget while navigating (ms)",
         description="While the view moves (and 0.3 s after), tile building gets this many "
                     "milliseconds per tick instead of the Imports / tick budget, so orbiting "
                     "stays fluid; loading catches up once the view rests. 0 = no change",
-        default=8.0, min=0.0, max=200.0,
+        default=8.0, min=0.0, max=200.0, **_pref_backed("nav_build_ms", 8.0),
     )
     auto_relight: BoolProperty(
         name="Shared shader nodes",
@@ -1252,7 +1272,7 @@ class TilesSceneProps(PropertyGroup):
     use_disk_cache: BoolProperty(
         name="Disk cache",
         description="Keep unwrapped GLBs in %LOCALAPPDATA%/blender_ogc3dtiles/cache",
-        default=True,
+        default=True, **_pref_backed("use_disk_cache", True),
     )
 
     # --- Tile bounds (debug overlay, tile_bounds.py) ---

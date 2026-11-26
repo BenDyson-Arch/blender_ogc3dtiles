@@ -10,7 +10,9 @@ do. It needs the cesium-native backend.
 
 ## Add one
 
-1. Select a tileset and tick **Raster overlays** in its box.
+1. Select a tileset and tick **Raster Overlays**, in the header of its section under the tileset list.
+   Keys of ion, Bing and Google overlays: an overlay's *Key Override* field, else the add-on
+   preferences' key for that service.
 2. Press the **bookmark button** under + / - and pick a preset (type a few letters to narrow the list down),
    or press **+** and fill in a source.
 

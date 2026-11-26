@@ -49,8 +49,8 @@ real.
 ## Viewport region (Alt+B)
 
 Blender's clipping region (Alt+B) only cuts in Solid and Wireframe shading; EEVEE ignores it.
-**Clip to viewport region**, the first row of a tileset's *Clipping* box, makes Material Preview and
-Rendered honour it too. It is one setting for every tileset, whichever tileset's box you tick it in. Drag a region with Alt+B to clip, press Alt+B again to clear. It is on by default.
+**Clip to Viewport Region**, the first row of a tileset's *Clipping* section, makes Material Preview and
+Rendered honour it too. It is one setting for every tileset, whichever tileset's section you tick it in. Drag a region with Alt+B to clip, press Alt+B again to clear. It is on by default.
 
 The region comes from the largest 3D viewport, and F12 renders use the region that viewport last had.
 

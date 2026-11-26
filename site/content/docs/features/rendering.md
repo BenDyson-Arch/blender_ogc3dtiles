@@ -5,7 +5,8 @@ description: "Which camera selects the tiles, animations that wait for their til
 
 ## Which view selects the tiles
 
-**Stream for**, in the LOD / Streaming and Render panels, says which view decides what is loaded and
+**Stream For**, folded under the first panel (its header shows the current choice; the Render panel
+repeats it), says which view decides what is loaded and
 how fine.
 
 | Stream for | Tiles are selected for |
@@ -45,8 +46,8 @@ cancels. The sidebar shows the frame, the queue length and how long the scene ha
 
 Blender's own renders wait for the tiles too. Before each frame renders, the add-on streams for the
 scene camera as that frame has it, and waits with the same Settle and Max wait. Each frame prints how
-long it took, or how many tiles were still loading when Max wait was reached. *Wait for tiles in
-Blender renders* in the Render panel turns it off.
+long it took, or how many tiles were still loading when Max wait was reached. *Wait for Tiles in
+Blender Renders* in the Render panel turns it off.
 
 - **F12 and Ctrl+F12** need a stream that is running. While the render lasts the tiles follow the frame
   being rendered; the viewport's view comes back when it ends.
@@ -94,7 +95,7 @@ theirs is smaller, since Blender's 100 m default would render a site as empty.
 
 ## Freeze and export
 
-**Freeze** (next to *Clear All Tiles*) turns the tiles shown now into plain Blender objects, at the
+**Freeze** (next to *Clear*) turns the tiles shown now into plain Blender objects, at the
 detail they have now: one object per tileset and kind (meshes, points, splats), in a *Frozen tiles*
 collection. Clipping volumes and the shared geometry nodes are applied; materials and textures are
 copied, so they stay when the live tiles go. Then, as you choose: streaming stops and the live tiles

@@ -57,7 +57,7 @@ the geoid is *Search place*, to turn the ground's height above sea level into th
 
 ## Match Height to Terrain
 
-A button under the entry's fields, for any tileset that is streaming and is not itself a background.
+A button in the entry's *Tileset Options*, for any tileset that is streaming and is not itself a background.
 
 1. Add the dataset and a background (a terrain entry, Cesium World Terrain, Google or Bing 3D Tiles) and
    Start. Any background that streams counts; terrain blending does not have to be on.
@@ -69,7 +69,7 @@ them. In every cell both have, the lowest height of the terrain minus the lowest
 taken, and the dataset moves by the median, along the local vertical. The report says by how much.
 
 - **What moves** is the tileset's root Empty. In a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets)
-  with *Markers - datasets locations* on, each dataset that has tiles shown moves by its own amount, through its own
+  with *Dataset Markers* on, each dataset that has tiles shown moves by its own amount, through its own
   Empty (its *Location Z*), and the others are left alone: zoom on the datasets you care about first. The
   offsets are remembered on the entry, like any move of those Empties.
 - **Once.** Nothing holds the dataset there afterwards. Undo, or the Empty's location, brings it back.
@@ -88,7 +88,7 @@ onto Google through its own Empty (0.9 s, 38 and 88 tiles).
 
 ## Color correction
 
-A box under *Clipping*, per tileset: tick **Color correction**.
+A folded section under the tileset list, per tileset: tick **Color Correction** in its header.
 
 ![The Color correction box of a tileset, after Match Colors: gain and gamma per channel, the tileset matched to. Raster overlays and Clipping are ticked and folded by the arrow at their right](/img/color_correction_panel.png)
 

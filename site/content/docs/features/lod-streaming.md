@@ -3,8 +3,10 @@ title: "LOD / Streaming"
 description: "How fine the tiles are, how fast they come in, and which camera decides"
 ---
 
-The **LOD / Streaming** panel decides three things: which view the tiles are selected for, how
-detailed they get, and how fast they are brought into Blender.
+Three settings decide what is streamed: which view the tiles are selected for (*Stream For*, folded
+under the first panel, **OGC 3D Tiles**), how detailed they get (**Max SSE**, in that panel), and how
+fast they are brought into Blender (the *Performance* section of the add-on preferences, a setting of
+your computer rather than of the .blend).
 
 ## Stream for: which camera decides
 
@@ -90,32 +92,32 @@ under it is fine enough and stays.
 - To see the levels on screen, colour the tiles by *Tile*, then *Level* or *Error*, in
   [Nodes: Metadata](/features/nodes-metadata#colour-by-level-of-detail).
 
-## Concurrent Requests and Viewport Performance: how fast
+## Concurrent Requests and the build budgets: how fast
 
 - **Concurrent Requests** (20 by default, per tileset): how many tiles are requested at the same time.
   With cesium-native it counts tile loads in flight, download and decoding, and changes live; 20 is
   cesium-native's own default. With the Python backend it is the number of parallel downloads, applied
   at the next Start. Raise it on a fast connection, lower it if a server refuses requests.
 
-*Viewport Performance*, a folded section after *Cache*, sets how much the viewport does at each step of the streaming
+In the add-on preferences, *Performance*. These set how much the viewport does at each step of the streaming
 loop (an update and a redraw of the view). Renders are not affected: a converged render waits for every
 tile whatever these are.
 
-- **Imports / tick** (4 by default): how many downloaded tiles become Blender objects at each step of
+- **Imports per Tick** (4 by default): how many downloaded tiles become Blender objects at each step of
   the streaming loop. Building objects happens on Blender's main thread, the one that also draws the
   interface. Higher fills the view faster but makes navigation stutter while tiles pour in; lower
   keeps the interface smooth and fills more slowly.
 
 ## Max points / vertices (beta)
 
-In *Viewport Performance*. A ceiling, in millions, on what is shown across all tilesets. Over it, every tileset is streamed
-coarser until the view fits, and the panel shows by how much (*SSE x1.50*). Detail returns when there
+In the add-on preferences, *Performance*. A ceiling, in millions, on what is shown across all tilesets. Over it, every tileset is streamed
+coarser until the view fits, and the first panel shows by how much (*SSE x1.50*) while streaming. Detail returns when there
 is room. 0, the default, means no ceiling. The coarsest tiles of a tileset are always shown, so a
 ceiling below their size cannot be met.
 
 ## Tile bounds
 
-Draws a wire outline around every visible tile, in the 3D view only: nothing is added to the scene
+In the *Advanced* panel. Draws a wire outline around every visible tile, in the 3D view only: nothing is added to the scene
 and nothing shows in renders. Drag *Max SSE* or move the view with it on to watch tiles split into
 finer ones and coarser ones come back.
 
@@ -132,12 +134,14 @@ colour instead. *Width* is the line width in pixels. The eye icon hides the part
 are behind mesh and point tiles; off, every outline is drawn on top. Gaussian splats hide no
 outline: they are blended without writing depth.
 
-## Cache
+## Cache and memory
 
-The section is open by default. It holds the disk cache and its bin, and:
+In the add-on preferences: *Disk Cache* and its bin are under *Cache, Local Tilesets, Libraries*;
+under *Performance*:
 
-- **cesium-native cache MB**: memory for tiles that are loaded but no longer shown, so that coming
+- **cesium-native Cache (MB)**: memory for tiles that are loaded but no longer shown, so that coming
   back to a view is instant. It is not a ceiling on what is shown: tiles in view are never dropped.
-- With the pure Python backend: *Max Tiles*, *Foveation cone*, *Edge SSE relax*, *Detail falloff* and
-  *Max distance*.
-- Build time while navigating, the disk cache, and statistics per tileset.
+- With the pure Python backend, **Max Tiles per Tileset**.
+
+The pure Python backend's traversal settings, *Foveation Cone*, *Edge SSE Relax*, *Detail Falloff* and
+*Max Distance*, are per scene, in the sidebar's *Advanced* panel.

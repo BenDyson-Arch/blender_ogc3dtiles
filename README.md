@@ -71,7 +71,8 @@ from a checkout, where the wheels come from.
 1. Open the sidebar of the 3D viewport (N), tab **3D Tiles**.
 2. Add a tileset entry (+) and paste a `tileset.json` URL: a Cesium ion asset, Google
    Photorealistic 3D Tiles, a local file, a share link.
-3. For Cesium ion, paste your access token.
+3. For Cesium ion or Google, paste your token or API key once in the add-on preferences, *Tokens and
+   Services*: every tileset uses it, and it stays out of your .blend files.
 4. Leave the origin mode on *Auto*: the first tileset centres the scene.
 5. Press **Start** and navigate: tiles load as the camera moves.
 

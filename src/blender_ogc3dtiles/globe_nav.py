@@ -1094,18 +1094,21 @@ class OGC3D_PT_GlobeNav(Panel):
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "3D Tiles"
-    bl_label = "Globe Navigation (beta)"
+    bl_label = "Globe Navigation (Beta)"
     bl_idname = "OGC3D_PT_globe_nav"
     bl_parent_id = "OGC3D_PT_origin"          # a section of Scene Origin: both move the origin
-    bl_options = {"HIDE_HEADER"}              # never folded: open whenever Scene Origin is
+    bl_options = {"DEFAULT_CLOSED"}           # folded; a leaning vertical shows in the first panel anyway
 
     @classmethod
     def poll(cls, context):
         return hasattr(context.scene, "ogc3dtiles")
 
+    def draw_header_preset(self, context):
+        if _nav["active"]:                    # folded while it runs: say so, the stop button is inside
+            self.layout.label(text="On", icon="WORLD")
+
     def draw(self, context):
         layout = self.layout
-        layout.label(text="Globe Navigation (beta)", icon="WORLD")
         layout.operator("ogc3dtiles.globe_parent", icon="CON_CHILDOF")
         on = _nav["active"]
         layout.operator("ogc3dtiles.globe_nav", text="Stop Globe Navigation" if on else "Globe Navigation",

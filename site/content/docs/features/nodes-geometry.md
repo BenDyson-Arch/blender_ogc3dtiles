@@ -42,5 +42,5 @@ shared one. [Point clouds](/features/point-clouds) describes its settings.
 
 ## Relation lines
 
-*Hide relation lines* turns off the dashed object-to-parent lines in every 3D viewport. Each tile is
+*Hide Relation Lines*, in the *Advanced* panel, turns off the dashed object-to-parent lines in every 3D viewport. Each tile is
 parented to its tileset's root, so those lines would otherwise fill the view.

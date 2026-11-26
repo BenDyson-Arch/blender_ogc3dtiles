@@ -2,7 +2,7 @@ schema_version = "1.0.0"
 
 id      = "ogc_3dtiles_streaming"
 name    = "OGC 3D Tiles Streaming"
-version = "0.6.9-gnply.1"
+version = "0.6.9-gnply-ui.1"
 tagline = "Stream OGC 3D Tiles (Python or cesium-native) with Cesium LOD"
 maintainer = "Jonathan Chemla <jos.chemla@gmail.com>"
 type = "add-on"

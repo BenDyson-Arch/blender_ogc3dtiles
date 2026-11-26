@@ -5,7 +5,8 @@ description: "The phases timeline and other experiments"
 
 ## Globe navigation
 
-A section of the sidebar's *Scene Origin* panel, *Globe Navigation (beta)*, that is never folded, for moving around a whole planet without the view
+A folded section of the sidebar's *Scene Origin* panel, *Globe Navigation (Beta)* (its header says *On*
+while it runs), for moving around a whole planet without the view
 running out of precision or of clipping range. Press **Globe Navigation**; a thin blue frame around the 3D
 view shows it is on, and the same button stops it.
 
@@ -55,7 +56,7 @@ fade into the terrain.
 
 1. Add the dataset and the background to the list: a *WGS84 globe*, a *Quantized-mesh terrain*, Cesium
    World Terrain, Google Photorealistic 3D Tiles or Bing.
-2. Select the background. Under *Color correction*, tick **Terrain blending (beta)**. The box only
+2. Select the background. Under the tileset list, tick **Terrain Blending (Beta)**. The section only
    shows on an entry of type *WGS84 globe* or *Quantized-mesh terrain*, and on any tileset whose root
    volume is more than 1000 km in radius once it streams (Google, Bing, Cesium World Terrain). A Cesium
    ion entry shows it before the first Start too, since it may be a terrain. A tileset of tilesets is never

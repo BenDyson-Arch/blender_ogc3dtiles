@@ -30,7 +30,7 @@ goes through Blender's glTF importer, which on some Blender versions does not re
 
 ## Things to know
 
-- **Level of detail**: *Max SSE* in LOD / Streaming. Lower is finer and heavier.
+- **Level of detail**: *Max SSE* in the first panel. Lower is finer and heavier.
 - **Back faces**: most photogrammetry is single-sided. *Faces*, in Nodes: Material, is on *Force
   double-sided* by default, so cut or open meshes show their inside.
 - **Normals**: most photogrammetry, Google Photorealistic 3D Tiles included, comes without normals,

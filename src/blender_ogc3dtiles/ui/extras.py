@@ -592,18 +592,79 @@ class OGC3D_OT_TilesetCopyCancel(Operator):
         return {"FINISHED"}
 
 
-def draw_entry_tools(layout, it) -> None:
-    """Row under an entry's URL: library save. Copy Tileset into Project (the whole tileset, or a crop, as
-    files) is no longer a button: Freeze keeps what is on screen; the operator stays in the F3 search, and
-    its progress shows here while it runs."""
-    row = layout.row(align=True)
-    row.operator("ogc3dtiles.library_save", text="Save to library", icon="BOOKMARKS")
-    if _export["thread"] is not None:
+# ── Tokens and keys: the add-on preferences hold the defaults, a .blend only overrides ─────────────────
+
+def _strip_url_key(url: str) -> str:
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    parts = urlsplit(url.strip())
+    query = urlencode([(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k != "key"])
+    return urlunsplit(parts._replace(query=query))
+
+
+def url_key(url: str) -> str:
+    from urllib.parse import parse_qs, urlsplit
+    return (parse_qs(urlsplit(url.strip()).query).get("key") or [""])[0].strip()
+
+
+class OGC3D_OT_KeyToPrefs(Operator):
+    """Move this token or key out of the .blend file into the add-on preferences, where every tileset whose
+    own field is empty uses it"""
+    bl_idname = "ogc3dtiles.key_to_prefs"
+    bl_label = "Move to Preferences"
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+
+    source: EnumProperty(items=[
+        ("ITEM_ION", "Tileset ion token", "The selected tileset's ion token override"),
+        ("SCENE_ION", "Scene ion token", "The scene's ion token, from older versions"),
+        ("ITEM_GOOGLE", "Google key in the URL", "The key= of the selected tileset's Google URL"),
+    ], default="ITEM_ION")
+
+    def execute(self, context):
+        prefs = _get_prefs(context)
+        props = context.scene.ogc3dtiles
+        it = _active_item(context)
+        if prefs is None or (it is None and self.source != "SCENE_ION"):
+            return {"CANCELLED"}
+        if self.source == "ITEM_ION":
+            value, name = it.ion_token.strip(), "default_ion_token"
+        elif self.source == "SCENE_ION":
+            value, name = props.cesium_ion_token.strip(), "default_ion_token"
+        else:
+            value, name = url_key(it.url), "google_maps_key"
+        if not value:
+            return {"CANCELLED"}
+        current = (getattr(prefs, name) or "").strip()
+        if current and current != value:
+            self.report({"WARNING"}, "The preferences already hold another key: this one stays as an override")
+            return {"CANCELLED"}
+        setattr(prefs, name, value)
+        context.preferences.is_dirty = True              # saved with the preferences (auto-save)
+        if self.source == "ITEM_ION":
+            it.ion_token = ""
+        elif self.source == "SCENE_ION":
+            props.cesium_ion_token = ""
+        else:
+            it.url = _strip_url_key(it.url)              # the preferences' key is added back when streaming
+        self.report({"INFO"}, "Moved to the add-on preferences: no longer saved in this .blend")
+        _redraw()
+        return {"FINISHED"}
+
+
+def draw_entry_tools(layout, it, save: bool = True, progress: bool = True) -> None:
+    """Library save (Tileset Options), and the progress of Copy Tileset into Project (under the entry's
+    fields). Copy Tileset into Project (the whole tileset, or a crop, as files) is no longer a button:
+    Freeze keeps what is on screen; the operator stays in the F3 search, and its progress shows while it
+    runs."""
+    if save:
+        layout.operator("ogc3dtiles.library_save", text="Save to Library", icon="BOOKMARKS")
+    if progress and _export["thread"] is not None:
+        row = layout.row(align=True)
         row.label(text=export_status())
         row.operator("ogc3dtiles.tileset_copy_cancel", text="", icon="X")
 
 
 _classes = [
+    OGC3D_OT_KeyToPrefs,
     OGC3D_OT_TilesetBrowse,
     OGC3D_OT_CacheTrim,
     OGC3D_LibraryRow,
