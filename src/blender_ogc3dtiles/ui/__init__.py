@@ -1723,7 +1723,7 @@ CAP_STUCK_STEPS = 4
 def _visibility_upkeep(now, pending) -> None:
     """Tiles are hidden with the view-layer hide (io, "tile visibility"): every AUDIT_PERIOD_S the hidden
     ones are hidden again where Alt+H or a new view layer showed them; while no stream is being navigated,
-    the queued hide_render changes go in at most every RENDER_FLUSH_S (each costs a relations rebuild)."""
+    the queued hide_render changes go in once due (``io.render_flush_due``; each costs a relations rebuild)."""
     from .. import io as _io
     if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
         _state["vis_audit_t"] = now
@@ -1731,7 +1731,7 @@ def _visibility_upkeep(now, pending) -> None:
                   for rec in st["tiles"].values() if not rec.visible]
         if _io.audit_hidden(hidden):
             _state["last_change_t"] = now
-    if (_io.render_visibility_pending() and now - _state.get("render_flush_t", 0.0) >= _io.RENDER_FLUSH_S
+    if (_io.render_flush_due(now) and now - _state.get("render_flush_t", 0.0) >= _io.RENDER_FLUSH_S
             and not any(_navigating(st, now) for st in _state["streams"].values())):
         _state["render_flush_t"] = now
         _io.flush_render_visibility()

@@ -35,7 +35,7 @@ import bpy
 from ..tileset.origin import origin_lla
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.2"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.3"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -515,9 +515,9 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
                 obj.parent = holder
                 obj.matrix_parent_inverse = Matrix.Identity(4)
                 obj.matrix_basis = local
-            hide_new_tile(obj, hidden)
+            hide_new_tile(obj, hidden, coll)
             obj.select_set(False)
-        hide_new_tile(holder, hidden)
+        hide_new_tile(holder, hidden, coll)
     new_mats = sorted(set(bpy.data.materials.keys()) - before_ma)
     if getattr(scene.ogc3dtiles, "auto_relight", False):
         from ..materials import apply_relight
@@ -857,7 +857,7 @@ def build_voxel_lookup(payload: dict, key: str, scene: bpy.types.Scene,
     coll.objects.link(obj)
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
-    hide_new_tile(obj, hidden)
+    hide_new_tile(obj, hidden, coll)
     return obj.name, []
 
 
@@ -919,7 +919,7 @@ def build_voxel_volume(payload: dict, key: str, scene: bpy.types.Scene,
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
     obj.matrix_world = root.matrix_world @ Matrix(world.tolist())
-    hide_new_tile(obj, hidden)
+    hide_new_tile(obj, hidden, coll)
     obj.select_set(False)
     return obj.name, [vol.name]
 
@@ -1080,7 +1080,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     _new_tile_hooks(scene, [obj], list(me.materials))
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
-    hide_new_tile(obj, hidden)
+    hide_new_tile(obj, hidden, coll)
     obj.select_set(False)
     clock.done("ply" if ply is not None else ("mesh" if n_f else None))
     return obj.name, data_names
@@ -1909,11 +1909,20 @@ def apply_point_scale(scale: float) -> None:
 # Renders do not see the eye: ``hide_render`` still follows the tile, but each change of it rebuilds the
 # depsgraph relations (~30 ms for 1000 objects), so changes are queued and applied together by
 # ``flush_render_visibility``: before a render (the renders that wait for tiles, and render_init on the main
-# thread), at Stop, and every RENDER_FLUSH_S while the view rests. A new tile gets its hide_render at once.
+# thread), at Stop, and while the view rests once no tile changed for RENDER_FLUSH_S (or the oldest queued
+# change is RENDER_STALE_S old). A new tile gets its hide_render at once.
 AUDIT_PERIOD_S = 2.0
-RENDER_FLUSH_S = 2.0
+RENDER_FLUSH_S = 2.0          # flushed once no tile has changed visibility for this long...
+RENDER_STALE_S = 10.0         # ...or once the oldest queued change is this old (tiles streaming in at rest)
 _render_pending = {}          # object name -> hide_render it must get
+_render_queued = {"first": 0.0, "last": 0.0}   # monotonic time of the oldest and newest queued change
 _layers = {"sig": None, "t": 0.0, "by_coll": {}}
+_tile_coll = {}               # tile object name -> name of the collection it was built into
+
+
+def _monotonic() -> float:
+    import time
+    return time.monotonic()
 
 
 def _view_dependent(o) -> bool:
@@ -1925,6 +1934,21 @@ def _layers_sig():
     return tuple((s.name, tuple(vl.name for vl in s.view_layers)) for s in bpy.data.scenes)
 
 
+def _tile_collection(o):
+    """The collection a tile is linked to. ``Object.users_collection`` lists every object of every collection
+    (O(objects) per call, quadratic over the tiles), so the builders record it (``hide_new_tile``)."""
+    name = _tile_coll.get(o.name)
+    if name is not None:
+        coll = bpy.data.collections.get(name)
+        if coll is not None:
+            return coll
+    colls = o.users_collection
+    coll = colls[0] if colls else None
+    if coll is not None and bpy.data.collections.get(coll.name) == coll:
+        _tile_coll[o.name] = coll.name
+    return coll
+
+
 def tile_view_layers(o) -> list:
     """The view layers a tile is hidden on (see above). Only scene names are cached (per collection, for
     AUDIT_PERIOD_S): view layer references are fetched each time, never kept across a file load."""
@@ -1933,7 +1957,7 @@ def tile_view_layers(o) -> list:
     sig = _layers_sig()
     if sig != _layers["sig"] or now - _layers["t"] > AUDIT_PERIOD_S:
         _layers.update(sig=sig, t=now, by_coll={})
-    coll = o.users_collection[0] if o.users_collection else None
+    coll = _tile_collection(o)
     key = coll.name if coll is not None else ""
     names = _layers["by_coll"].get(key)
     if names is None:
@@ -1958,8 +1982,10 @@ def _hide_viewport(o, hidden: bool, layers=None) -> None:
             pass
 
 
-def hide_new_tile(o, hidden: bool) -> None:
-    """A tile just built (linked to its collection): hidden in the viewport and in renders at once."""
+def hide_new_tile(o, hidden: bool, coll=None) -> None:
+    """A tile just built (linked to its collection ``coll``): hidden in the viewport and in renders at once."""
+    if coll is not None and bpy.data.collections.get(coll.name) == coll:   # not a scene's master collection
+        _tile_coll[o.name] = coll.name
     _hide_viewport(o, hidden)
     _render_pending.pop(o.name, None)
     o.hide_render = hidden
@@ -1982,9 +2008,13 @@ def set_tile_visible(holder_name: str, visible: bool) -> None:
     # scans every object of the file)
     objs = (holder, *holder.children_recursive) if holder.type == "EMPTY" else (holder,)
     layers = tile_view_layers(holder)
+    now = _monotonic()
     for o in objs:
         _hide_viewport(o, hidden, layers)
         if o.hide_render != hidden:
+            if not _render_pending:
+                _render_queued["first"] = now
+            _render_queued["last"] = now
             _render_pending[o.name] = hidden
         else:
             _render_pending.pop(o.name, None)
@@ -1992,6 +2022,15 @@ def set_tile_visible(holder_name: str, visible: bool) -> None:
 
 def render_visibility_pending() -> int:
     return len(_render_pending)
+
+
+def render_flush_due(now: float) -> bool:
+    """Queued hide_render changes are due (``now``: time.monotonic()): every flush rebuilds the relations of
+    the whole depsgraph (~50 ms for 750 tiles), so not every RENDER_FLUSH_S while tiles keep streaming in,
+    only once they rest or the oldest change waited RENDER_STALE_S."""
+    if not _render_pending:
+        return False
+    return now - _render_queued["last"] >= RENDER_FLUSH_S or now - _render_queued["first"] >= RENDER_STALE_S
 
 
 def flush_render_visibility() -> int:
@@ -2078,6 +2117,9 @@ def remove_tiles(records, extra_objects=()) -> int:
                     break
     from .ply_tiles import PATH_PROP, release
     ply_files = [o.get(PATH_PROP) for o in ids if isinstance(o, bpy.types.Object) and PATH_PROP in o]
+    for o in ids:
+        if isinstance(o, bpy.types.Object):
+            _tile_coll.pop(o.name, None)
     if ids:
         bpy.data.batch_remove(ids)
     release(ply_files)                               # after the objects: nothing evaluates them any more
@@ -2151,6 +2193,7 @@ def _upgrade_points_groups(_dummy=None):
     """Files saved with older point groups get the current nodes on load."""
     _render_pending.clear()                          # names of the file that was open before
     _layers.update(sig=None, by_coll={})
+    _tile_coll.clear()
     try:
         for display, name in _GROUP_FOR_MODE.items():
             if bpy.data.node_groups.get(name) is not None:
