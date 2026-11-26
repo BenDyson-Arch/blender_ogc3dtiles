@@ -1,0 +1,328 @@
+"""Tiles built by a Geometry Nodes "Import PLY" node (experimental).
+
+The payload's mesh is written to a PLY file (``tileset.ply_payload``, normally on the worker that decoded the
+tile). Its object gets a mesh of its own that holds no faces, only two loose vertices at the corners of the
+tile's box (so ``Object.bound_box`` is right before the first evaluation) and the tile's materials (so
+everything that reads ``obj.data.materials`` keeps working), and a first Geometry Nodes modifier, ``OGC3D PLY``:
+
+    Import PLY (Path) → [no normals: Set Shade Smooth (faces), sharp edges above SKIRT_SHARP_DEG]
+                      → Set Material (one per slot, by the ogc3d_mat vertex value) → Group Output
+
+The geometry is only in the evaluated mesh: ``geometry(o)`` gives it to the code that reads vertices.
+
+Files live in one folder per session (``/dev/shm`` on Linux when writable, else the system temp folder). A
+tile's file is deleted after its object is (``release``, from ``io.remove_tiles``); files no object uses are
+deleted at Start, Stop, Clear and unregister, and the folder when Blender exits.
+"""
+from __future__ import annotations
+
+import atexit
+import math
+import os
+import shutil
+import sys
+import tempfile
+import time
+
+import bpy
+
+from ..tileset import ply_payload
+
+PLY_MOD = "OGC3D PLY"
+PATH_PROP = "ogc3d_ply"           # on the tile object: the file its modifier reads
+COUNT_PROP = "ogc3d_ply_counts"   # (vertices, faces) of the imported mesh
+GROUP_PREFIX = "OGC3D PLY Tile"
+MIN_VERSION = (5, 2, 0)           # tested on 5.2 and 5.3 (Import PLY node, custom normals, UVMap from s/t,
+                                  # Compare / Set Shade Smooth socket names)
+
+_dir = [None]
+_live = set()                     # files used by a tile object of this session
+STATS = {"ply": [0, 0.0], "mesh": [0, 0.0], "eligible_fallback": {}}
+
+
+# ── availability, folder ──────────────────────────────────────────────────────
+def available() -> bool:
+    return bpy.app.version >= MIN_VERSION and hasattr(bpy.types, "GeometryNodeImportPLY")
+
+
+def session_dir() -> str:
+    if _dir[0] and os.path.isdir(_dir[0]):
+        return _dir[0]
+    base = None
+    if sys.platform.startswith("linux") and os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK):
+        base = "/dev/shm"
+    _dir[0] = tempfile.mkdtemp(prefix="ogc3d_ply_", dir=base)
+    atexit.register(shutil.rmtree, _dir[0], True)
+    return _dir[0]
+
+
+def enabled() -> bool:
+    return bool(ply_payload.CONFIG["enabled"])
+
+
+def configure() -> bool:
+    """At Start: PLY tiles on or off for this session's streams (the preference, read once like Direct mesh)."""
+    from . import addon_pref
+    on = bool(addon_pref("ply_tiles", True) and addon_pref("direct_mesh", True) and available())
+    ply_payload.configure(on, session_dir() if on else None)
+    reset_stats()
+    cleanup()
+    return on
+
+
+# ── stats ─────────────────────────────────────────────────────────────────────
+def reset_stats() -> None:
+    STATS["ply"] = [0, 0.0]
+    STATS["mesh"] = [0, 0.0]
+    STATS["eligible_fallback"] = {}
+
+
+def record(kind, seconds) -> None:
+    if kind in ("ply", "mesh"):
+        STATS[kind][0] += 1
+        STATS[kind][1] += seconds
+
+
+def stats_text() -> str:
+    parts = []
+    for kind, label in (("ply", "PLY"), ("mesh", "mesh")):
+        n, s = STATS[kind]
+        if n:
+            parts.append(f"{label} {1000.0 * s / n:.2f} ms ×{n}")
+    return ("Tile build: " + " · ".join(parts)) if parts else ""
+
+
+# ── files ─────────────────────────────────────────────────────────────────────
+def _drop(path) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def claim(payload: dict):
+    """The PLY info for this build, or None for the mesh path. Uses the worker's file, or writes one now."""
+    info = payload.get("ply")
+    if info is not None:
+        path = info["path"]
+        if not os.path.isfile(path):
+            info = None
+        elif path in _live:                      # the same payload built twice: each object its own file
+            new = ply_payload.new_path()
+            try:
+                os.link(path, new)
+            except OSError:
+                shutil.copyfile(path, new)
+            info = dict(info, path=new)
+    if info is None:
+        why = ply_payload.ineligible(payload)
+        if why is not None:
+            if payload.get("faces") is not None and len(payload["faces"]):
+                fb = STATS["eligible_fallback"]
+                fb[why] = fb.get(why, 0) + 1
+            return None
+        try:
+            info = ply_payload.write(payload, ply_payload.new_path())
+        except OSError as e:
+            print(f"[3DTiles] PLY write failed: {e}")
+            info = None
+        if info is None:
+            fb = STATS["eligible_fallback"]
+            fb["seams"] = fb.get("seams", 0) + 1
+            return None
+    _live.add(info["path"])
+    return info
+
+
+def discard(payload: dict) -> None:
+    """A payload that took the mesh path after all: its file goes."""
+    info = payload.get("ply")
+    if info is not None and info["path"] not in _live:
+        _drop(info["path"])
+
+
+def release(paths) -> None:
+    """Objects deleted: their files go (after the objects, so no evaluation can read a missing file)."""
+    for p in paths:
+        if p:
+            _live.discard(p)
+            _drop(p)
+
+
+def cleanup(remove_dir=False) -> int:
+    """Delete the files of this session that no tile object uses."""
+    folder = _dir[0]
+    if not folder or not os.path.isdir(folder):
+        return 0
+    used = {o.get(PATH_PROP) for o in bpy.data.objects if PATH_PROP in o}
+    _live.intersection_update(used)
+    n = 0
+    for name in os.listdir(folder):
+        p = os.path.join(folder, name)
+        if p not in used:
+            _drop(p)
+            n += 1
+    if remove_dir and not used:
+        shutil.rmtree(folder, ignore_errors=True)
+        _dir[0] = None
+    return n
+
+
+# ── node groups ───────────────────────────────────────────────────────────────
+def _group_name(n_mats, normals) -> str:
+    return f"{GROUP_PREFIX} {n_mats}{' N' if normals else ''}"
+
+
+def node_group(n_mats: int, normals: bool):
+    name = _group_name(n_mats, normals)
+    ng = bpy.data.node_groups.get(name)
+    if ng is not None and ng.get("ogc3d_ply_v") == 2:
+        return ng
+    if ng is None:
+        ng = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    else:
+        ng.nodes.clear()
+        ng.interface.clear()
+    ng["ogc3d_ply_v"] = 2
+    ng.is_modifier = True
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Path", in_out="INPUT", socket_type="NodeSocketString")
+    for i in range(n_mats):
+        ng.interface.new_socket(f"Material {i}", in_out="INPUT", socket_type="NodeSocketMaterial")
+    N, L = ng.nodes.new, ng.links.new
+    gi, go = N("NodeGroupInput"), N("NodeGroupOutput")
+    gi.location = (-900, 0)
+    imp = N("GeometryNodeImportPLY")
+    imp.location = (-700, 0)
+    L(gi.outputs["Path"], imp.inputs["Path"])
+    geo, x = imp.outputs[0], -500
+    if not normals:
+        # the mesh path's look: smooth faces, edges sharper than the tile skirts split normals
+        from . import SKIRT_SHARP_DEG
+        sf = N("GeometryNodeSetShadeSmooth")
+        sf.domain = "FACE"
+        sf.inputs["Shade Smooth"].default_value = True
+        sf.location = (x, 0)
+        L(geo, sf.inputs[0])
+        ang, nb = N("GeometryNodeInputMeshEdgeAngle"), N("GeometryNodeInputMeshEdgeNeighbors")
+        ang.location, nb.location = (x - 200, -250), (x - 200, -400)
+        c1 = N("FunctionNodeCompare")
+        c1.data_type, c1.operation = "FLOAT", "GREATER_THAN"
+        c1.inputs["B"].default_value = math.radians(SKIRT_SHARP_DEG)
+        L(ang.outputs["Unsigned Angle"], c1.inputs["A"])
+        c2 = N("FunctionNodeCompare")
+        c2.data_type, c2.operation = "INT", "GREATER_THAN"
+        c2.inputs["B"].default_value = 2                 # more than two faces on an edge: sharp, as Blender does
+        L(nb.outputs["Face Count"], c2.inputs["A"])
+        nor = N("FunctionNodeBooleanMath")
+        nor.operation = "NOR"
+        c1.location, c2.location, nor.location = (x, -250), (x, -400), (x + 200, -300)
+        L(c1.outputs[0], nor.inputs[0])
+        L(c2.outputs[0], nor.inputs[1])
+        se = N("GeometryNodeSetShadeSmooth")
+        se.domain = "EDGE"
+        se.location = (x + 400, 0)
+        L(sf.outputs[0], se.inputs[0])
+        L(nor.outputs[0], se.inputs["Shade Smooth"])
+        geo, x = se.outputs[0], x + 600
+    if n_mats:
+        attr = None
+        if n_mats > 1:
+            attr = N("GeometryNodeInputNamedAttribute")
+            attr.data_type = "FLOAT"
+            attr.inputs["Name"].default_value = ply_payload.MAT_ATTR
+            attr.location = (x, -300)
+        for i in range(n_mats):
+            sm = N("GeometryNodeSetMaterial")
+            sm.location = (x + 200 * (i + 1), 0)
+            L(geo, sm.inputs["Geometry"])
+            L(gi.outputs[f"Material {i}"], sm.inputs["Material"])
+            if attr is not None and i > 0:       # slot 0 on every face first: the slots keep the payload's order
+                cmp_ = N("FunctionNodeCompare")
+                cmp_.data_type, cmp_.operation = "FLOAT", "EQUAL"
+                cmp_.inputs["B"].default_value = float(i)
+                cmp_.inputs["Epsilon"].default_value = 0.25
+                cmp_.location = (x + 200 * (i + 1), -250)
+                L(attr.outputs["Attribute"], cmp_.inputs["A"])
+                L(cmp_.outputs[0], sm.inputs["Selection"])
+            geo = sm.outputs[0]
+        x += 200 * (n_mats + 1)
+        if attr is not None:
+            rm = N("GeometryNodeRemoveAttribute")
+            rm.inputs["Name"].default_value = ply_payload.MAT_ATTR
+            rm.location = (x, 0)
+            L(geo, rm.inputs["Geometry"])
+            geo, x = rm.outputs[0], x + 200
+    go.location = (x + 200, 0)
+    L(geo, go.inputs[0])
+    return ng
+
+
+# ── tiles ─────────────────────────────────────────────────────────────────────
+def placeholder_mesh(me, info) -> None:
+    """Two loose vertices at the box corners: the bounds before the first evaluation (and when hidden)."""
+    lo, hi = info["bounds"]
+    me.vertices.add(2)
+    me.vertices.foreach_set("co", [*lo, *hi])
+
+
+def attach(obj, info, materials) -> None:
+    """The PLY modifier, first in the stack, reading this tile's file with its materials."""
+    from . import _mod_input_set
+    ng = node_group(len(materials), info["normals"])
+    mod = obj.modifiers.new(PLY_MOD, "NODES")
+    mod.node_group = ng
+    mod.show_expanded = False
+    if obj.modifiers.find(PLY_MOD) > 0:
+        obj.modifiers.move(obj.modifiers.find(PLY_MOD), 0)
+    ids = {item.name: item.identifier for item in ng.interface.items_tree
+           if getattr(item, "in_out", "") == "INPUT"}
+    _mod_input_set(mod, ids["Path"], info["path"])
+    for i, m in enumerate(materials):
+        if m is not None:
+            _mod_input_set(mod, ids[f"Material {i}"], m)
+    obj[PATH_PROP] = info["path"]
+    obj[COUNT_PROP] = (int(info["n_v"]), int(info["n_f"]))
+
+
+def is_ply(obj) -> bool:
+    return obj is not None and obj.type == "MESH" and PATH_PROP in obj
+
+
+def first_free_index(obj) -> int:
+    """Where a modifier that must come "first" goes: after the PLY import."""
+    mods = obj.modifiers
+    return 1 if len(mods) and mods[0].name == PLY_MOD else 0
+
+
+def geometry(obj, depsgraph=None):
+    """The mesh that holds a tile's faces: its data, or the evaluated mesh of a PLY tile (None when it has
+    not been evaluated, e.g. hidden)."""
+    if not is_ply(obj):
+        return obj.data
+    dg = depsgraph if depsgraph is not None else bpy.context.evaluated_depsgraph_get()
+    ev = obj.evaluated_get(dg)
+    me = ev.data if ev is not None else None
+    if me is None or me == obj.data or not len(me.polygons):
+        return None
+    return me
+
+
+def vertex_count(obj) -> int:
+    c = obj.get(COUNT_PROP)
+    return int(c[0]) if c is not None else 0
+
+
+class timer:
+    """Main-thread time of one tile build, for the panel's A/B line."""
+    __slots__ = ("t0",)
+
+    def __init__(self):
+        self.t0 = time.perf_counter()
+
+    def done(self, kind):
+        record(kind, time.perf_counter() - self.t0)
+
+
+def unregister() -> None:
+    cleanup(remove_dir=True)

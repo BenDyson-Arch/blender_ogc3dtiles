@@ -6,7 +6,7 @@ Edit → Preferences → Add-ons → OGC 3D Tiles → Preferences
 Sections
   cesium-native status and install button, at the top
   Cache / library, Place search, Beta features
-  Developer (folded) — backend choice, direct mesh, wheel source, backend timing comparison
+  Developer (folded) — backend choice, direct mesh, PLY tiles (experimental), wheel source, backend timing
 """
 
 from __future__ import annotations
@@ -192,6 +192,14 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "(faster). Off = use the glTF importer, to compare or to work around a "
                     "tile the direct path gets wrong. Applies at the next Start",
         default=True)
+    ply_tiles: BoolProperty(
+        name="Build tiles with Geometry Nodes (PLY)",
+        description="Experimental (needs Direct mesh, Blender 5.2+): write each plain triangle-mesh tile to a "
+                    "temporary PLY file and let a Geometry Nodes Import PLY modifier build it, on all cores, "
+                    "instead of building the mesh in Python. Tiles with feature metadata, raster overlays, "
+                    "points, splats or voxels keep the Python mesh. The Streaming panel shows the main-thread "
+                    "time per tile of both paths. Applies at the next Start",
+        default=True)
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -296,6 +304,9 @@ class OGC3DTilesPreferences(AddonPreferences):
             return
         body.prop(self, "traversal_backend", text="Backend")
         body.prop(self, "direct_mesh")
+        row = body.row()
+        row.active = self.direct_mesh
+        row.prop(self, "ply_tiles")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
             row = body.row(align=True)

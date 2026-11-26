@@ -341,7 +341,10 @@ def tile_samples(o, to_frame, rng, cache, box=None):
     """(positions N x 3 in the frame, linear colors N x 3) of some points of a tile; None without colors.
     ``box`` (lo, hi in the frame): the points are taken on the triangles that reach into it, so a coarse tile
     far wider than the area compared still gives some there."""
-    me = o.data
+    from .io.ply_tiles import geometry
+    me = geometry(o)                                 # a PLY tile's faces are in its evaluated mesh
+    if me is None:
+        return None
     m = to_frame @ np.array(o.matrix_world, np.float64)
     n_v = len(me.vertices)
     if not n_v:
@@ -396,6 +399,7 @@ def tile_samples(o, to_frame, rng, cache, box=None):
             return col, (px[y, x, 3] if px.shape[2] > 3 else np.ones(len(col), np.float32))
 
         for slot, mat in enumerate(me.materials):
+            mat = getattr(mat, "original", mat)    # an evaluated mesh lists evaluated copies
             sel = mi[tri] == slot
             if mat is None or mat.node_tree is None or not sel.any():
                 continue

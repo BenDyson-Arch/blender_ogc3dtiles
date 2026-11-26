@@ -35,7 +35,7 @@ import bpy
 from ..tileset.origin import origin_lla
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.1"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -901,20 +901,33 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                             coll: Optional[bpy.types.Collection] = None,
                             image_cache: Optional[dict] = None) -> Optional[Tuple[str, List[str]]]:
     """Create one mesh object from a native_mesh payload (no glTF importer).
-    Returns (object_name, data_names)."""
+    Returns (object_name, data_names).
+
+    With "Build tiles with Geometry Nodes (PLY)" on, an eligible triangle mesh is not built here: the object
+    gets a placeholder mesh and a Geometry Nodes modifier that imports the tile's PLY file (``ply_tiles``)."""
     import numpy as np
     from mathutils import Matrix
 
+    from . import ply_tiles
+    clock = ply_tiles.timer()
     if coll is None:
         coll = root.users_collection[0] if root.users_collection else ensure_collection(scene)
-    V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
-    F = np.ascontiguousarray(payload["faces"], dtype=np.int32)
-    n_v, n_f = len(V), len(F)
+    ply = ply_tiles.claim(payload) if ply_tiles.enabled() else None
+    if ply is None:
+        ply_tiles.discard(payload)
+        V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
+        F = np.ascontiguousarray(payload["faces"], dtype=np.int32)
+        n_v, n_f = len(V), len(F)
+    else:
+        n_v, n_f = ply["n_v"], ply["n_f"]
     me = bpy.data.meshes.new(_short_name(key))
-    me.vertices.add(n_v)
-    me.vertices.foreach_set("co", V.ravel())
     data_names = [me.name]
-    if n_f:
+    if ply is not None:
+        ply_tiles.placeholder_mesh(me, ply)
+    else:
+        me.vertices.add(n_v)
+        me.vertices.foreach_set("co", V.ravel())
+    if n_f and ply is None:
         me.loops.add(n_f * 3)
         me.loops.foreach_set("vertex_index", F.ravel())
         me.polygons.add(n_f)
@@ -932,10 +945,13 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                 continue
             layer = me.uv_layers.new(name=f"{OVERLAY_UV_PREFIX}{tid}", do_init=False)
             layer.data.foreach_set("uv", np.ascontiguousarray(ouv, dtype=np.float32).ravel())
-    me.update(calc_edges=True)
-    me.validate(verbose=False)
+    if ply is None:
+        me.update(calc_edges=True)
+        me.validate(verbose=False)
     nrm = payload.get("normals")
-    if n_f and nrm is not None and len(nrm) == n_v:
+    if ply is not None:
+        pass                                    # normals, UVs, colours and sharp edges come from the node group
+    elif n_f and nrm is not None and len(nrm) == n_v:
         try:
             me.normals_split_custom_set_from_vertices(np.ascontiguousarray(nrm, dtype=np.float32))
         except Exception:
@@ -964,7 +980,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if payload.get("splats"):
         _store_splat_attributes(me, payload)
     cols = payload.get("colors")
-    if cols is not None and len(cols) == n_v:
+    if cols is not None and len(cols) == n_v and ply is None:
         attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
         attr.data.foreach_set("color", np.ascontiguousarray(cols, dtype=np.float32).ravel())
         me.color_attributes.render_color_index = 0
@@ -1017,6 +1033,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
     obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
+    if ply is not None:
+        ply_tiles.attach(obj, ply, list(me.materials))     # first in the stack, before any hook's modifier
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
         _add_splats_modifier(obj)
@@ -1037,6 +1055,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     obj.hide_viewport = hidden
     obj.hide_render = hidden
     obj.select_set(False)
+    clock.done("ply" if ply is not None else ("mesh" if n_f else None))
     return obj.name, data_names
 
 
@@ -1733,14 +1752,16 @@ def apply_tile_geometry(obj) -> bool:
     """Add the shared modifier first in the stack (before the Points display)."""
     if obj is None or obj.type != "MESH" or obj.modifiers.get(TILE_GEOMETRY_MOD) is not None:
         return False
+    from .ply_tiles import first_free_index
+    first = first_free_index(obj)                    # a PLY tile's import stays first
     mod = obj.modifiers.new(TILE_GEOMETRY_MOD, "NODES")
     mod.node_group = ensure_tile_geometry_group()
     try:
-        with bpy.context.temp_override(object=obj):
-            bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+        obj.modifiers.move(len(obj.modifiers) - 1, first)
     except Exception:
         try:
-            obj.modifiers.move(len(obj.modifiers) - 1, 0)
+            with bpy.context.temp_override(object=obj):
+                bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=first)
         except Exception:
             pass
     return True
@@ -1896,8 +1917,11 @@ def remove_tiles(records, extra_objects=()) -> int:
                 if d is not None:
                     add(d)
                     break
+    from .ply_tiles import PATH_PROP, release
+    ply_files = [o.get(PATH_PROP) for o in ids if isinstance(o, bpy.types.Object) and PATH_PROP in o]
     if ids:
         bpy.data.batch_remove(ids)
+    release(ply_files)                               # after the objects: nothing evaluates them any more
     return len(roots)
 
 
@@ -2009,4 +2033,8 @@ def unregister():
 
 
 def _unregister_rest():
-    pass
+    from . import ply_tiles
+    try:
+        ply_tiles.unregister()
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] PLY cleanup: {e}")

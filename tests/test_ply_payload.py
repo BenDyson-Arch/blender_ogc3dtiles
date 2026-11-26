@@ -1,0 +1,109 @@
+"""PLY files for Geometry Nodes tiles (experimental): eligibility, file contents, worker hook."""
+import numpy as np
+import pytest
+
+from blender_ogc3dtiles.tileset import ply_payload
+from blender_ogc3dtiles.tileset.native_mesh import finalize_payload
+
+
+def _payload(**kw):
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 1]], np.float32)
+    F = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 2]], np.int32)
+    uv_v = V[:, :2] / 2.0
+    p = {"verts": V, "faces": F, "uvs": uv_v[F.reshape(-1)], "normals": None, "colors": None,
+         "face_mat": np.zeros(3, np.int32), "points": False, "materials": [{"name": "m"}], "images": {}}
+    p.update(kw)
+    return p
+
+
+def _read(path):
+    """(header lines, vertex record array, faces) of a file written by ply_payload.write."""
+    data = open(path, "rb").read()
+    end = data.index(b"end_header\n") + len(b"end_header\n")
+    header = data[:end].decode().splitlines()
+    names = [ln.split()[2] for ln in header if ln.startswith("property float")]
+    n_v = int(next(ln for ln in header if ln.startswith("element vertex")).split()[2])
+    n_f = int(next(ln for ln in header if ln.startswith("element face")).split()[2])
+    vert = np.frombuffer(data, np.dtype([(n, "<f4") for n in names]), n_v, end)
+    face = np.frombuffer(data, np.dtype([("n", "u1"), ("i", "<i4", (3,))]), n_f, end + vert.nbytes)
+    return header, vert, face
+
+
+def test_eligibility():
+    assert ply_payload.ineligible(_payload()) is None
+    assert ply_payload.ineligible(_payload(faces=np.zeros((0, 3), np.int32))) == "no faces"
+    assert ply_payload.ineligible(_payload(points=True)) == "points"
+    assert ply_payload.ineligible(_payload(splats=True)) == "splats"
+    assert ply_payload.ineligible(_payload(voxel=True)) == "voxel"
+    assert ply_payload.ineligible(_payload(features={"feature_id": [0]})) == "features"
+    assert ply_payload.ineligible(_payload(vertex_columns={"a": np.zeros(5)})) == "vertex_columns"
+    assert ply_payload.ineligible(_payload(texels={0: {}})) == "texels"
+    assert ply_payload.ineligible(_payload(overlay_uvs={0: np.zeros((9, 2))})) == "overlay_uvs"
+    assert ply_payload.ineligible(_payload(overlay_uvs={})) is None
+    assert ply_payload.ineligible(_payload(colors=np.full((5, 4), 2.0, np.float32))) == "colour range"
+    assert ply_payload.ineligible(_payload(materials=[{}] * 9)) == "materials"
+    assert ply_payload.ineligible(_payload(face_mat=np.array([0, 0, 1], np.int32))) == "material index"
+
+
+def test_write_contents(tmp_path):
+    N = np.tile(np.array([[0, 0.6, 0.8]], np.float32), (5, 1))
+    C = np.array([[1, 0, 0, 1], [0, 0.5, 0, 1], [0, 0, 0.002, 1], [0.214, 0.214, 0.214, 0.5], [0, 0, 0, 1]],
+                 np.float32)
+    info = ply_payload.write(_payload(normals=N, colors=C), str(tmp_path / "a.ply"))
+    header, vert, face = _read(info["path"])
+    assert header[1] == "format binary_little_endian 1.0"
+    assert vert.dtype.names == ("x", "y", "z", "nx", "ny", "nz", "s", "t", "red", "green", "blue", "alpha")
+    assert info["n_v"] == 5 and info["n_f"] == 3 and info["normals"] and info["materials"] == 1
+    assert np.allclose(vert["s"], [0, 0.5, 0.5, 0, 1]) and np.allclose(vert["t"], [0, 0, 0.5, 0.5, 0])
+    assert (face["n"] == 3).all() and (face["i"] == _payload()["faces"]).all()
+    # colours are written sRGB-encoded: Blender's importer decodes them back to linear
+    srgb = np.stack([vert["red"], vert["green"], vert["blue"]], 1).astype(np.float64)
+    lin = np.where(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055) ** 2.4)
+    assert np.allclose(lin, C[:, :3], atol=1e-6) and np.allclose(vert["alpha"], C[:, 3])
+    assert info["bounds"] == ([0.0, 0.0, 0.0], [2.0, 1.0, 1.0])
+
+
+def test_seams_take_the_mesh_path(tmp_path):
+    p = _payload()
+    uvs = p["uvs"].copy()
+    uvs[3] = (0.9, 0.9)                 # vertex 0 has another UV in the second face: a seam
+    assert ply_payload.write(_payload(uvs=uvs), str(tmp_path / "b.ply")) is None
+    assert not (tmp_path / "b.ply").exists()
+    two = [{"name": "a"}, {"name": "b"}]
+    # faces of both materials share vertices 1 and 2
+    assert ply_payload.write(_payload(materials=two, face_mat=np.array([0, 0, 1])), str(tmp_path / "c.ply")) is None
+
+
+def test_material_per_vertex(tmp_path):
+    V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [5, 0, 0], [6, 0, 0], [5, 1, 0]], np.float32)
+    F = np.array([[0, 1, 2], [3, 4, 5]], np.int32)
+    p = _payload(verts=V, faces=F, uvs=None, materials=[{}, {}], face_mat=np.array([0, 1], np.int32))
+    info = ply_payload.write(p, str(tmp_path / "d.ply"))
+    _h, vert, _f = _read(info["path"])
+    assert vert.dtype.names[-1] == ply_payload.MAT_ATTR
+    assert vert[ply_payload.MAT_ATTR].tolist() == [0, 0, 0, 1, 1, 1]
+    assert info["materials"] == 2
+
+
+def test_prepare_from_finalize(tmp_path):
+    ply_payload.configure(True, str(tmp_path))
+    try:
+        p = finalize_payload(_payload(verts=_payload()["verts"] + 1000.0))
+        assert "ply" in p and p["ply"]["path"].startswith(str(tmp_path))
+        _h, vert, _f = _read(p["ply"]["path"])
+        assert np.allclose(vert["x"], p["verts"][:, 0])          # recentred, as the mesh path builds it
+        pts = finalize_payload(_payload(points=True, faces=np.zeros((0, 3), np.int32), uvs=None))
+        assert "ply" not in pts
+    finally:
+        ply_payload.configure(False, None)
+    assert "ply" not in finalize_payload(_payload())
+
+
+@pytest.mark.parametrize("n", [1, 7])
+def test_new_paths_unique(tmp_path, n):
+    ply_payload.configure(True, str(tmp_path))
+    try:
+        paths = {ply_payload.new_path() for _ in range(n)}
+        assert len(paths) == n
+    finally:
+        ply_payload.configure(False, None)

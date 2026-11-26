@@ -65,9 +65,10 @@ def _cfg(root):
 
 
 def _is_point_tile(obj) -> bool:
+    from .io.ply_tiles import is_ply                 # faces in the evaluated mesh only
     return obj.type == "MESH" and (obj.modifiers.get("Points") is not None
                                    or obj.modifiers.get("Splats") is not None
-                                   or (len(obj.data.vertices) and not len(obj.data.polygons)))
+                                   or (not is_ply(obj) and len(obj.data.vertices) and not len(obj.data.polygons)))
 
 
 # ── the volumes group of mesh tile materials ─────────────────────────────────
@@ -500,10 +501,12 @@ def _set_gn(obj, ng) -> None:
             obj.modifiers.remove(mod)
         return
     if mod is None:
+        from .io.ply_tiles import first_free_index
+        first = first_free_index(obj)                # after a PLY tile's import
         mod = obj.modifiers.new(GN_MOD, "NODES")
         idx = obj.modifiers.find(GN_MOD)
-        if idx > 0:
-            obj.modifiers.move(idx, 0)
+        if idx > first:
+            obj.modifiers.move(idx, first)
     if mod.node_group is not ng:
         mod.node_group = ng
 

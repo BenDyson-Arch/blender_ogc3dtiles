@@ -934,6 +934,8 @@ class OGC3D_OT_StartStream(Operator):
         for st in list(_state["streams"].values()):
             _teardown_stream(st, remove_objects=True)
         _state = _fresh_state()
+        from ..io import ply_tiles
+        ply_tiles.configure()                        # Build tiles with Geometry Nodes (PLY): read once per Start
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
@@ -1432,6 +1434,10 @@ class OGC3D_OT_StopStream(Operator):
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
+        from ..io import ply_tiles
+        if ply_tiles.stats_text():
+            print(f"[3DTiles] {ply_tiles.stats_text()}")
+        ply_tiles.cleanup()                          # files no tile uses; the tiles left on screen keep theirs
         return {"FINISHED"}
 
 
@@ -1568,6 +1574,8 @@ class OGC3D_OT_ClearTiles(Operator):
                         data += [nd.image.name for nd in m.node_tree.nodes
                                  if nd.type == "TEX_IMAGE" and nd.image is not None]
         n += remove_tiles([(o.name, []) for o in left] + [("", data)])
+        from ..io import ply_tiles
+        ply_tiles.cleanup()
         context.scene.ogc3dtiles.tiles_loaded = 0
         _forget_tiles_data(context.scene)
         self.report({"INFO"}, f"Removed {n} tile objects")
@@ -1709,10 +1717,11 @@ CAP_STUCK_STEPS = 4
 def _elements(holder_name) -> int:
     holder = bpy.data.objects.get(holder_name)
     total = 0
+    from ..io.ply_tiles import is_ply, vertex_count
     for obj in ((holder, *holder.children_recursive) if holder is not None else ()):
         data = obj.data
         if obj.type == "MESH":
-            total += len(data.vertices)
+            total += vertex_count(obj) if is_ply(obj) else len(data.vertices)
         elif obj.type == "POINTCLOUD":
             total += len(data.points)
     return total
@@ -2455,6 +2464,12 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
         icon = "RADIOBUT_ON" if props.is_streaming else "RADIOBUT_OFF"
         box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
                         else props.status_text), icon=icon)
+        from ..io import ply_tiles
+        ab = ply_tiles.stats_text()
+        if ab:
+            sub = box.row()
+            sub.active = False
+            sub.label(text=ab + ("  (PLY on)" if ply_tiles.enabled() else "  (PLY off)"), icon="TIME")
         row = layout.row(align=True)
         if not props.is_streaming:
             row.operator("ogc3dtiles.start_stream", icon="PLAY", text="Start")

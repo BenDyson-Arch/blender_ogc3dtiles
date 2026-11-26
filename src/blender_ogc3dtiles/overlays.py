@@ -491,7 +491,8 @@ def _mask_in_use(obj, uid) -> bool:
 def _shader_clipped(obj) -> bool:
     """Mesh tiles with faces; point / splat tiles are clipped by Geometry
     Nodes."""
-    return obj.type == "MESH" and len(obj.data.polygons) > 0
+    from .io.ply_tiles import is_ply                 # faces in the evaluated mesh only
+    return obj.type == "MESH" and (is_ply(obj) or len(obj.data.polygons) > 0)
 
 
 def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
@@ -507,7 +508,8 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
                     attach_clip(m, tid, uid, image, tr, sc)
             return
         order = order_for_uid(uid) if order_for_uid is not None else 0
-        points = obj.type == "MESH" and not obj.data.polygons
+        from .io.ply_tiles import is_ply
+        points = obj.type == "MESH" and not is_ply(obj) and not obj.data.polygons
         for m in obj.data.materials:
             attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
     elif ev[0] == "detach":

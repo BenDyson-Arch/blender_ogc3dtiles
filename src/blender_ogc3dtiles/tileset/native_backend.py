@@ -307,7 +307,11 @@ class _GlbPreparer:
             self._owner.tile_boxes.pop(rt.key, None)
             with self._owner._lock:
                 self._owner._freed.append(rt.key)
-            for p in [rt.glb_path] + list(rt.aux_files):
+            files = [rt.glb_path] + list(rt.aux_files)
+            ply = (rt.mesh_payload or {}).get("ply") if main_result is None else None
+            if ply:                           # written on the worker, never built: no object reads it
+                files.append(ply.get("path"))
+            for p in files:
                 if not p:
                     continue
                 try:

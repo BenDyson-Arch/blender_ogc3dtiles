@@ -368,8 +368,18 @@ def _far_from_frame(st, objs) -> bool:
     return float(np.linalg.norm(p[:3] - _state["frame_ecef"][:3, 3])) > FRAME_REACH_M
 
 
-def _xyz(o, to_frame):
-    data = o.data
+def _mesh(o):
+    """The data holding a tile's vertices and faces (a PLY tile's are in its evaluated mesh)."""
+    if o.type == "POINTCLOUD":
+        return o.data
+    from .io.ply_tiles import geometry
+    return geometry(o)
+
+
+def _xyz(o, to_frame, data=None):
+    data = data if data is not None else _mesh(o)
+    if data is None:
+        return np.zeros((0, 3))
     pts = data.points if o.type == "POINTCLOUD" else data.vertices
     co = np.empty(len(pts) * 3, np.float32)
     pts.foreach_get("co", co)
@@ -380,26 +390,28 @@ def _xyz(o, to_frame):
 def _tile_cells(o, to_frame, cell, box=None, z_min=-math.inf):
     """The ground cells a tile covers. ``box`` (lo, hi in the frame): only the part of the tile over it and
     above ``z_min``, for a terrain tile far wider than the dataset it is compared with."""
-    xy = _xyz(o, to_frame)
+    me = _mesh(o)
+    xy = _xyz(o, to_frame, me)
     if not len(xy):
         return br.EMPTY
     if box is not None:
-        if o.type != "POINTCLOUD" and len(o.data.polygons):
-            o.data.calc_loop_triangles()
-            tris = np.empty(len(o.data.loop_triangles) * 3, np.int32)
-            o.data.loop_triangles.foreach_get("vertices", tris)
+        if o.type != "POINTCLOUD" and len(me.polygons):
+            if me == o.data:
+                me.calc_loop_triangles()
+            tris = np.empty(len(me.loop_triangles) * 3, np.int32)
+            me.loop_triangles.foreach_get("vertices", tris)
             return br.cells_of_triangles_in(xy, tris, cell, *box, z_min=z_min)
         xy = xy[((xy[:, :2] >= box[0]) & (xy[:, :2] <= box[1])).all(1) & (xy[:, 2] >= z_min)]
         if not len(xy):
             return br.EMPTY
     span = xy.max(0) - xy.min(0)
     spacing = math.sqrt(max(span[0] * span[1], 1e-9) / len(xy))
-    me = o.data
     if o.type == "POINTCLOUD" or not len(me.polygons):
         return br.cells_of_points(xy, cell, spacing)
     # always the triangles: a tile dense on a building and flat beside it has few vertices on the flat part,
     # whatever its mean spacing says. Vertices alone left holes there, and the dataset faded around them.
-    me.calc_loop_triangles()
+    if me == o.data:
+        me.calc_loop_triangles()
     tris = np.empty(len(me.loop_triangles) * 3, np.int32)
     me.loop_triangles.foreach_get("vertices", tris)
     return br.cells_of_triangles(xy, tris, cell)
