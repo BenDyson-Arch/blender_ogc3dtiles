@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.5"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.6"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -1157,7 +1157,9 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
     obj = ply_tiles.pool_take(ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")),
                                                  ply.get("weld") is not None))
     if obj is None:
+        ply_tiles.POOL_STATS["miss"] += 1
         return None
+    ply_tiles.POOL_STATS["hit"] += 1
     me = obj.data
     lo, hi = ply["bounds"]
     me.vertices.foreach_set("co", [*lo, *hi])            # the bounds before the first evaluation (no update:

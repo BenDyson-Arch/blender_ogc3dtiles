@@ -1744,24 +1744,28 @@ CAP_PERIOD_S = 0.5
 CAP_STUCK_STEPS = 4
 
 
-POOL_REFILL_S = 2.0
+POOL_REST_S = 0.25          # at rest: a batch every this often until the pool is full
+POOL_MOVING_S = 0.5         # while the view moves: a batch at most this often, and only when running low
 
 
 def _pool_upkeep(now, pending, moving=False) -> None:
-    """PLY tile objects made ahead (io.ply_tiles, "object pool"): topped up once nothing loads and the view
-    rests, or when a key runs dry while tiles keep coming, moving or not (at most every POOL_REFILL_S): one
-    relations rebuild per batch instead of one per tick that builds tiles."""
+    """PLY tile objects made ahead (io.ply_tiles, "object pool"). A tile taken from the pool costs ~5 ms of
+    evaluation, one built new ~17 ms in Solid and ~31 ms in Material Preview (relations rebuild, new
+    material), so the pool is kept full: at rest a batch of POOL_BATCH every POOL_REST_S until POOL_TARGET,
+    while the view moves a batch only when fewer than POOL_BATCH are left. Each batch is one rebuild."""
     from ..io import ply_tiles
     if not ply_tiles.enabled():
         return
-    if now - _state.get("pool_t", 0.0) < POOL_REFILL_S:
+    if now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S):
         return
     for root, coll, normals, unlit, weld in ply_tiles.pool_wanted():
         key = ply_tiles.pool_key(root, coll, normals, unlit, weld)
         have = ply_tiles.pool_size(key)
-        if have == 0 or (have < ply_tiles.POOL_TARGET and pending == 0 and not moving):
+        if have < (2 * ply_tiles.POOL_BATCH if moving else ply_tiles.POOL_TARGET):
             _state["pool_t"] = now
-            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld)
+            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld,
+                                n=min(ply_tiles.POOL_TARGET, have + ply_tiles.POOL_BATCH))
+            return                                   # one batch per tick
 
 
 def _visibility_upkeep(now, pending, moving=False) -> None:
