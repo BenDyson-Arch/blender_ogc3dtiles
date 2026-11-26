@@ -952,6 +952,10 @@ class OGC3D_OT_StartStream(Operator):
         # behaves like Auto (centre on the tileset)
         _state["origin_set"] = props.origin_mode == "CUSTOM" or (
             props.origin_mode in ("KEEP", "SEARCH", "DATASET") and props.origin_valid)
+        # BlenderGIS's GeoScene keys: the origin goes to crs x / crs y, whatever the mode
+        from .. import scene_georef
+        if scene_georef.start(scene, props):
+            _state["origin_set"] = True
 
         started = 0
         for index, item in items:
@@ -1061,6 +1065,9 @@ def _start_stream(scene, props, st, choice, cache) -> None:
         cx, cy, cz, root_r = root_tile.sphere_ecef()
         st["frame"] = _decide_origin(props, (cx, cy, cz), root_r)
         st["frame_set"] = True
+        from .. import scene_georef
+        from ..tileset.georef import volume_of
+        scene_georef.place_root(scene, props, st, volume_of(root_tile.bounding_volume, root_tile.transform))
         if not bpy.app.background:
             fit_clip_range(root_r)
         st["download_mgr"] = TileDownloadManager(
@@ -1654,7 +1661,10 @@ def stream_tick(context) -> bool:
     scene = context.scene
     props = scene.ogc3dtiles
     now = time.monotonic()
-    from .. import globe_nav
+    from .. import globe_nav, scene_georef
+    if scene_georef.tick(scene, props, _state["streams"]) == "restart":
+        _restart_streams()                           # new GeoScene keys move the origin
+        return True
     globe_nav.sync_origin(scene)                     # an origin moved by a search or the fields: the Globe follows
     changed = _sync_streams(scene, props, now)
     _update_view(scene, props)
@@ -1700,6 +1710,15 @@ def stream_tick(context) -> bool:
     if changed:
         _state["last_change_t"] = now
     return changed
+
+
+def _restart_streams() -> None:
+    """Stop and Start again, the scene origin having to move (as after a place pick)."""
+    bpy.ops.ogc3dtiles.stop_stream()
+    if bpy.app.background:
+        bpy.ops.ogc3dtiles.start_stream()
+    else:
+        bpy.app.timers.register(lambda: _start_stream_in_view(), first_interval=0.3)
 
 
 CAP_PERIOD_S = 0.5
@@ -2143,6 +2162,8 @@ def _tick_native(scene, props, st, now) -> bool:
             return False
         st["frame"] = _decide_origin(props, c, backend.root_radius_m())
         st["frame_set"] = True
+        from .. import scene_georef
+        scene_georef.place_root(scene, props, st, backend.root_volume())
     _dataset_markers(scene, props, st)
     if props.meta_color and props.meta_source == "ELEVATION":
         from ..materials import update_elevation_frame
@@ -2785,6 +2806,8 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
         col.prop(props, "origin_text", text="", placeholder="Paste lat, lon, height (exact)")
         if props.origin_text_status:
             col.label(text=props.origin_text_status, icon="INFO")
+        from .. import scene_georef
+        scene_georef.draw(layout, context.scene, props)
         row = layout.row()
         if props.origin_valid and is_local_origin(props):
             row.label(text="Local tileset (not georeferenced)", icon="CHECKMARK")

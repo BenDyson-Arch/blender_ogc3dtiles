@@ -334,6 +334,11 @@ def _on_origin_edit(self, context):
     on_origin_edit(self, context)
 
 
+def _on_use_scene_georef(self, context):
+    from .. import scene_georef
+    scene_georef.on_toggle(self.id_data)
+
+
 def _on_origin_text(self, context):
     from .origin import parse_origin_text, set_origin
     if not self.origin_text:
@@ -728,6 +733,13 @@ class TilesSceneProps(PropertyGroup):
         default=10.0, min=0.0, max=20000.0,
     )
     origin_valid: BoolProperty(default=False, options={'HIDDEN'})
+    use_scene_georef: BoolProperty(
+        name="Use Scene Georeference (BlenderGIS)",
+        description="When the scene has BlenderGIS's georeference (SRID, crs x, crs y), put the scene origin "
+                    "at crs x / crs y and fit each tileset's root Empty to that map projection: rotation, "
+                    "scale and offset, so tiles line up with BlenderGIS imports. Needs pyproj, or BlenderGIS "
+                    "able to reproject the CRS offline",
+        default=True, update=_on_use_scene_georef)
 
     # --- LOD / traversal ---
     max_screen_space_error: FloatProperty(

@@ -77,3 +77,29 @@ def test_parse_origin_text():
     assert parse_origin_text("") is None
     assert parse_origin_text("1 2 3 4") is None
     assert parse_origin_text("95, 10") is None
+
+
+def test_lat_lon_written_without_a_georeference():
+    p = Props()
+    set_origin(p, LAT, LON, H)
+    assert (p.id_data["latitude"], p.id_data["longitude"]) == (LAT, LON)   # exact, not the float32 fields
+    p.origin_lat = 12.5                                   # typed in the sidebar
+    assert p.id_data["latitude"] == f32(12.5)
+
+
+def test_lat_lon_left_to_blendergis():
+    p = Props()
+    p.id_data.update({"SRID": "EPSG:7856", "latitude": 1.0, "longitude": 2.0})
+    set_origin(p, LAT, LON, H)
+    assert (p.id_data["latitude"], p.id_data["longitude"]) == (1.0, 2.0)
+    q = Props()
+    q.id_data["crs x"] = 216381.0                         # a partial georeference is someone else's too
+    set_origin(q, LAT, LON, H)
+    assert "latitude" not in q.id_data
+
+
+def test_local_origin_removes_lat_lon():
+    p = Props()
+    set_origin(p, LAT, LON, H)
+    set_origin(p, 90.0, -90.0, -6356752.314245 + 17.25)   # a tileset that is not georeferenced
+    assert "latitude" not in p.id_data and "longitude" not in p.id_data

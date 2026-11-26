@@ -20,11 +20,13 @@ blender_ogc3dtiles/
 │   ├── gltf_payload.py      # GLB → numpy payload for the Python backend        (no bpy)
 │   ├── asset_fixes.py       # accessor fixes: data: URIs, subtree JSON, empty tiles, NAS files
 │   ├── feature_meta.py      # metadata columns and class codes                  (no bpy)
+│   ├── georef.py            # BlenderGIS GeoScene keys: SRID, projections, root fit   (no bpy)
 │   ├── voxels.py, origin.py, budget.py
 │   └── props.py             # bpy.types.Scene.ogc3dtiles PropertyGroup
 ├── camera/__init__.py       # viewport or camera → ViewState (ECEF, p00/p11, frustum, ortho)
 ├── io/__init__.py           # Python-backend downloads, disk cache, tile objects from payloads
 ├── ui/                      # sidebar panels + modal operator (stream_tick)
+├── scene_georef.py          # GeoScene origin at Start, fitted root Empties, Scene Origin status line
 ├── materials.py, compositor.py, clipping.py, overlays.py, ...  # shared node groups, features
 └── paths.py, library.py, cachectl.py                            # URLs, libraries, cache size
 ```

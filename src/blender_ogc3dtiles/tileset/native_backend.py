@@ -1068,6 +1068,27 @@ class CesiumNativeBackend:
         except Exception:
             return None
 
+    def root_volume(self):
+        """The root bounding volume for the GeoScene fit (``georef.footprint``): {"box": (centre, half axes as
+        columns)} in ECEF, {"sphere": ...} when it has no box, {"global": True} for the bare globe. None while
+        tileset.json is not in."""
+        if self._tileset is None or self._tileset.root_tile is None:
+            return None
+        if self._globe:
+            return {"global": True}
+        root = self._tileset.root_tile
+        if root.child_count == 1 and root.geometric_error == float("inf"):
+            root = root.children[0]
+        bv = root.bounding_volume
+        try:
+            obb = bv.as_oriented_bounding_box()
+            # the binding hands glm's column-major half axes over as numpy rows
+            return {"box": (np.asarray(obb.center, np.float64), np.asarray(obb.half_axes, np.float64).T)}
+        except Exception:
+            pass
+        c, r = self.root_center_ecef(), self.root_radius_m()
+        return {"sphere": (np.asarray(c, np.float64), float(r))} if c is not None and r is not None else None
+
     def place_voxels(self, tile, payload):
         """Fit a voxel tile into its bounding volume, in ECEF."""
         from . import voxels
