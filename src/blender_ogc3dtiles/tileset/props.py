@@ -962,9 +962,10 @@ class TilesSceneProps(PropertyGroup):
     max_concurrent_requests: IntProperty(
         name="Concurrent Requests",
         description="Tiles requested at once, per tileset. cesium-native: tile loads in flight "
-                    "(download and decoding), live; 20 is its own default. Python backend: "
-                    "parallel downloads, applied at the next Start",
-        default=64, min=1, max=64, update=_on_concurrent_requests,
+                    "(download and decoding), live; 64 by default (cesium-native's own default is 20); "
+                    "throughput is about this many tiles per round trip. Python backend: parallel "
+                    "downloads (at most 64), applied at the next Start",
+        default=64, min=1, max=256, update=_on_concurrent_requests,
         **_pref_backed("max_concurrent_requests", 64),
     )
     max_loaded_tiles: IntProperty(

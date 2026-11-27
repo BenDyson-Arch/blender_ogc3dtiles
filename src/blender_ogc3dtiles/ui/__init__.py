@@ -65,6 +65,7 @@ EVICT_PERIOD_S = 2.0
 EVICT_GRACE_S = 10.0       # never evict something the traversal wanted recently
 RETRY_AFTER_S = 5.0
 START_RETRY_S = 15.0       # re-try a tileset whose start failed (bad URL, offline …)
+PYTHON_MAX_CONCURRENT = 64  # Python backend: parallel downloads at most (Concurrent Requests goes to 256)
 
 # ── Cached backend probe ──────────────────────────────────────────────────────
 _cesium_status: tuple = (False, "Not checked yet")
@@ -1149,7 +1150,9 @@ def _start_stream(scene, props, st, choice, cache) -> None:
         if not bpy.app.background:
             fit_clip_range(root_r)
         st["download_mgr"] = TileDownloadManager(
-            max_concurrent=props.max_concurrent_requests, token=st["token"], cache=cache,
+            # its own thread per download: kept at the old maximum of the setting (256 is for cesium-native)
+            max_concurrent=min(PYTHON_MAX_CONCURRENT, props.max_concurrent_requests),
+            token=st["token"], cache=cache,
             direct_mesh=addon_pref("direct_mesh", True))
         st["mode"] = "python"
         _add_root_bbox(scene, st)
@@ -1838,6 +1841,7 @@ def stream_tick(context) -> bool:
     changed = _sync_streams(scene, props, now)
     _update_view(scene, props)
     loaded = pending = visible = 0
+    tile_ms = 0.0
     parts = []
     for st in _state["streams"].values():
         if st.get("datasets"):
@@ -1851,7 +1855,9 @@ def stream_tick(context) -> bool:
             continue
         if st["mode"] == "native":
             _tick_clip(scene, props, st, now)
+            t_tn = time.perf_counter()
             changed |= _tick_native(scene, props, st, now)
+            tile_ms += (time.perf_counter() - t_tn) * 1000.0
         else:
             changed |= _tick_python(scene, props, st, now)
         loaded += len(st["tiles"])
@@ -1871,10 +1877,15 @@ def stream_tick(context) -> bool:
             print(f"[3DTiles] color correction: {e}")
     moving = any(_moving(st, now) for st in _state["streams"].values() if st.get("backend") is not None)
     t_up = time.perf_counter()
-    _pool_upkeep(now, pending, moving)
+    # a relations rebuild (pool batch, parking) waits for a tick whose tile work left room for it, at most
+    # UPKEEP_WAIT_S: together they made the slowest frames while tiles fill
+    full = tile_ms > 0.5 * REST_FRAME_MS and now - _state.get("upkeep_t", 0.0) < UPKEEP_WAIT_S
+    if not full:
+        _state["upkeep_t"] = now
+    _pool_upkeep(now, pending, moving, full)
     _part(_state, "pool", t_up)
     t_up = time.perf_counter()
-    _visibility_upkeep(now, pending, moving=moving)
+    _visibility_upkeep(now, pending, moving=moving, full=full)
     _part(_state, "upkeep", t_up)
     # kept in _state, not in scene properties: a scene property write tags the
     # scene for update and restarts the Cycles viewport render every tick
@@ -1902,9 +1913,10 @@ CAP_PERIOD_S = 0.5
 CAP_STUCK_STEPS = 4
 
 
-POOL_REST_S = 0.25          # at rest: a batch every this often until the pool is full
+POOL_REST_S = 0.5           # at rest: a batch every this often until the pool is full
 POOL_MOVING_S = 0.5         # while the view moves: a batch at most this often, and only when running low
 POOL_MAX_BATCH = 64         # after misses (~0.3 ms per object made)
+UPKEEP_WAIT_S = 0.5         # pool batches and parking skip ticks busy with tiles, at most this long
 
 
 def _overlay_slots(root) -> list:
@@ -1919,7 +1931,7 @@ def _overlay_slots(root) -> list:
     return []
 
 
-def _pool_upkeep(now, pending, moving=False) -> None:
+def _pool_upkeep(now, pending, moving=False, full=False) -> None:
     """PLY tile objects made ahead (io.ply_tiles, "object pool"). A tile taken from the pool costs ~5 ms of
     evaluation, one built new ~17 ms in Solid and ~31 ms in Material Preview (relations rebuild, new
     material), so the pool is kept full: at rest a batch of POOL_BATCH every POOL_REST_S until POOL_TARGET,
@@ -1930,14 +1942,14 @@ def _pool_upkeep(now, pending, moving=False) -> None:
     if not ply_tiles.enabled():
         return
     misses = ply_tiles.POOL_STATS["miss"] - _state.get("pool_miss_seen", 0)
-    if not misses and now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S):
+    if not misses and (full or now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S)):
         return
     _state["pool_miss_seen"] = ply_tiles.POOL_STATS["miss"]
     batch = min(POOL_MAX_BATCH, ply_tiles.POOL_BATCH + 2 * max(0, misses))
     for root, coll, normals, unlit, weld, overlays, textured in ply_tiles.pool_wanted():
         key = ply_tiles.pool_key(root, coll, normals, unlit, weld, overlays, textured)
         have = ply_tiles.pool_size(key)
-        if have < (2 * ply_tiles.POOL_BATCH if moving and not misses else ply_tiles.POOL_TARGET):
+        if have < (ply_tiles.POOL_TARGET // 2 if moving and not misses else ply_tiles.POOL_TARGET):
             _state["pool_t"] = now
             _rebuild_cause("pool_fill")
             ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld,
@@ -1947,13 +1959,14 @@ def _pool_upkeep(now, pending, moving=False) -> None:
             return                                   # one batch per tick
 
 
-def _visibility_upkeep(now, pending, moving=False) -> None:
+def _visibility_upkeep(now, pending, moving=False, full=False) -> None:
     """Tiles are hidden with the view-layer hide (io, "tile visibility"): every AUDIT_PERIOD_S, while the view
     rests, the hidden ones are hidden again where Alt+H or a new view layer showed them. The queued
     hide_render changes go in once the streams have settled (nothing loading, no change for
     io.RENDER_SETTLE_S, the view at rest): one relations rebuild per settle."""
     from .. import io as _io
-    _park_upkeep(now, pending, moving)
+    if not full:
+        _park_upkeep(now, pending, moving)
     if moving:
         return
     if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
@@ -1968,9 +1981,10 @@ def _visibility_upkeep(now, pending, moving=False) -> None:
 
 
 PARK_AFTER_S = 5.0          # hidden this long: out of the depsgraph (io.park_tile)
+PARK_LOD_S = 1.0            # ... this long when replaced by its own ancestor or descendants (zooming)
 PARK_CHURN_S = 1.0          # ... or this long while more tiles wait hidden in the depsgraph than are shown
-PARK_PERIOD_S = 2.0         # a batch at most this often (one relations rebuild each)
-PARK_MIN = 32               # while tiles load or the view moves, only batches at least this big
+PARK_PERIOD_S = 1.0         # a batch at most this often (one relations rebuild each)
+PARK_MIN = 64               # while tiles load or the view moves, only batches at least this big
 
 
 def _park_upkeep(now, pending, moving) -> None:
@@ -1979,20 +1993,28 @@ def _park_upkeep(now, pending, moving) -> None:
     measured on 5.3), so with cesium keeping many more tiles loaded than shown, each new tile cost more the
     longer one streamed. Under churn (zooming in through many levels: more tiles hidden and waiting in the
     depsgraph than shown) they leave after PARK_CHURN_S. Parking costs one relations rebuild per batch;
-    showing a parked tile again costs one too, and a re-import of its PLY file. cesium-native streams only."""
+    showing a parked tile again costs one too, and a re-import of its PLY file. cesium-native streams only.
+    A tile hidden because its own ancestor or descendants replaced it (a change of detail: zooming) leaves
+    after PARK_LOD_S; one hidden for another reason (out of the view while orbiting, likely back soon, where a
+    parked tile would cost a rebuild in each tick that brings one back) after PARK_AFTER_S."""
     if now - _state.get("park_t", 0.0) < PARK_PERIOD_S:
         return
-    hidden, shown = [], 0
+    hidden, shown, lod = [], 0, set()
     for st in _state["streams"].values():
         if st.get("backend") is None or st["mode"] != "native":
             continue
-        for rec in st["tiles"].values():
+        tiles = st["tiles"]
+        n0 = len(hidden)
+        for rec in tiles.values():
             if rec.visible:
                 shown += 1
             elif not rec.parked:
                 hidden.append(rec)
+        if len(hidden) > n0:
+            lod |= _lod_replaced(st)
     after = PARK_CHURN_S if len(hidden) > max(PARK_MIN, shown) else PARK_AFTER_S
-    due = [rec for rec in hidden if now - rec.hidden_t >= after]
+    due = [rec for rec in hidden
+           if now - rec.hidden_t >= (min(after, PARK_LOD_S) if rec.holder in lod else after)]
     if not due or (len(due) < PARK_MIN and (moving or pending)):
         return
     _state["park_t"] = now
@@ -2004,6 +2026,21 @@ def _park_upkeep(now, pending, moving) -> None:
     from ..tileset import timeline
     if timeline.on():
         timeline.add("park", "", (len(due),))
+
+
+def _lod_replaced(st) -> set:
+    """Holders of the stream's hidden tiles that an ancestor or descendants on screen replace
+    (backend.ancestor_keys): what a change of detail hid, not the view."""
+    anc = getattr(st.get("backend"), "ancestor_keys", None)
+    if anc is None:
+        return set()
+    tiles = st["tiles"]
+    shown = {k for k, rec in tiles.items() if rec.visible}
+    up = set()                                   # ancestors of shown tiles
+    for k in shown:
+        up.update(anc(k))
+    return {rec.holder for k, rec in tiles.items()
+            if not rec.visible and not rec.parked and (k in up or any(a in shown for a in anc(k)))}
 
 
 def _elements(holder_name) -> int:
@@ -2149,12 +2186,26 @@ def _navigating(st, now) -> bool:
 
 # ── main-thread budget ───────────────────────────────────────────────────────
 # Tile work (builds, and the depsgraph evaluation of the new tiles, done in the tick so the next redraw does
-# not pay it) gets the frame's headroom: FRAME_TARGET_MS minus the measured 3D view draw time, at least
+# not pay it) gets the frame's headroom: the frame target minus the measured 3D view draw time, at least
 # MIN_BUDGET_MS, at most the Imports / tick budget. Builds stop when the build time plus the evaluation time
-# predicted from the last ticks reaches it. While the view moves (and NAV_SETTLE_S after) the selection
-# follows the view as at rest, and "Build ms while navigating" (> 0) caps the budget further, as upstream.
+# predicted from the last ticks reaches it. While the view moves (and NAV_SETTLE_S after) the target is
+# FRAME_TARGET_MS (60 fps) and "Build ms while navigating" (> 0) caps the budget further, as upstream.
+# At rest the target is REST_FRAME_MS (a 30 fps floor while tiles fill, a fixed main-thread slice as in Cesium
+# for Unreal): an evaluation costs about the same whatever it holds (every object of the depsgraph is walked,
+# ~6 us each, measured on 5.3), so fewer, bigger ones fill the view sooner. For the same reason, at rest the
+# ready tiles are left to gather (ACCUM_TILES, at most ACCUM_MAX_S) before cesium-native's update builds them,
+# and parked tiles come back UNPARK_MS apiece within the budget, by families (see _apply_visibility).
 FRAME_TARGET_MS = 16.7
+REST_FRAME_MS = 33.3        # at rest, while tiles fill: tick + draw at most this (30 fps)
 MIN_BUDGET_MS = 2.0
+ACCUM_TILES = 24            # at rest: build when this many tiles are ready ...
+ACCUM_MAX_S = 0.1           # ... or the last update is this old
+UNPARK_MS = 0.4             # evaluation of one more parked tile shown again (its re-import, its visibility;
+                            # measured on 5.3)
+UNPARK_MIN = 64             # parked tiles shown again per tick at least: every tick that shows one rebuilds
+                            # the depsgraph relations (~17 us per object), so slices are not made thinner
+UNPARK_MOVING_S = 0.25      # while the view moves: parked tiles come back at most this often (each time one
+                            # relations rebuild, ~40 ms with 1000 tiles, instead of one in every tick)
 FAST_INTERVAL = 0.02        # modal timer while tiles fill in at rest
 SELECT_SHARE = 0.25         # while tiles load: cesium-native's update at most this share of the time
 _ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None, "tick_end": 0.0, "t_post": 0.0}
@@ -2206,10 +2257,12 @@ def _moving(st, now) -> bool:
 
 
 def _work_budget_ms(props, moving: bool) -> float:
-    """Main-thread ms for tile work this tick."""
+    """Main-thread ms for tile work this tick: the frame's headroom, a 60 fps frame while the view moves, a
+    30 fps one at rest (see "main-thread budget")."""
     full = max(4.0, 12.0 * props.imports_per_tick)
     draw = _ftime["draw_ema"]
-    head = full if (bpy.app.background or draw is None) else min(full, max(MIN_BUDGET_MS, FRAME_TARGET_MS - draw))
+    target = FRAME_TARGET_MS if moving else REST_FRAME_MS
+    head = full if (bpy.app.background or draw is None) else min(full, max(MIN_BUDGET_MS, target - draw))
     nav = float(getattr(props, "nav_build_ms", 0.0))
     return min(head, nav) if moving and nav > 0 else head
 
@@ -2312,17 +2365,104 @@ def _view_for(st):
     return cam.get_view_state(bpy.data.objects.get(st["root_obj"] or ""), frame=st.get("frame"))
 
 
-def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
+def _in_flight(stats, queued) -> int:
+    """Tile loads under way (requested, decoding) besides the queues: cesium-native's queues only hold loads
+    not started yet, so with many loads allowed they are often empty while tiles are still coming. From its
+    load progress, loaded / (loaded + loading + queued) in %."""
+    p = float(stats.get("progress", 100.0) or 0.0)
+    if p >= 100.0:
+        return 0
+    loaded = int(stats.get("loaded", 0))
+    if p <= 0.0:
+        return 1
+    return max(1, int(round(loaded * (100.0 / p - 1.0))) - queued)
+
+
+def _ready_to_batch(st, backend, now) -> bool:
+    """At rest, while tiles load: whether cesium-native's update (which builds the ready tiles) should run
+    now, or the ready tiles gather a little longer so that one evaluation takes many (see "main-thread
+    budget"). Always when nothing more is coming from the workers."""
+    est = getattr(backend, "ready_estimate", None)
+    if est is None:
+        return True
+    if int(st.get("stats", {}).get("worker_queue", 0)) == 0:
+        return True
+    return est() >= ACCUM_TILES or now - st["last_sel_t"] >= ACCUM_MAX_S
+
+
+def _unpark_quota(budget_ms, st=None, now=0.0, moving=False) -> int:
+    """Parked tiles to show again this tick (each re-imports its PLY file and joins the depsgraph, all of
+    them one relations rebuild): the budget over UNPARK_MS, at least UNPARK_MIN; none while the view moves
+    and the last ones came back less than UNPARK_MOVING_S ago."""
+    if moving and st is not None and now - st.get("unpark_t", 0.0) < UNPARK_MOVING_S:
+        return 0
+    return max(UNPARK_MIN, int(budget_ms / UNPARK_MS))
+
+
+def _deferred_families(st, render_keys, quota) -> set:
+    """When more parked tiles are to be shown than ``quota``: the changes (tiles to show and to hide) left for
+    the next ticks, by families: a tile, the ancestors and descendants (backend.ancestor_keys) that change with
+    it go in together, so the slices leave no hole (a parent hidden before its children are back) and no
+    overlap (a parent back before its children are hidden). Families without parked tiles always go in."""
+    tiles = st["tiles"]
+    shows = [k for k, rec in tiles.items() if k in render_keys and not rec.visible]
+    if sum(1 for k in shows if tiles[k].parked) <= quota:
+        return set()
+    hides = [k for k, rec in tiles.items() if k not in render_keys and rec.visible]
+    changing = set(shows) | set(hides)
+    anc = getattr(st.get("backend"), "ancestor_keys", None)
+    root = {k: k for k in changing}
+
+    def find(k):
+        while root[k] != k:
+            root[k] = root[root[k]]
+            k = root[k]
+        return k
+    for k in (changing if anc is not None else ()):
+        for a in anc(k):
+            if a in changing:
+                ra, rk = find(a), find(k)
+                if ra != rk:
+                    root[rk] = ra
+    fams = {}
+    for k in shows + hides:                      # shows first: their order is the build order
+        fams.setdefault(find(k), []).append(k)
+    left, deferred, took = quota, set(), False
+    hide_only = []
+    for members in fams.values():
+        if not any(k in render_keys for k in members):
+            hide_only.append(members)
+            continue
+        cost = sum(1 for k in members if k in render_keys and tiles[k].parked)
+        if cost == 0 or cost <= left or (not took and quota > 0):
+            left -= cost
+            took = took or cost > 0
+        else:
+            deferred.update(members)
+    if deferred:
+        # tiles to hide with no known relative among those shown: what replaces them may be among the
+        # deferred ones (through a tile never loaded here), so they stay until the last slice (no hole)
+        for members in hide_only:
+            deferred.update(members)
+    return deferred
+
+
+def _apply_visibility(st, render_keys, keep_ids, now, unpark_quota=None) -> bool:
+    """Show and hide the tiles as cesium-native's selection asks; with ``unpark_quota``, parked tiles come
+    back at most that many per call (_deferred_families), the rest on the next ticks (st["vis_deferred"])."""
     from ..tileset import timeline
     changed = False
+    deferred = _deferred_families(st, render_keys, unpark_quota) if unpark_quota is not None else set()
+    st["vis_deferred"] = sum(1 for k in deferred if k in render_keys)
     for k, rec in st["tiles"].items():
         vis = k in render_keys
         if vis or (rec.tile is not None and id(rec.tile) in keep_ids):
             rec.last_wanted = now
-        if vis != rec.visible:
+        if vis != rec.visible and k not in deferred:
             set_tile_visible(rec.holder, vis)       # a parked tile shown goes back into the depsgraph
             if vis and rec.parked:
                 st.setdefault("unparked_keys", []).append(k)
+                st["unpark_t"] = now
                 _rebuild_cause("unpark")
             rec.visible = vis
             rec.hidden_t = now
@@ -2609,7 +2749,8 @@ def _tick_native(scene, props, st, now) -> bool:
     changed = False
     # the frame's headroom (see "main-thread budget"); cesium-native's own time limit bounds our builds inside
     # update_view
-    budget = _work_budget_ms(props, bool(st.get("frame_set")) and _moving(st, now))
+    moving = bool(st.get("frame_set")) and _moving(st, now)
+    budget = _work_budget_ms(props, moving)
     build_limit = max(0.5, budget * _build_share(st))
     if hasattr(backend, "set_main_thread_budget") and _state["origin_set"]:
         backend.set_main_thread_budget(build_limit)
@@ -2700,9 +2841,15 @@ def _tick_native(scene, props, st, now) -> bool:
     # SELECT_SHARE of the time (it was every SELECTION_MAX_AGE_S, which held every level of detail ~0.5 s)
     loading = st.get("pending", 0) > 0
     sel_ms = st.get("select_ms", 0.0)
-    need = (view.signature != st["last_sig"] or changed or off_sig != st.get("offsets_sig", ())
-            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S
-            or (loading and now - st["last_sel_t"] >= sel_ms / 1000.0 / SELECT_SHARE))
+    forced = (view.signature != st["last_sig"] or changed or off_sig != st.get("offsets_sig", ())
+              or now - st["last_sel_t"] > SELECTION_MAX_AGE_S)
+    need = forced or (loading and now - st["last_sel_t"] >= sel_ms / 1000.0 / SELECT_SHARE
+                      and (moving or _ready_to_batch(st, backend, now)))
+    if not need and st.get("vis_deferred"):
+        # parked tiles still to show (and the tiles they replace): the next slice, without a new selection
+        t_vis = time.perf_counter()
+        changed |= _apply_visibility(st, st.get("render_keys", set()), set(), now, _unpark_quota(budget, st, now, moving))
+        _part(st, "visibility", t_vis)
     if need:
         st["offsets_sig"] = off_sig
         t_uv = time.perf_counter()
@@ -2717,7 +2864,7 @@ def _tick_native(scene, props, st, now) -> bool:
         own = (t_vis - t_uv - (st.get("import_s", 0.0) - import_s1)) * 1000.0   # without our builds inside it
         st["select_ms"] = own if "select_ms" not in st else 0.8 * st["select_ms"] + 0.2 * own
         _part(st, "update_view", t_uv, t_vis - t_uv - (st.get("import_s", 0.0) - import_s1))
-        changed |= _apply_visibility(st, set(res.to_render), set(), now)
+        changed |= _apply_visibility(st, set(res.to_render), set(), now, _unpark_quota(budget, st, now, moving))
         _part(st, "visibility", t_vis)
         _octree_links(st, backend)
         _octree_update(st)
@@ -2730,7 +2877,8 @@ def _tick_native(scene, props, st, now) -> bool:
     _evaluate_new(bpy.context, st, built, (st.get("import_s", 0.0) - import_s0) * 1000.0)
     _part(st, "evaluate", t_ev)
     s = st["stats"]
-    st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    queued = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    st["pending"] = queued + _in_flight(s, queued) + st.get("vis_deferred", 0)
     from ..tileset import timeline
     if timeline.on():
         timeline.add("tick", "", (int(s.get("worker_queue", 0)), int(s.get("main_queue", 0)), len(tiles),
