@@ -152,8 +152,12 @@ def write(payload: dict, path: str):
             return None                      # a vertex shared by faces of two materials
     weld = payload.get("weld")
     wmask = None
-    if weld is not None and len(weld["mergeable"]) == n_v:
-        wmask = np.asarray(weld["mergeable"], np.float32)    # the copies a Merge by Distance joins (tileset.weld)
+    merge = False
+    has_weld = weld is not None and len(weld["mergeable"]) == n_v
+    if has_weld:
+        merge = int(weld.get("merged", 1)) > 0          # copies to join at all (most terrain tiles have none)
+        if merge:
+            wmask = np.asarray(weld["mergeable"], np.float32)    # the copies the Merge by Distance joins
     nrm = payload.get("normals")
     has_normals = nrm is not None and len(nrm) == n_v
     cn = payload.get("corner_normals")
@@ -209,7 +213,7 @@ def write(payload: dict, path: str):
         lo = hi = [0.0, 0.0, 0.0]
     return {"path": path, "n_v": n_v, "n_f": n_f, "normals": has_normals if has_normals == "free" else bool(has_normals),
             "materials": max(n_mat, 0), "bounds": (lo, hi),
-            "weld": float(weld["dist"]) if wmask is not None else None,
+            "weld": float(weld["dist"]) if has_weld else None, "merge": merge,
             "overlays": tuple(int(t) for t, _ in overlays)}
 
 

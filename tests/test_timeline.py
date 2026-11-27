@@ -60,3 +60,20 @@ def test_cpu_clock_without_thread_time(monkeypatch):
     monkeypatch.setitem(timeline.CONFIG, "enabled", True)
     with timeline.span("weld", "t.glb"):
         pass
+
+
+def test_eval_breakdown():
+    from blender_ogc3dtiles.tileset import timeline
+    rows = [(0.010, ["a", "b"], {"mods": {"ply": 0.002, "normals": 0.0, "other": 0.0}, "n": 2, "unparked": 0,
+                                  "verts": 2000, "objs": {"visible": 10, "hidden": 5, "parked": 3, "pool": 4},
+                                  "rebuilds": {"pool_fill": 1}}),
+            (0.004, ["c"], {"mods": {"ply": 0.001, "normals": 0.0, "other": 0.0}, "n": 1, "unparked": 1,
+                            "verts": 500, "objs": {"visible": 11, "hidden": 2, "parked": 6, "pool": 3},
+                            "rebuilds": {"park": 1, "pool_fill": 1}}),
+            (0.003, ["old format"])]
+    b = timeline.eval_breakdown(rows)
+    assert b["evals"] == 2 and b["tiles"] == 3
+    assert abs(b["eval_ms_per_tile"] - 14 / 3) < 1e-3 and abs(b["depsgraph_ms_per_tile"] - 11 / 3) < 1e-3
+    assert abs(b["modifier_ms_per_tile"]["ply"] - 1.0) < 1e-3 and b["unparked"] == 1
+    assert b["objects_max_in_depsgraph"] == 19 and b["rebuilds"] == {"pool_fill": 2, "park": 1}
+    assert timeline.eval_breakdown([(0.003, ["old format"])]) == {}

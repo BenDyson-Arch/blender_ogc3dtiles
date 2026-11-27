@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.11"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.12"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -1142,20 +1142,23 @@ def _pool_image():
 
 
 def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, image_cache):
-    """A PLY tile from the object pool (``ply_tiles``, "object pool"): one textured material, nothing else.
-    Returns (object name, data names) or None (no pool object: the caller builds one)."""
+    """A PLY tile from the object pool (``ply_tiles``, "object pool"): one material, textured (photogrammetry)
+    or a plain colour (terrain, raster overlays on top), nothing else. Returns (object name, data names) or
+    None (no pool object: the caller builds one)."""
     from mathutils import Matrix
 
     from . import ply_tiles
     mats = payload.get("materials") or []
     images = payload.get("images") or {}
-    if len(mats) != 1 or mats[0].get("image") is None or images.get(mats[0]["image"]) is None:
+    textured = bool(mats) and mats[0].get("image") is not None
+    if len(mats) != 1 or (textured and images.get(mats[0]["image"]) is None):
         return None
     if payload.get("splats") or payload.get("points") or payload.get("features"):
         return None
     mp = mats[0]
     obj = ply_tiles.pool_take(ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")),
-                                                 ply.get("weld") is not None, ply.get("overlays") or ()))
+                                                 ply.get("weld") is not None, ply.get("overlays") or (),
+                                                 textured))
     if obj is None:
         ply_tiles.POOL_STATS["miss"] += 1
         return None
@@ -1164,12 +1167,22 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
     lo, hi = ply["bounds"]
     me.vertices.foreach_set("co", [*lo, *hi])            # the bounds before the first evaluation (no update:
     mat = me.materials[0]                                # the modifier replaces the mesh anyway)
-    ii = mp["image"]
-    ip = images[ii]
-    tex = _node_of_type(mat.node_tree, "TEX_IMAGE")
     data_names = [me.name, mat.name]
+    ii = mp.get("image")
+    ip = images[ii] if textured else {}
+    tex = _node_of_type(mat.node_tree, "TEX_IMAGE") if textured else None
     own = tex.image if tex is not None else None
-    if own is not None and ip.get("kind") == "pixels" and write_pixels(own, ip):
+    if not textured:
+        # the tile's colour, under the overlays (overlays: their "Base" colour node holds it once one is on)
+        col = tuple(mp.get("base_color", (0.8, 0.8, 0.8, 1.0)))
+        bsdf = _node_of_type(mat.node_tree, "BSDF_PRINCIPLED")
+        if bsdf is not None and tuple(bsdf.inputs["Base Color"].default_value) != col:
+            bsdf.inputs["Base Color"].default_value = col
+        from ..overlays import NODE_TAG
+        base = mat.node_tree.nodes.get(NODE_TAG + " Base")
+        if base is not None and tuple(base.outputs[0].default_value) != col:
+            base.outputs[0].default_value = col
+    elif own is not None and ip.get("kind") == "pixels" and write_pixels(own, ip):
         data_names.append(own.name)                      # the pool image, the tile's now: goes with it
         if POOL_FREE_PROP in own:
             del own[POOL_FREE_PROP]
@@ -1202,6 +1215,7 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
     _mod_input_set(mod, ids["Path"], ply["path"])
     if ply.get("weld") is not None:
         _mod_input_set(mod, ids["Weld Distance"], float(ply["weld"]))
+        _mod_input_set(mod, ids["Merge"], bool(ply.get("merge", True)))
     obj[ply_tiles.PATH_PROP] = ply["path"]
     obj[ply_tiles.COUNT_PROP] = (int(ply["n_v"]), int(ply["n_f"]))
     obj.update_tag()

@@ -167,6 +167,34 @@ def events() -> list:
     return list(_events)
 
 
+def eval_breakdown(extras) -> dict:
+    """Where the evaluations of new tiles went (ui._eval_breakdown per eval): per tile, the modifiers' own time
+    (the PLY node group, the normals modifier, others) and the rest (the depsgraph's own cost: walking its
+    objects, relations rebuilds); the depsgraph's objects at the last eval; what rebuilt its relations."""
+    rows = [x for x in extras if len(x) > 2 and isinstance(x[2], dict)]
+    if not rows:
+        return {}
+    n = sum(x[2].get("n", 0) for x in rows) or 1
+    ev = sum(x[0] for x in rows)
+    mods = {}
+    rebuilds = {}
+    for x in rows:
+        for k, v in x[2].get("mods", {}).items():
+            mods[k] = mods.get(k, 0.0) + v
+        for k, v in x[2].get("rebuilds", {}).items():
+            rebuilds[k] = rebuilds.get(k, 0) + v
+    per = sorted(x[0] / max(1, x[2].get("n", 0)) for x in rows)
+    in_graph = [sum((x[2].get("objs") or {}).get(k, 0) for k in ("visible", "hidden", "pool")) for x in rows]
+    return {"evals": len(rows), "tiles": n, "eval_ms_per_tile": round(1000 * ev / n, 3),
+            "median_eval_ms_per_tile": round(1000 * per[len(per) // 2], 3),
+            "modifier_ms_per_tile": {k: round(1000 * v / n, 3) for k, v in mods.items()},
+            "depsgraph_ms_per_tile": round(1000 * (ev - sum(mods.values())) / n, 3),
+            "verts_per_tile": round(sum(x[2].get("verts", 0) for x in rows) / n, 1),
+            "unparked": sum(x[2].get("unparked", 0) for x in rows),
+            "objects_last": rows[-1][2].get("objs"), "objects_max_in_depsgraph": max(in_graph),
+            "rebuilds": rebuilds}
+
+
 def summary(evs=None) -> dict:
     """Totals per stage, the time to N % of the tiles finally shown, worker concurrency, queue depths."""
     evs = evs if evs is not None else events()
@@ -197,6 +225,11 @@ def summary(evs=None) -> dict:
                           "errors": sum(1 for r in rows if r[3][1] < 0 or r[3][1] >= 400)}
     if by.get("eval"):
         stages["eval"] = {"wall": stat([r[3][0] for r in by["eval"]])}
+        out["eval_breakdown"] = eval_breakdown([r[3] for r in by["eval"]])
+    if by.get("draw"):
+        dr = [r[3] for r in by["draw"]]
+        stages["draw"] = {"wall": stat([d[0] / 1000.0 for d in dr]),
+                          "tick_to_draw": stat([d[1] / 1000.0 for d in dr if d[1] >= 0])}
     out["stages"] = stages
     # per tile: request → http → prepare end → ready → build end → shown → first frame
     tl = {}

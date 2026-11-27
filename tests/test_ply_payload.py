@@ -103,6 +103,30 @@ def test_raster_overlay_coordinates(tmp_path):
     assert all(np.allclose(got[k], want[tuple(map(float, pos[k]))]) for k in range(7))
 
 
+def test_merge_only_with_copies(tmp_path):
+    """Share Vertices: the Merge by Distance runs (and the ogc3d_weld column is written) only when the tile has
+    copies to join; the weld variant of the node group stays (one pool key)."""
+    from blender_ogc3dtiles.tileset import weld
+    weld.configure(True)
+    try:
+        p = _payload()
+        weld.prepare(p)
+        assert p["weld"]["merged"] == 0
+        info = ply_payload.write(p, str(tmp_path / "n.ply"))
+        _h, vert, _f = _read(info["path"])
+        assert info["weld"] == 0.0 and info["merge"] is False and ply_payload.WELD_ATTR not in vert.dtype.names
+        V = np.r_[_payload()["verts"], _payload()["verts"][2:3]]           # vertex 5: a copy of vertex 2
+        F = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 5]], np.int32)
+        q = _payload(verts=V, faces=F, uvs=(V[:, :2] / 2.0)[F.reshape(-1)])
+        weld.prepare(q)
+        assert q["weld"]["merged"] == 1
+        info = ply_payload.write(q, str(tmp_path / "m.ply"))
+        _h, vert, _f = _read(info["path"])
+        assert info["merge"] is True and ply_payload.WELD_ATTR in vert.dtype.names
+    finally:
+        weld.configure(False)
+
+
 def test_material_per_vertex(tmp_path):
     V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [5, 0, 0], [6, 0, 0], [5, 1, 0]], np.float32)
     F = np.array([[0, 1, 2], [3, 4, 5]], np.int32)
