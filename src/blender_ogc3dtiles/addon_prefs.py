@@ -229,6 +229,14 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "instead; vertices are never shared between tiles. Copies with different vertex colours "
                     "stay apart. Off: the tiles' vertices as the file has them. Applies at the next Start",
         default=True)
+    texture_detail_by_screen: BoolProperty(
+        name="Texture Detail by Screen Size",
+        description="cesium-native photogrammetry tiles: write each tile's texture at the resolution its size on "
+                    "screen needs (a half or a quarter of the file's, never under 64 px, never for the finest "
+                    "tiles), and more again if it grows on screen before finer tiles replace it. Less GPU memory "
+                    "and less main-thread work per tile; renders, Freeze, saving and Stop use full resolution. "
+                    "Applies at the next Start",
+        default=True)
     merge_settled_tiles: BoolProperty(
         name="Merge Settled Tiles",
         description="Experimental: join the plain photogrammetry tiles of one parent that have been on screen, "
@@ -384,6 +392,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row.active = self.direct_mesh
         row.prop(self, "share_vertices")
         body.prop(self, "scale_lod_by_dpi")
+        row = body.row()
+        row.active = self.direct_mesh and self.pooled_mesh_tiles
+        row.prop(self, "texture_detail_by_screen")
         body.prop(self, "merge_settled_tiles")
         row = body.row(align=True)
         row.prop(self, "record_load_timeline")

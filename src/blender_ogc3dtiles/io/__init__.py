@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.15"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.16"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -538,6 +538,21 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
 
 PIXELS_PROP = "ogc3d_pixels"      # on images written from decoded pixels: packed when the file is saved
 POOL_FREE_PROP = "ogc3d_pool_free"   # on a pool object's image until a tile is written into it
+
+
+def _lod_pixels(payload, ip: dict, image_index) -> dict:
+    """Texture detail by screen size (tileset.tex_lod): the halving of the decoded pixels the tile needs now,
+    noted in payload["tex_written"] = (width written, full width, image index) when below full resolution."""
+    levels, need = ip.get("mips"), payload.get("tex_need")
+    if not levels or need is None:
+        return ip
+    from ..tileset import tex_lod
+    i = tex_lod.pick(int(ip["w"]), levels, need)
+    if i == 0:
+        return ip
+    w, h, px = levels[i - 1]
+    payload["tex_written"] = (w, int(ip["w"]), image_index)
+    return {"kind": "pixels", "w": w, "h": h, "px": px}
 
 
 def write_pixels(img, ip: dict) -> bool:
@@ -1163,7 +1178,9 @@ def write_mesh_arrays(me, arr) -> None:
     me.polygons.add(arr["n_f"])
     me.polygons.foreach_set("loop_start", arr["loop_start"])
     me.attributes.new("UVMap", "FLOAT2", "CORNER").data.foreach_set("vector", arr["uv"])
-    if arr.get("cn") is not None:
+    if arr.get("vn") is not None:                        # one normal per vertex (mesh_arrays.POINT_NORMALS)
+        me.attributes.new("custom_normal", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", arr["vn"])
+    elif arr.get("cn") is not None:
         me.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", arr["cn"])
     me.update()
 
@@ -1222,7 +1239,7 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
         base = mat.node_tree.nodes.get(NODE_TAG + " Base")
         if base is not None and tuple(base.outputs[0].default_value) != col:
             base.outputs[0].default_value = col
-    elif own is not None and ip.get("kind") == "pixels" and write_pixels(own, ip):
+    elif own is not None and ip.get("kind") == "pixels" and write_pixels(own, _lod_pixels(payload, ip, ii)):
         data_names.append(own.name)                      # the pool image, the tile's now: goes with it
         if POOL_FREE_PROP in own:
             del own[POOL_FREE_PROP]
@@ -2287,6 +2304,8 @@ def _render_init(*_args):
     if threading.current_thread() is threading.main_thread():
         try:
             flush_render_visibility()
+            from ..ui import tex_full_res_all
+            tex_full_res_all()
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] render visibility: {e}")
 
@@ -2448,6 +2467,11 @@ def _save_pre(*_args):
         merge_tiles.split_everything()
     except Exception as e:                           # noqa: BLE001
         print(f"[3DTiles] splitting merged tiles: {e}")
+    try:                                             # ... and full-resolution textures (tileset.tex_lod)
+        from ..ui import tex_full_res_all
+        tex_full_res_all()
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] full-resolution textures: {e}")
     try:
         n = pack_pixel_images()
         if n:

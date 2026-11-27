@@ -37,8 +37,45 @@ def test_welded_arrays_with_seam_normals():
     a = p["mesh_arrays"]
     assert a["n_v"] == 6 and a["n_f"] == 4 and a["n_e"] == 9      # two quads sharing an edge, welded
     assert a["pos"].dtype == np.float32 and a["corner_vert"].dtype == np.int32 and len(a["uv"]) == 24
-    assert a["cn"] is not None and len(a["cn"]) == 36
+    # one normal per vertex (POINT_NORMALS): a flat quad pair, every corner of a vertex agrees: no copy
+    assert a["cn"] is None and a["vn"] is not None and len(a["vn"]) == 3 * a["n_v"]
     assert "ply" not in p                                         # no PLY file for a pooled mesh tile
+
+
+def test_point_normals_split_at_creases_only():
+    """A fold sharper than seam_normals.SHARP_DEG: the fold's vertices are copied (one normal per side); each
+    corner's normal is the per-corner normal it had before."""
+    V = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [2, 0, 1.5], [2, 1, 1.5]], np.float32)
+    F = np.array([[0, 1, 2], [0, 2, 3], [1, 4, 5], [1, 5, 2]], np.int32)
+    uv = V[:, :2] / 2.0
+    pay = {"verts": V, "faces": F, "uvs": uv[F.reshape(-1)], "normals": None, "colors": None, "points": False,
+           "materials": [{"name": "a", "image": 0}], "images": {0: {"kind": "pixels"}}}
+    mesh_arrays.configure(True)
+    seam_normals.configure(True)
+    weld.configure(True)
+    try:
+        p = finalize_payload(pay)
+    finally:
+        mesh_arrays.configure(False)
+        seam_normals.configure(False)
+        weld.configure(False)
+    a, cn = p["mesh_arrays"], p["corner_normals"]
+    assert a["n_v"] == 8                                          # the two fold vertices, twice
+    vn = a["vn"].reshape(-1, 3)
+    assert np.array_equal(vn[a["corner_vert"]], np.asarray(cn, np.float32))
+    old = mesh_arrays.POINT_NORMALS
+    mesh_arrays.POINT_NORMALS = False
+    try:
+        mesh_arrays.configure(True)
+        seam_normals.configure(True)
+        weld.configure(True)
+        q = finalize_payload(dict(pay, verts=V.copy(), faces=F.copy()))
+    finally:
+        mesh_arrays.POINT_NORMALS = old
+        mesh_arrays.configure(False)
+        seam_normals.configure(False)
+        weld.configure(False)
+    assert q["mesh_arrays"]["vn"] is None and q["mesh_arrays"]["n_v"] == 6
 
 
 def test_not_for_tiles_with_normals_or_without_texture():

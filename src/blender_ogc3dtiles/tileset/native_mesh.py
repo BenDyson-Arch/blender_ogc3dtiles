@@ -299,6 +299,9 @@ def _image_payload(cs, model, image_index: int):
             px = _asset_pixels(asset)
             out = None if px is None else {"name": name, "kind": "pixels", "w": int(px.shape[1]),
                                            "h": int(px.shape[0]), "px": pixels_rgba(px)}
+            from . import tex_lod
+            if out is not None and tex_lod.CONFIG["enabled"]:
+                out["mips"] = tex_lod.mips(px)    # halvings, for the texture detail by screen size
         if out is not None:
             return out
     # 1. original compressed bytes still in the buffer → pack as a file (fast). A PNG of PLY tiles is packed

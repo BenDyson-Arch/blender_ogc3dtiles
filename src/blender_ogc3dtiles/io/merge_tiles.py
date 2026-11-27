@@ -133,9 +133,10 @@ def _read(me):
     a[".corner_edge"].data.foreach_get("value", ce)
     uv = np.empty(n_c * 2, np.float32)
     a["UVMap"].data.foreach_get("vector", uv)
-    cn = np.empty(n_c * 3, np.float32)
-    a["custom_normal"].data.foreach_get("vector", cn)
-    return pos, ev, cv, ce, uv, cn, n_f
+    nattr = a["custom_normal"]
+    cn = np.empty(len(nattr.data) * 3, np.float32)       # per vertex (POINT) or per corner
+    nattr.data.foreach_get("vector", cn)
+    return pos, ev, cv, ce, uv, cn, n_f, nattr.domain
 
 
 def _merge_group(st, coll, root, gid, recs) -> bool:
@@ -145,8 +146,11 @@ def _merge_group(st, coll, root, gid, recs) -> bool:
     M0 = np.array(objs[0].matrix_world, np.float64)
     inv0 = np.linalg.inv(M0)
     parts = []
-    for o in objs:
-        pos, ev, cv, ce, uv, cn, n_f = _read(o.data)
+    raw = [_read(o.data) for o in objs]
+    point = all(r[7] == "POINT" for r in raw)
+    for o, (pos, ev, cv, ce, uv, cn, n_f, dom) in zip(objs, raw, strict=True):
+        if not point and dom == "POINT":                 # mixed domains: everything per corner
+            cn = cn.reshape(-1, 3)[cv].ravel()
         R = inv0 @ np.array(o.matrix_world, np.float64)
         P = pos.reshape(-1, 3).astype(np.float64) @ R[:3, :3].T + R[:3, 3]
         lin = R[:3, :3]
@@ -177,7 +181,7 @@ def _merge_group(st, coll, root, gid, recs) -> bool:
     me.attributes.new("material_index", "INT", "FACE").data.foreach_set("value", idx)
     me.attributes.new(TILE_ATTR, "INT", "FACE").data.foreach_set("value", idx)
     me.attributes.new("UVMap", "FLOAT2", "CORNER").data.foreach_set("vector", np.concatenate([p[4] for p in parts]))
-    me.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER").data.foreach_set(
+    me.attributes.new("custom_normal", "FLOAT_VECTOR", "POINT" if point else "CORNER").data.foreach_set(
         "vector", np.concatenate([p[5] for p in parts]))
     for o in objs:
         me.materials.append(o.data.materials[0])
