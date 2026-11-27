@@ -2106,9 +2106,11 @@ def _new_tile_hooks(scene, objs, mats):
     """Per-scene toggles that every newly built tile must honour."""
     props = scene.ogc3dtiles
     if getattr(props, "clip_materials", False):
-        from ..materials import apply_clip
-        for m in mats:
-            apply_clip(m)
+        from ..materials import apply_clip, clip_in_use
+        # else added to every tile when Alt+B first goes on
+        if clip_in_use():
+            for m in mats:
+                apply_clip(m)
     by_column = getattr(props, "meta_source", "COLUMN") == "COLUMN"
     if getattr(props, "read_metadata", False) or (not by_column and getattr(props, "meta_color", False)):
         from ..materials import apply_metadata, new_tiles_color, sync_metadata
