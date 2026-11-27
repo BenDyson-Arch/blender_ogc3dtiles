@@ -580,6 +580,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         else:
             return None                       # lines etc.: let the GLB path handle it
         if len(tris) == 0:
+            base += n                         # its vertices are in verts: the next faces start after them
             continue
         # drop degenerate / out-of-range triangles
         ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
