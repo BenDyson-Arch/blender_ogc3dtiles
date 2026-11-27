@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Tiles fill the view sooner and the viewport stays smoother while they stream.** Most of
+  Blender's time while tiles stream went to updating the scene, not to building tiles, and each
+  update costs about the same whatever it holds. Ready tiles now gather into batches, the scene is
+  updated once per step for all tilesets within what is left of the frame (60 fps while
+  navigating, 30 at rest), hidden tiles are hidden with the eye instead of being taken out of the
+  scene, and tiles hidden for a while are set aside in batches so that every update has fewer
+  objects to go through. These pay off once tiles reuse Blender objects instead of being created and
+  deleted one by one; until then they make each new tile's update dearer.
 - **Blender no longer stalls while tilesets with KTX2 textures stream.** Textures that cesium-native hands
   over decoded were written as PNG before going to Blender, 0.3 to 1.5 s each in a load thread that held
   Python's lock all along, so the viewport waited on every one of them. They now go as TIFF without
