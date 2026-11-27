@@ -2246,9 +2246,23 @@ def _tick_native(scene, props, st, now) -> bool:
         st["last_sig"] = view.signature
         st["last_sel_t"] = now
     s = st["stats"]
-    st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    queued = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    st["pending"] = queued + _in_flight(s, queued)
     st["main_wait"] = int(s.get("main_queue", 0))
     return changed
+
+
+def _in_flight(stats, queued) -> int:
+    """Tile loads under way (requested, decoding) besides the queues: cesium-native's queues only
+    hold loads not started yet, so with many loads allowed they are often empty while tiles are
+    still coming. From its load progress, loaded / (loaded + loading + queued) in %."""
+    p = float(stats.get("progress", 100.0) or 0.0)
+    if p >= 100.0:
+        return 0
+    if p <= 0.0:
+        return 1
+    loaded = int(stats.get("loaded", 0))
+    return max(1, int(round(loaded * (100.0 / p - 1.0))) - queued)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
