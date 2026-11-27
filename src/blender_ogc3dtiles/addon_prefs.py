@@ -148,6 +148,19 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Trimmed to this size, least recently used first, when the first stream of a "
                     "session starts. 0 = no cap. cesium-native also keeps at most 4096 responses",
         default=10.0, min=0.0, soft_max=200.0)
+    memory_cap: BoolProperty(
+        name="Memory Cap",
+        description="While Blender uses more memory than the Memory Budget, stream every tileset coarser (its "
+                    "Detail divided by a growing factor, shown in the status line) until it fits; detail comes "
+                    "back once the view has loaded well under it. Counts Blender's own memory (on a Mac with "
+                    "Apple silicon its whole footprint, GPU included; elsewhere plus an estimate of the tiles' "
+                    "GPU memory). Live",
+        default=True)
+    memory_budget_gb: FloatProperty(
+        name="Memory Budget (GB)",
+        description="The Memory Cap's budget. 0 = automatic: 60 % of this machine's memory (9.6 GB on a 16 GB "
+                    "Mac). Live",
+        default=0.0, min=0.0, soft_max=128.0)
     mapped_drives_as_unc: BoolProperty(
         name="Mapped drives as UNC",
         description="A tileset path on a mapped network drive (Z:), browsed to, typed or pasted: store its "
@@ -222,6 +235,13 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "built and first drawn (plus queue depths), for Save Load Timeline. Tile URLs are kept "
                     "without their query string (no API keys). Costs a little memory and a thread per request",
         default=False)
+    scale_lod_by_dpi: BoolProperty(
+        name="Scale Detail by Display Density",
+        description="Choose the 3D viewport's tiles for its size in interface pixels, not in the display's "
+                    "physical pixels (Retina and other high-density displays have 2x as many each way, which "
+                    "asks for about 4x the tiles), as CesiumJS and Cesium for Unreal do. Renders and render "
+                    "cameras keep their resolution. Live",
+        default=True)
     seam_normals: BoolProperty(
         name="Smooth Normals Across Seams",
         description="Tiles without normals of their own (Google Photorealistic, most photogrammetry): give every "
@@ -282,6 +302,15 @@ class OGC3DTilesPreferences(AddonPreferences):
         else:
             sub.label(text="Python-only build: the cesium-native wheel is downloaded from GitHub "
                            "(jo-chemla/cesium-native-python)", icon="URL")
+
+        # ── Memory ────────────────────────────────────────────────────────────
+        boxm = layout.box()
+        boxm.label(text="Memory", icon="MEMORY")
+        row = boxm.row(align=True)
+        row.prop(self, "memory_cap")
+        sub = row.row(align=True)
+        sub.active = self.memory_cap
+        sub.prop(self, "memory_budget_gb", text="Budget (GB, 0 = 60 % of RAM)")
 
         # ── Cache / library ───────────────────────────────────────────────────
         boxc = layout.box()
@@ -347,6 +376,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         row = body.row()
         row.active = self.direct_mesh
         row.prop(self, "share_vertices")
+        body.prop(self, "scale_lod_by_dpi")
         row = body.row(align=True)
         row.prop(self, "record_load_timeline")
         row.operator("ogc3dtiles.save_load_timeline", text="Save", icon="EXPORT")
