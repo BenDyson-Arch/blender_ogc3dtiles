@@ -5,9 +5,14 @@ Edit → Preferences → Add-ons → OGC 3D Tiles → Preferences
 
 Sections
   cesium-native status and install button, at the top
-  Cache / library, Place search, Beta features
-  Developer (folded) — backend choice, direct mesh, wheel source, backend timing comparison
-"""
+  Performance — direct mesh, build and download budgets, tile memory
+  Interface — the status line in the 3D viewport
+  Cache and libraries, Tokens and services (defaults for every tileset), Beta features
+  Developer (folded) — backend choice, wheel source, backend timing
+
+The Performance and cache settings are per machine (CPU, GPU, RAM, disk, network), so they live
+here and not in the .blend. Their scene properties of the same name (tileset/props.py) read them
+from here."""
 
 from __future__ import annotations
 
@@ -49,6 +54,26 @@ def _get_prefs(context):
 
 def _save_prefs(_self, context):
     context.preferences.is_dirty = True
+
+
+def _redraw_viewports():
+    try:
+        from .ui import viewport_status
+        viewport_status.redraw_viewports()
+    except Exception:          # noqa: BLE001
+        pass
+
+
+def _on_concurrent_requests(_self, context):
+    """Live, as the scene property it replaces: the running cesium-native streams change their
+    loads."""
+    try:
+        from .tileset import props as _props
+        scene_props = getattr(context.scene, "ogc3dtiles", None)
+        if scene_props is not None:
+            _props._on_concurrent_requests(scene_props, context)
+    except Exception:          # noqa: BLE001
+        pass
 
 
 class OGC3DTilesPreferences(AddonPreferences):
@@ -103,7 +128,7 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "downloaded and pip-installed into Blender's Python",
         default="jo-chemla/cesium-native-python",
     )
-    # ── Place search (Scene Origin > Search place) ────────────────────────────
+    # ── Place search (Location > Change… > Search for a Place) ────────────────────────────
     photon_url: StringProperty(
         name="Photon geocoder",
         description="Photon search endpoint (OpenStreetMap places; komoot's public instance or "
@@ -185,7 +210,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         default=False)
     beta_material_controls: BoolProperty(
         name="Material controls",
-        description="Relight sliders in the Nodes: Material panel, gold transfer included. Off, the "
+        description="Relight sliders in Appearance > Shading, gold transfer included. Off, the "
                     "shared 'OGC3D Relight' node group is the place to edit them",
         default=False)
     direct_mesh: BoolProperty(
@@ -200,6 +225,78 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "its tileset, and only takes its own image (about 5 ms less per tile). Off = build and "
                     "dress every material node by node, to compare or to work around a tile it gets wrong",
         default=True)
+    # ── Performance: per machine. tileset/props.py reads them through scene properties of the same
+    # name ──
+    imports_per_tick: IntProperty(
+        name="Imports per Tick",
+        description="Tiles built per 50 ms tick of the streaming loop (update and draw of the "
+                    "viewport): lower keeps the UI smoother while loading, higher fills the view "
+                    "faster. Converged renders wait for every tile whatever it is. Live",
+        default=4, min=1, max=16)
+    nav_build_ms: FloatProperty(
+        name="Build ms While Navigating",
+        description="While the view moves (and 0.3 s after), tile building gets this many "
+                    "milliseconds per tick instead of the Imports per Tick budget, so orbiting "
+                    "stays fluid; loading catches up once the view rests. 0 = no change. Live",
+        default=8.0, min=0.0, max=200.0)
+    max_elements_m: FloatProperty(
+        name="Max Points / Vertices (M)",
+        description="Beta. Cap, in millions, on the points and mesh vertices shown, all tilesets "
+                    "together. Over it, every tileset is streamed coarser (its SSE is multiplied) "
+                    "until "
+                    "the view fits; detail returns when there is room. 0 = no cap. Live",
+        default=0.0, min=0.0, soft_max=100.0, step=50, precision=1)
+    max_concurrent_requests: IntProperty(
+        name="Concurrent Requests",
+        description="Tiles requested at once, per tileset. cesium-native: tile loads in flight "
+                    "(download and decoding), live; 20 is its own default. Python backend: "
+                    "parallel downloads, applied at the next Start",
+        default=20, min=1, max=64, update=_on_concurrent_requests)
+    native_cache_mb: IntProperty(
+        name="cesium-native Cache (MB)",
+        description="Not a cap on what is shown. cesium-native only uses it to decide how "
+                    "many tiles to keep once they are no longer shown, so that returning to "
+                    "a view is instant. Tiles in view are never dropped, even far over the "
+                    "limit. Counts cesium-native's own copy in RAM, not Blender's meshes or "
+                    "GPU memory. Applies at the next Start",
+        default=512, min=0, soft_max=8192)
+    max_loaded_tiles: IntProperty(
+        name="Max Tiles per Tileset",
+        description="Pure Python backend: evict least-recently-wanted hidden tiles beyond this "
+                    "count",
+        default=500, min=10, max=5000)
+    use_disk_cache: BoolProperty(
+        name="Disk Cache",
+        description="Keep downloaded tiles in the cache folder, so coming back to a place is fast. "
+                    "Applies at the next Start",
+        default=True)
+    show_viewport_status: BoolProperty(
+        name="Show Status in Viewport",
+        description="While tiles stream, a line under the 3D viewport's info text (top left) says "
+                    "how many "
+                    "are loaded and loading, and shows errors; hidden with the viewport's overlays "
+                    "or "
+                    "Text Info",
+        default=True, update=lambda _self, _context: _redraw_viewports())
+    default_ion_token: StringProperty(
+        name="Cesium ion Token",
+        description="Cesium ion access token for ion tilesets and ion raster overlays that have "
+                    "none of "
+                    "their own. Kept in your preferences, not in the .blend file; only sent to "
+                    "Cesium ion",
+        subtype="PASSWORD", default="")
+    google_maps_key: StringProperty(
+        name="Google Maps API Key",
+        description="Map Tiles API key: added as key= to a Google Photorealistic 3D Tiles URL "
+                    "(tile.googleapis.com) that has none, and used by Google raster overlays "
+                    "without a "
+                    "key of their own. Kept in your preferences, not in the .blend file",
+        subtype="PASSWORD", default="")
+    bing_maps_key: StringProperty(
+        name="Bing Maps Key",
+        description="Key of Bing Maps raster overlays that have none of their own. Kept in your "
+                    "preferences, not in the .blend file",
+        subtype="PASSWORD", default="")
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -252,16 +349,39 @@ class OGC3DTilesPreferences(AddonPreferences):
             sub.label(text="Python-only build: the cesium-native wheel is downloaded from GitHub "
                            "(jo-chemla/cesium-native-python)", icon="URL")
 
+        # ── Performance: per machine (CPU, GPU, RAM, network), so here and not in the .blend ──
+        boxf = layout.box()
+        boxf.label(text="Performance", icon="PREFERENCES")
+        col = boxf.column()
+        col.prop(self, "direct_mesh", text="Direct Mesh (numpy)")
+        col.separator()
+        col.prop(self, "imports_per_tick")
+        col.prop(self, "nav_build_ms")
+        col.prop(self, "max_elements_m", text="Max Points / Vertices (M, Beta)")
+        col.prop(self, "max_concurrent_requests")
+        if ok and self.traversal_backend != "PYTHON":
+            col.prop(self, "native_cache_mb")
+        if self.traversal_backend == "PYTHON" or not ok:
+            col.prop(self, "max_loaded_tiles", text="Max Tiles per Tileset (Python)")
+
+        # ── Interface ──────────────────────────────────────────────────────────
+        boxi = layout.box()
+        boxi.label(text="Interface", icon="WINDOW")
+        boxi.column().prop(self, "show_viewport_status")
+
         # ── Cache / library ───────────────────────────────────────────────────
         boxc = layout.box()
-        boxc.label(text="Cache, local tilesets, library", icon="FILE_CACHE")
+        boxc.label(text="Cache, Local Tilesets, Libraries", icon="FILE_CACHE")
         col = boxc.column()
+        row = col.row(align=True)
+        row.prop(self, "use_disk_cache")
+        row.operator("ogc3dtiles.clear_cache", text="", icon="TRASH")
         col.prop(self, "cache_dir", text="Cache Folder")
         row = col.row(align=True)
         row.prop(self, "cache_max_gb", text="Size Cap (GB)")
         row.operator("ogc3dtiles.cache_trim", text="", icon="BRUSH_DATA")
-        col.prop(self, "cache_network_files")
-        col.prop(self, "mapped_drives_as_unc")
+        col.prop(self, "cache_network_files", text="Cache Files on Network Shares")
+        col.prop(self, "mapped_drives_as_unc", text="Mapped Drives as UNC")
         row = col.row(align=True)
         row.prop(self, "library_files", text="Libraries")
         row.operator("ogc3dtiles.library_add_file", text="", icon="FILEBROWSER")
@@ -277,38 +397,43 @@ class OGC3DTilesPreferences(AddonPreferences):
             sub.alignment = "RIGHT"
             sub.operator("ogc3dtiles.library_edit", text="Edit", icon="GREASEPENCIL").path = p
 
-        # ── Place search ───────────────────────────────────────────────────────
+        # ── Tokens and online services ────────────────────────────────────────
         boxp = layout.box()
-        boxp.label(text="Place search (Scene Origin)", icon="VIEWZOOM")
+        boxp.label(text="Tokens and Services", icon="URL")
         col = boxp.column()
-        col.prop(self, "photon_url", text="Geocoder")
+        col.prop(self, "default_ion_token")
+        col.prop(self, "google_maps_key")
+        col.prop(self, "bing_maps_key")
+        sub = col.row()
+        sub.active = False
+        sub.label(text="Used by every tileset and overlay whose own field is empty", icon="INFO")
+        col.prop(self, "photon_url", text="Place Search Geocoder")
         col.prop(self, "terrain_tiles_url", text="Terrain Tiles")
         col.prop(self, "geoid_url", text="Geoid Grid")
-        boxp.prop(self, "aggregate_server", text="3dtiled Server")
+        col.prop(self, "aggregate_server", text="3dtiled Server")
 
         # ── Beta features ──────────────────────────────────────────────────────
         boxb = layout.box()
-        boxb.label(text="Beta features", icon="EXPERIMENTAL")
+        boxb.label(text="Beta Features", icon="EXPERIMENTAL")
         col = boxb.column()
-        col.prop(self, "beta_material_controls")
-        col.prop(self, "beta_terrain_blend")
-        col.prop(self, "beta_phases")
+        col.prop(self, "beta_material_controls", text="Material Controls")
+        col.prop(self, "beta_terrain_blend", text="Blend with Terrain")
+        col.prop(self, "beta_phases", text="Phases Timeline")
         sub = col.row()
         sub.active = self.beta_phases
-        sub.prop(self, "beta_phase_strokes")
+        sub.prop(self, "beta_phase_strokes", text="Phases from Strokes")
 
-        # ── Developer, folded: backend choice, mesh path, wheel source, profiling ──
+        # ── Developer, folded: backend choice, wheel source, profiling ──
         head, body = layout.panel("ogc3d_prefs_developer", default_closed=True)
         head.label(text="Developer", icon="SCRIPT")
         if body is None:
             return
         body.prop(self, "traversal_backend", text="Backend")
-        body.prop(self, "direct_mesh")
-        body.prop(self, "material_templates")
+        body.prop(self, "material_templates", text="Tile Materials from a Template")
         if wheel_install:
-            body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
+            body.prop(self, "cesium_wheel_repo", text="Wheel Release Repo")
             row = body.row(align=True)
-            row.prop(self, "cesium_install_path", text="Source dir")
+            row.prop(self, "cesium_install_path", text="Source Dir")
             row.operator("ogc3dtiles.install_cesium", icon="TOOL_SETTINGS", text="Build")
         body.prop(self, "show_perf_compare")
         if self.perf_samples > 0:

@@ -240,7 +240,35 @@ def item_url(item, post: bool = False) -> str:
         return u or (f"aggregate:{value}" if value else "")   # not sent yet: Start sends it
     if kind == "ION":
         return f"ion://{item.ion_asset_id}" if item.ion_asset_id > 0 else ""
-    return resolve_url(item.url)
+    return with_google_key(resolve_url(item.url))
+
+
+GOOGLE_TILES_HOST = "tile.googleapis.com"
+
+
+def is_google_url(url: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(url.strip()).hostname == GOOGLE_TILES_HOST
+    except ValueError:
+        return False
+
+
+def has_url_key(url: str) -> bool:
+    from urllib.parse import parse_qs, urlsplit
+    return bool(parse_qs(urlsplit(url).query).get("key"))
+
+
+def with_google_key(url: str) -> str:
+    """Google Photorealistic 3D Tiles take their API key as the URL's ``key=``: a URL without one
+    gets the preferences' Google Maps API key (only that host ever gets it)."""
+    if not is_google_url(url) or has_url_key(url):
+        return url
+    key = (addon_pref("google_maps_key", "") or "").strip()
+    if not key:
+        return url
+    from urllib.parse import quote
+    return url + ("&" if "?" in url else "?") + "key=" + quote(key, safe="")
 
 
 def resolve_url(url: str) -> str:
@@ -263,7 +291,13 @@ def item_token(item, props) -> str:
     url = item_url(item)
     if not _is_ion_url(url):
         return ""
-    return item.ion_token.strip() or props.cesium_ion_token.strip()
+    return item.ion_token.strip() or props.cesium_ion_token.strip() or _default_ion_token()
+
+
+def _default_ion_token() -> str:
+    """Preferences > Tokens and Services: the token of ion entries that have none (the scene's
+    own field, from older versions, still comes first)."""
+    return (addon_pref("default_ion_token", "") or "").strip()
 
 
 def overlays_live_toggle(scene, item) -> None:
@@ -336,11 +370,23 @@ def _overlay_specs(item, only=None) -> list:
             continue
         if not ov.uid:
             ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
-        specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url, "key": ov.key,
+        specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url, "key": overlay_key(ov),
                       "layer": ov.layer, "style": ov.style, "matrix_set": ov.matrix_set,
                       "image_format": ov.image_format, "min_level": ov.min_level,
                       "max_level": ov.max_level, "detail_px": ov.detail_px})
     return specs
+
+
+OVERLAY_KEY_PREFS = {"ION": "default_ion_token", "BING": "bing_maps_key",
+                     "GOOGLE": "google_maps_key"}
+
+
+def overlay_key(ov) -> str:
+    """The overlay's own key, else the preferences' key of its service."""
+    own = (ov.key or "").strip()
+    if own or ov.kind not in OVERLAY_KEY_PREFS:
+        return own
+    return (addon_pref(OVERLAY_KEY_PREFS[ov.kind], "") or "").strip()
 
 
 def _overlay_alpha_lookup(props):
@@ -3581,8 +3627,9 @@ def register():
     _refresh_cesium_status()
     for cls in _classes:
         bpy.utils.register_class(cls)
-    from . import extras
+    from . import extras, viewport_status
     extras.register()
+    viewport_status.register()
     if not bpy.app.background and not bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.register(_eye_tick, first_interval=1.0, persistent=True)
     if _clip_depsgraph_watch not in bpy.app.handlers.depsgraph_update_post:
@@ -3619,7 +3666,8 @@ def unregister():
                 dm.shutdown()
             except Exception:
                 pass
-    from . import extras
+    from . import extras, viewport_status
+    viewport_status.unregister()
     extras.unregister()
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)
