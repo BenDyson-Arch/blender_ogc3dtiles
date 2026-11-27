@@ -328,27 +328,67 @@ def make_network_file_accessor(cs, inner):
 # releases the GIL). Each thread's curl handle keeps its connection (keep-alive, measured: one TLS handshake
 # per thread, then reused). Measured with a 300 ms round trip, 38 KB responses: 32 requests/s on 10 threads,
 # 165 on 64.
+# The pool follows the loads the tilesets allow (gnply.12): at least NETWORK_THREADS, more when Concurrent
+# Requests (and raster overlays) ask for more, up to NETWORK_THREADS_MAX. Throughput is threads / round trip
+# (measured with a 300 ms round trip: 191 requests/s on 64 threads, 634 on 256), so a pool smaller than the
+# loads in flight caps them. Resizing makes a new pool for the requests from then on; the old one is shut
+# down once its last request is answered, so no idle threads are kept.
 NETWORK_THREADS = 64
+NETWORK_THREADS_MAX = 512
 
 
-def _bridge(future, promise):
+def network_threads_for(demand: int) -> int:
+    """Threads for ``demand`` requests in flight: never fewer than NETWORK_THREADS, never more than MAX."""
+    return max(NETWORK_THREADS, min(NETWORK_THREADS_MAX, int(demand)))
+
+
+class _NetPool:
+    """A task processor of its own for the requests, and the AsyncSystem on it."""
+
+    def __init__(self, aio, threads):
+        self.threads = int(threads)
+        self.tp = aio.NativeTaskProcessor(self.threads)
+        self.system = aio.AsyncSystem(self.tp)
+        self.inflight = 0
+        self.retired = False
+        self.lock = threading.Lock()
+
+    def done(self):
+        with self.lock:
+            self.inflight -= 1
+            last = self.retired and self.inflight == 0
+        if last:
+            self.shutdown()
+
+    def shutdown(self):
+        # off the calling thread: shutdown() joins the pool's threads (all idle by now)
+        threading.Thread(target=self.tp.shutdown, name="ogc3d-net-retire", daemon=True).start()
+
+
+def _bridge(future, promise, pool=None):
     try:
         promise.resolve(future.wait())
     except Exception as exc:      # noqa: BLE001
         promise.reject(str(exc))
+    finally:
+        if pool is not None:
+            pool.done()
 
 
 def make_network_threads_accessor(cs, inner, threads=NETWORK_THREADS):
-    """``inner`` (the curl accessor) with its requests on ``threads`` threads of their own."""
+    """``inner`` (the curl accessor) with its requests on ``threads`` threads of their own; ``resize(n)``
+    changes the pool live (see above)."""
     aio = cs.async_
-    tp = aio.NativeTaskProcessor(int(threads))
-    net_system = aio.AsyncSystem(tp)
+    state = {"pool": _NetPool(aio, network_threads_for(threads))}
 
     class NetworkThreads(aio.IAssetAccessor):
         def get(self, async_system, url, headers):
-            future = inner.get(net_system, url, headers)
+            pool = state["pool"]
+            with pool.lock:
+                pool.inflight += 1
+            future = inner.get(pool.system, url, headers)
             promise = async_system.create_promise_asset_request()
-            threading.Thread(target=_bridge, args=(future, promise), daemon=True).start()
+            threading.Thread(target=_bridge, args=(future, promise, pool), daemon=True).start()
             return promise.future
 
         def request(self, async_system, verb, url, headers, payload):
@@ -357,6 +397,25 @@ def make_network_threads_accessor(cs, inner, threads=NETWORK_THREADS):
         def tick(self):
             inner.tick()
 
+        def threads(self) -> int:
+            return state["pool"].threads
+
+        def resize(self, demand) -> int:
+            """Main thread: a pool of network_threads_for(demand) threads for the requests from now on."""
+            n = network_threads_for(demand)
+            old = state["pool"]
+            if n == old.threads:
+                return n
+            new = _NetPool(aio, n)
+            _KEEP.extend((new.tp, new.system))     # cesium-native may still hold futures of the pool
+            state["pool"] = new
+            with old.lock:
+                old.retired = True
+                idle = old.inflight == 0
+            if idle:
+                old.shutdown()
+            return n
+
     accessor = NetworkThreads()
-    _KEEP.extend((accessor, tp, net_system))     # alive as long as cesium-native may call them
+    _KEEP.extend((accessor, state["pool"].tp, state["pool"].system))   # alive as long as cesium-native may call
     return accessor

@@ -158,6 +158,12 @@ class _GlbPreparer:
 
     # worker thread -------------------------------------------------------
     def prepare_in_load_thread(self, async_system, tlr, transform):
+        rt = self._prepare_timed(async_system, tlr, transform)
+        if rt is not None:
+            self._owner._note_worker_done()
+        return rt
+
+    def _prepare_timed(self, async_system, tlr, transform):
         from . import timeline
         if not timeline.on():
             return self._prepare_in_load_thread(async_system, tlr, transform)
@@ -303,6 +309,19 @@ class _GlbPreparer:
             if not self._owner._links_warned:
                 self._owner._links_warned = True
                 print("[3DTiles/native] parent of %s: %r" % (load_result.key, exc))
+        try:                                  # its ancestors, by tile id (the UI shows families together)
+            tid = tile.tile_id_string
+            if tid:
+                self._owner.key_of_tid[tid] = load_result.key
+            chain, up, hops = [], tile.parent, 0
+            while up is not None and hops < 64:
+                t = up.tile_id_string
+                if t:
+                    chain.append(t)
+                up, hops = up.parent, hops + 1
+            self._owner.tile_ancestors[load_result.key] = tuple(chain)
+        except Exception:                     # noqa: BLE001
+            pass
         try:                                  # where the tile sits in the hierarchy
             level, up = 0, tile.parent
             while up is not None and level < 64:
@@ -327,7 +346,7 @@ class _GlbPreparer:
         if rt is not None:
             from . import timeline
             timeline.add("free", rt.key)
-            self._owner.tile_info.pop(rt.key, None)
+            self._owner.tile_info.pop(rt.key, None)     # (tile_ancestors stays: the hierarchy does not change)
             self._owner.tile_volumes.pop(rt.key, None)
             self._owner.tile_dataset.pop(rt.key, None)
             self._owner.tile_boxes.pop(rt.key, None)
@@ -683,6 +702,24 @@ def _make_overlay(cs, spec):
 
 
 _SHARED = {}          # cache_dir → (task_processor, async_system, accessor)
+_NET = {}             # cache_dir → the network-threads accessor below it (asset_fixes, resize())
+_NET_DEMAND = {}      # cache_dir → {backend id: requests it may have in flight}
+OVERLAY_LOADS = 20    # raster overlay tiles in flight per overlay (cesium-native's own default)
+
+
+def _net_demand(key, owner, n):
+    """A tileset's requests in flight (``n``; 0 when it stops): the shared network pool follows the sum."""
+    d = _NET_DEMAND.setdefault(key, {})
+    if n > 0:
+        d[owner] = int(n)
+    else:
+        d.pop(owner, None)
+    net = _NET.get(key)
+    if net is not None:
+        try:
+            net.resize(sum(d.values()))
+        except Exception as exc:      # noqa: BLE001
+            print(f"[3DTiles/native] network threads: {exc!r}")
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
 
@@ -728,7 +765,8 @@ def _shared_externals(cs, cache_dir, max_loads):
     except Exception as e:                  # noqa: BLE001
         print(f"[3DTiles] no certifi CA bundle: {e}")
     inner = cs.curl.CurlAssetAccessor(copts)
-    inner = asset_fixes.make_network_threads_accessor(cs, inner)   # requests off the decoding threads
+    inner = asset_fixes.make_network_threads_accessor(cs, inner, max_loads)   # requests off the decoding threads
+    _NET[key] = inner
     from . import timeline
     inner = timeline.make_net_accessor(cs, inner)      # load timeline: requests that went to the network
     if cache_dir:
@@ -757,6 +795,11 @@ class CesiumNativeBackend:
         self._max_sse = max_sse
         self.read_metadata = bool(read_metadata)
         self.tile_info = {}                     # tile key -> {column: value} (feature_meta.TILE_COLUMNS)
+        # the hierarchy, for the UI (ancestor_keys): tile key -> its ancestors' tile ids, nearest first, and
+        # tile id -> key; kept after a free (a tile's place never changes, a chain through unloaded tiles
+        # stays whole)
+        self.tile_ancestors = {}
+        self.key_of_tid = {}
         self.tile_volumes = {}                  # tile key -> volume_shape(), in ECEF
         self.tile_dataset = {}                  # tile key -> (external tileset URL, its centre in ECEF)
         self.tile_boxes = {}                    # tile key -> (centre, half axes as rows), in ECEF
@@ -769,6 +812,10 @@ class CesiumNativeBackend:
         self.direct_mesh = bool(direct_mesh)   # numpy -> bpy mesh instead of GLB re-import
         asset_fixes.NETWORK_FILE_CACHE[0] = bool(cache_network_files)
         self.on_main_thread_ready = None        # UI callback: ReadyTile -> bool (built now?)
+        # tiles waiting for the main thread, between updates (the UI batches them, see ready_estimate)
+        self._worker_done = 0
+        self._ready_at_update = 0
+        self._done_lock = threading.Lock()
         self.main_thread_ms = 12.0              # cesium-native main-thread load budget per tick
         self._max_dist = max_dist              # cesium-native culls by fog/frustum; kept for parity
         self._detail_falloff = detail_falloff
@@ -868,6 +915,7 @@ class CesiumNativeBackend:
             self._tileset = sel.Tileset(ext, int(u), ion_token, opts)
         else:
             self._tileset = sel.Tileset(ext, u, opts)
+        self._update_net_demand()
         for spec in options.get("overlays") or []:
             self.add_overlay(spec)
 
@@ -888,10 +936,12 @@ class CesiumNativeBackend:
             return False
         self._tileset.overlays.add(ov)
         self._overlays[spec["uid"]] = ov
+        self._update_net_demand()
         return True
 
     def remove_overlay(self, uid):
         ov = self._overlays.pop(uid, None)
+        self._update_net_demand()
         if ov is not None and self._tileset is not None:
             try:
                 self._tileset.overlays.remove(ov)
@@ -1045,6 +1095,7 @@ class CesiumNativeBackend:
             "progress": self._tileset.compute_load_progress(),
             "passes": len(passes),
         })
+        self._note_update(tot["main_queue"])
         return NativeViewResult(keys, to_unload, stats)
 
     def pop_ready(self):
@@ -1079,11 +1130,36 @@ class CesiumNativeBackend:
             if self._tileset is not None:
                 self._tileset.options.main_thread_loading_time_limit = ms
 
+    def ancestor_keys(self, key):
+        """Keys of the loaded-at-some-point ancestors of a tile, nearest first."""
+        kt = self.key_of_tid
+        return [kt[t] for t in self.tile_ancestors.get(key, ()) if t in kt]
+
+    def _note_worker_done(self):
+        with self._done_lock:                   # worker threads
+            self._worker_done += 1
+
+    def ready_estimate(self) -> int:
+        """Tiles cesium-native has finished on its workers and that wait for the main thread: the main-thread
+        queue at the last update plus those finished since (an estimate: a tile can be unloaded meanwhile)."""
+        with self._done_lock:
+            return self._ready_at_update + self._worker_done
+
+    def _note_update(self, main_queue):
+        with self._done_lock:
+            self._ready_at_update, self._worker_done = int(main_queue), 0
+
     def set_max_loads(self, n):
-        """Tile loads in flight at once (requests and decoding); read by cesium-native on every update."""
+        """Tile loads in flight at once (requests and decoding); read by cesium-native on every update. The
+        network threads follow (asset_fixes, "requests on their own threads")."""
         self._max_loads = int(n)
         if self._tileset is not None:
             self._tileset.options.maximum_simultaneous_tile_loads = self._max_loads
+            self._update_net_demand()
+
+    def _update_net_demand(self):
+        n = (self._max_loads + OVERLAY_LOADS * len(self._overlays)) if self._tileset is not None else 0
+        _net_demand(self._cache_dir or "", id(self), n)
 
     def set_max_sse(self, v):
         self._max_sse = v
@@ -1184,6 +1260,7 @@ class CesiumNativeBackend:
 
     def teardown(self):
         self._tileset = None
+        self._update_net_demand()        # 0: this tileset's share of the network threads goes
         for _ in range(3):
             self.tick()
         # task processor / async system / accessor are shared (see

@@ -73,3 +73,15 @@ def test_serve_file_etag_and_304(tmp_path):
     status2, _c, headers2, _d = serve_file(str(f), headers["ETag"])
     assert status2 == 200 and headers2["ETag"] != headers["ETag"]
     assert serve_file(str(tmp_path / "missing.json"), None)[0] == 404
+
+
+def test_network_threads_follow_the_loads_within_bounds():
+    from blender_ogc3dtiles.tileset.asset_fixes import (
+        NETWORK_THREADS,
+        NETWORK_THREADS_MAX,
+        network_threads_for,
+    )
+    assert network_threads_for(20) == NETWORK_THREADS          # never fewer than the gnply.11 pool
+    assert network_threads_for(256) == 256                      # Concurrent Requests at its maximum
+    assert network_threads_for(256 + 2 * 20) == 296             # plus two raster overlays
+    assert network_threads_for(10_000) == NETWORK_THREADS_MAX

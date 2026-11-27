@@ -418,8 +418,9 @@ def attach(obj, info, materials) -> None:
 # Only fresh pool objects are used, never evicted tiles: the tile hooks (clipping, relighting, x-ray, colour
 # correction) then meet a material exactly like a new tile's.
 POOL_PROP = "ogc3d_pool"
-POOL_TARGET = 128           # objects per pool key (each an object in the depsgraph): ~32 MB of 256 px images
-POOL_BATCH = 16             # made per tick (one relations rebuild each)
+POOL_TARGET = 64            # objects per pool key (each an object in the depsgraph, ~6 us per evaluation;
+                            # about two of the biggest at-rest batches of new tiles): ~16 MB of 256 px images
+POOL_BATCH = 32             # made per tick (one relations rebuild each)
 _pool = {}                        # (root name, collection name, normals variant, unlit) -> [object names]
 _wanted = set()                   # keys a build asked for: filled at rest
 POOL_STATS = {"hit": 0, "miss": 0, "made": 0}
