@@ -285,24 +285,52 @@ PREFER_DECODED = False      # textures as the pixels cesium-native decoded, neve
 
 
 def _image_payload(cs, model, image_index: int):
+    """The image as the main thread will take it. With pooled mesh tiles on, cesium-native's decoded
+    pixels come first, unconverted (``u8``), with the file form as ``file``: ``finalize_payload``
+    keeps the pixels for a tile the pool takes (written into the pool object's own image: no new
+    image, no relations rebuild) and the file for the others, which Blender reads faster that way
+    (measured, Blender 5.3, image made and decoded on the main thread, 1024 px: an uncompressed TIFF
+    1.05 ms, a JPEG 4.5 ms, a new image written from pixels 3.4 ms; into a pool image 3.1 ms)."""
+    img = model.images[image_index]
+    asset = _val(img.asset)
+    if PIXELS["enabled"] and asset is not None and int(asset.compressed_pixel_format) == 0 \
+            and int(asset.width) * int(asset.height) <= PIXELS_MAX:
+        px = _asset_pixels(asset)
+        if px is not None:
+            return {"name": img.name or f"image_{image_index}", "kind": "pixels",
+                    "w": int(px.shape[1]), "h": int(px.shape[0]), "u8": px,
+                    "file": lambda: _image_file_payload(cs, model, image_index)}
+    return _image_file_payload(cs, model, image_index)
+
+
+def _pixels_or_file(payload) -> None:
+    """Worker thread, after mesh_arrays: the images of a pooled tile become float pixels (and their
+    halvings, tileset.tex_lod); every other tile's take the file form (see _image_payload)."""
+    images = payload.get("images")
+    if not isinstance(images, dict):
+        return
+    pooled = payload.get("mesh_arrays") is not None
+    for k, ip in list(images.items()):
+        if not isinstance(ip, dict) or ip.get("kind") != "pixels" or "u8" not in ip:
+            continue
+        make_file = ip.pop("file", None)
+        alt = make_file() if (not pooled and make_file is not None) else None
+        if alt is not None:
+            images[k] = alt
+            continue
+        px = ip.pop("u8")
+        ip["px"] = pixels_rgba(px)
+        from . import tex_lod
+        if pooled and tex_lod.CONFIG["enabled"]:
+            ip["mips"] = tex_lod.mips(px)        # halvings, for the texture detail by screen size
+
+
+def _image_file_payload(cs, model, image_index: int):
     img = model.images[image_index]
     mime = (img.mime_type or "").lower()
     name = img.name or f"image_{image_index}"
     png_file = None
     asset = _val(img.asset)
-    # 0. cesium-native's decoded pixels, as they are: the main thread writes them into an image it
-    #    already has (the object pool's), which costs no new image and no relations rebuild
-    #    (io._build_pooled)
-    if PIXELS["enabled"] and asset is not None and int(asset.compressed_pixel_format) == 0 \
-            and int(asset.width) * int(asset.height) <= PIXELS_MAX:
-        px = _asset_pixels(asset)
-        if px is not None:
-            out = {"name": name, "kind": "pixels", "w": int(px.shape[1]), "h": int(px.shape[0]),
-                   "px": pixels_rgba(px)}
-            from . import tex_lod
-            if tex_lod.CONFIG["enabled"]:
-                out["mips"] = tex_lod.mips(px)    # halvings, for the texture detail by screen size
-            return out
     # 1. original compressed bytes still in the buffer → pack as a file (fast)
     if not PREFER_DECODED and img.buffer_view >= 0 and ("jpeg" in mime or "jpg" in mime or "png" in mime):
         try:
@@ -760,4 +788,6 @@ def finalize_payload(payload):
     seam_normals.prepare(payload)            # corner normals of a mesh without normals
     # pooled mesh tiles: arrays written straight into a mesh
     mesh_arrays.prepare(payload)
+    # pixels for a pooled tile, the file form for the others
+    _pixels_or_file(payload)
     return payload
