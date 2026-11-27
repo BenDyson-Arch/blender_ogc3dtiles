@@ -158,6 +158,12 @@ class _GlbPreparer:
 
     # worker thread -------------------------------------------------------
     def prepare_in_load_thread(self, async_system, tlr, transform):
+        rt = self._prepare_in_load_thread(async_system, tlr, transform)
+        if rt is not None:
+            self._owner._note_worker_done()     # one more tile waiting for the main thread
+        return rt
+
+    def _prepare_in_load_thread(self, async_system, tlr, transform):
         if self._retired:
             return None
         cs = self._owner._cs
@@ -754,6 +760,11 @@ class CesiumNativeBackend:
         self.direct_mesh = bool(direct_mesh)   # numpy -> bpy mesh instead of GLB re-import
         asset_fixes.NETWORK_FILE_CACHE[0] = bool(cache_network_files)
         self.on_main_thread_ready = None        # UI callback: ReadyTile -> bool (built now?)
+        # tiles waiting for the main thread, between updates (the UI batches them, see
+        # ready_estimate)
+        self._worker_done = 0
+        self._ready_at_update = 0
+        self._done_lock = threading.Lock()
         self.main_thread_ms = 12.0              # cesium-native main-thread load budget per tick
         self._max_dist = max_dist              # cesium-native culls by fog/frustum; kept for parity
         self._detail_falloff = detail_falloff
@@ -1030,6 +1041,7 @@ class CesiumNativeBackend:
             "progress": self._tileset.compute_load_progress(),
             "passes": len(passes),
         })
+        self._note_update(tot["main_queue"])
         return NativeViewResult(keys, to_unload, stats)
 
     def pop_ready(self):
@@ -1068,6 +1080,21 @@ class CesiumNativeBackend:
         """Keys of the loaded-at-some-point ancestors of a tile, nearest first."""
         kt = self.key_of_tid
         return [kt[t] for t in self.tile_ancestors.get(key, ()) if t in kt]
+
+    def _note_worker_done(self):
+        with self._done_lock:                   # worker threads
+            self._worker_done += 1
+
+    def ready_estimate(self) -> int:
+        """Tiles cesium-native has finished on its workers and that wait for the main thread: the
+        main-thread queue at the last update plus those finished since (an estimate: a tile can be
+        unloaded meanwhile)."""
+        with self._done_lock:
+            return self._ready_at_update + self._worker_done
+
+    def _note_update(self, main_queue):
+        with self._done_lock:
+            self._ready_at_update, self._worker_done = int(main_queue), 0
 
     def set_max_loads(self, n):
         """Tile loads in flight at once (requests and decoding); read by cesium-native on every update."""
