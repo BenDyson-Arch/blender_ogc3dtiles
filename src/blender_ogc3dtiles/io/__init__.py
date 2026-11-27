@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.12"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-gnply.13"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -973,7 +973,15 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     clock = ply_tiles.timer()
     if coll is None:
         coll = root.users_collection[0] if root.users_collection else ensure_collection(scene)
-    ply = ply_tiles.claim(payload) if ply_tiles.enabled() else None
+    arrays = payload.get("mesh_arrays")
+    if arrays is not None:                       # pooled mesh tiles: written into a pool object's mesh
+        r = _build_pooled(payload, None, key, scene, root, coll, matrix_rows, hidden,
+                          image_cache if image_cache is not None else {}, arrays=arrays)
+        if r is not None:
+            clock.done("mesh pool")
+            return r
+    # (a pooled mesh tile that found the pool empty is built as a new mesh: its PLY would be written here)
+    ply = ply_tiles.claim(payload) if ply_tiles.enabled() and arrays is None else None
     nrm, cols = payload.get("normals"), payload.get("colors")
     if ply is None:
         ply_tiles.discard(payload)
@@ -1141,10 +1149,29 @@ def _pool_image():
     return img
 
 
-def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, image_cache):
-    """A PLY tile from the object pool (``ply_tiles``, "object pool"): one material, textured (photogrammetry)
-    or a plain colour (terrain, raster overlays on top), nothing else. Returns (object name, data names) or
-    None (no pool object: the caller builds one)."""
+def write_mesh_arrays(me, arr) -> None:
+    """A pooled mesh tile's geometry (``tileset.mesh_arrays``): every array one attribute write (a memcpy);
+    edges and corner edges come from the worker, so ``update`` need not compute them."""
+    me.clear_geometry()
+    me.vertices.add(arr["n_v"])
+    me.attributes["position"].data.foreach_set("vector", arr["pos"])
+    me.edges.add(arr["n_e"])
+    me.attributes[".edge_verts"].data.foreach_set("value", arr["edge_verts"])
+    me.loops.add(arr["n_f"] * 3)
+    me.attributes[".corner_vert"].data.foreach_set("value", arr["corner_vert"])
+    me.attributes[".corner_edge"].data.foreach_set("value", arr["corner_edge"])
+    me.polygons.add(arr["n_f"])
+    me.polygons.foreach_set("loop_start", arr["loop_start"])
+    me.attributes.new("UVMap", "FLOAT2", "CORNER").data.foreach_set("vector", arr["uv"])
+    if arr.get("cn") is not None:
+        me.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", arr["cn"])
+    me.update()
+
+
+def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, image_cache, arrays=None):
+    """A PLY tile (or, with ``arrays``, a pooled mesh tile) from the object pool (``ply_tiles``, "object
+    pool"): one material, textured (photogrammetry) or a plain colour (terrain, raster overlays on top),
+    nothing else. Returns (object name, data names) or None (no pool object: the caller builds one)."""
     from mathutils import Matrix
 
     from . import ply_tiles
@@ -1156,16 +1183,29 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
     if payload.get("splats") or payload.get("points") or payload.get("features"):
         return None
     mp = mats[0]
-    obj = ply_tiles.pool_take(ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")),
-                                                 ply.get("weld") is not None, ply.get("overlays") or (),
-                                                 textured))
+    if arrays is not None:
+        pkey = ply_tiles.pool_key(root, coll, ply_tiles.MESH_KIND, bool(mp.get("unlit")), False, (), textured)
+    else:
+        pkey = ply_tiles.pool_key(root, coll, ply["normals"], bool(mp.get("unlit")), ply.get("weld") is not None,
+                                  ply.get("overlays") or (), textured)
+    obj = ply_tiles.pool_take(pkey)
+    if obj is None and not pkey[6]:
+        # empty pool: a few pool objects now (one relations rebuild, as a new object would cost) rather than
+        # an object of its own, which could not be recycled
+        ply_tiles.POOL_STATS["miss"] += 1
+        ply_tiles.pool_fill(scene, root, coll, ply["normals"] if arrays is None else ply_tiles.MESH_KIND,
+                            bool(mp.get("unlit")), pkey[4], n=ply_tiles.POOL_MISS_BATCH, textured=textured)
+        obj = ply_tiles.pool_take(pkey)
     if obj is None:
         ply_tiles.POOL_STATS["miss"] += 1
         return None
     ply_tiles.POOL_STATS["hit"] += 1
     me = obj.data
-    lo, hi = ply["bounds"]
-    me.vertices.foreach_set("co", [*lo, *hi])            # the bounds before the first evaluation (no update:
+    if arrays is not None:
+        write_mesh_arrays(me, arrays)
+    else:
+        lo, hi = ply["bounds"]
+        me.vertices.foreach_set("co", [*lo, *hi])        # the bounds before the first evaluation (no update:
     mat = me.materials[0]                                # the modifier replaces the mesh anyway)
     data_names = [me.name, mat.name]
     ii = mp.get("image")
@@ -1204,21 +1244,23 @@ def _build_pooled(payload, ply, key, scene, root, coll, matrix_rows, hidden, ima
     # named after its tile like any other: records hold object names, and a freed pool name is given to the
     # next pool object made
     obj.name = _short_name(key)
+    ply_tiles.note_taken(obj, pkey)                      # (recycled into this pool key when unloaded)
     obj["tile_url"] = key
     tile_meta = _tileset_metadata_import().by_content.get(key.split("?", 1)[0])
     if tile_meta:
         obj[TILE_META_PROP] = json.dumps(tile_meta, separators=(",", ":"))
     obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
-    mod = obj.modifiers.get(ply_tiles.PLY_MOD)
-    ng = mod.node_group
-    ids = {it.name: it.identifier for it in ng.interface.items_tree if getattr(it, "in_out", "") == "INPUT"}
-    _mod_input_set(mod, ids["Path"], ply["path"])
-    if ply.get("weld") is not None:
-        _mod_input_set(mod, ids["Weld Distance"], float(ply["weld"]))
-        _mod_input_set(mod, ids["Merge"], bool(ply.get("merge", True)))
-    obj[ply_tiles.PATH_PROP] = ply["path"]
-    obj[ply_tiles.COUNT_PROP] = (int(ply["n_v"]), int(ply["n_f"]))
-    obj.update_tag()
+    if arrays is None:
+        mod = obj.modifiers.get(ply_tiles.PLY_MOD)
+        ng = mod.node_group
+        ids = {it.name: it.identifier for it in ng.interface.items_tree if getattr(it, "in_out", "") == "INPUT"}
+        _mod_input_set(mod, ids["Path"], ply["path"])
+        if ply.get("weld") is not None:
+            _mod_input_set(mod, ids["Weld Distance"], float(ply["weld"]))
+            _mod_input_set(mod, ids["Merge"], bool(ply.get("merge", True)))
+        obj[ply_tiles.PATH_PROP] = ply["path"]
+        obj[ply_tiles.COUNT_PROP] = (int(ply["n_v"]), int(ply["n_f"]))
+        obj.update_tag()
     if getattr(scene.ogc3dtiles, "auto_relight", False):
         from ..materials import apply_relight
         apply_relight(mat)

@@ -38,7 +38,8 @@ GROUP_CAP = 64            # more corners than this at one position: dominant-dir
 CHUNK_PAIRS = 1 << 20     # matrix entries per batch (~20 MB of temporaries)
 NORMAL_QUANT = 32767.0
 
-CONFIG = {"enabled": False}
+CONFIG = {"enabled": False, "for_ply": True}   # for_ply: PLY tiles too (gnply.13; False: Blender's Weighted
+                                                # Normal on the main thread, gnply.8-12)
 
 
 def configure(enabled: bool) -> None:

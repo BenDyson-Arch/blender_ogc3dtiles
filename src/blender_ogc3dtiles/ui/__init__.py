@@ -1724,6 +1724,11 @@ def stream_tick(context) -> bool:
     _update_view(scene, props)
     loaded = pending = visible = 0
     tile_ms = 0.0
+    n_native = 0
+    # the frame's budget is shared by the native streams that load (_work_budget_ms divides it)
+    _state["n_loading"] = max(1, sum(1 for s_ in _state["streams"].values()
+                                     if s_.get("backend") is not None and s_.get("mode") == "native"
+                                     and s_.get("pending", 0) > 0))
     parts = []
     for st in _state["streams"].values():
         if st.get("datasets"):
@@ -1740,12 +1745,17 @@ def stream_tick(context) -> bool:
             t_tn = time.perf_counter()
             changed |= _tick_native(scene, props, st, now)
             tile_ms += (time.perf_counter() - t_tn) * 1000.0
+            n_native += 1
         else:
             changed |= _tick_python(scene, props, st, now)
         loaded += len(st["tiles"])
         pending += st.get("pending", 0)
         visible += len(st["render_keys"])
         parts.append(f"{st['name'][:14]} {len(st['render_keys'])}/{len(st['tiles'])}")
+    if n_native:
+        t_ev = time.perf_counter()
+        _evaluate_streams(context)
+        tile_ms += (time.perf_counter() - t_ev) * 1000.0
     if _state["streams"]:
         try:
             from .. import blend
@@ -1790,6 +1800,8 @@ POOL_REST_S = 0.5           # at rest: a batch every this often until the pool i
 POOL_MOVING_S = 0.5         # while the view moves: a batch at most this often, and only when running low
 POOL_MAX_BATCH = 64         # after misses (~0.3 ms per object made)
 UPKEEP_WAIT_S = 0.5         # pool batches and parking skip ticks busy with tiles, at most this long
+POOL_LEAD_S = 1.5           # the ready pool holds what the streams took in this long (_pool_target) ...
+POOL_TARGET_MAX = 128       # ... up to this many per key
 
 
 def _overlay_slots(root) -> list:
@@ -1812,24 +1824,51 @@ def _pool_upkeep(now, pending, moving=False, full=False) -> None:
     that found the pool empty (built new, a rebuild each tick they come) get a bigger batch at once: two
     objects per miss, up to POOL_MAX_BATCH."""
     from ..io import ply_tiles
-    if not ply_tiles.enabled():
+    if not ply_tiles.pooling():
         return
     misses = ply_tiles.POOL_STATS["miss"] - _state.get("pool_miss_seen", 0)
     if not misses and (full or now - _state.get("pool_t", 0.0) < (POOL_MOVING_S if moving else POOL_REST_S)):
         return
     _state["pool_miss_seen"] = ply_tiles.POOL_STATS["miss"]
+    target = _pool_target(now)
     batch = min(POOL_MAX_BATCH, ply_tiles.POOL_BATCH + 2 * max(0, misses))
     for root, coll, normals, unlit, weld, overlays, textured in ply_tiles.pool_wanted():
         key = ply_tiles.pool_key(root, coll, normals, unlit, weld, overlays, textured)
         have = ply_tiles.pool_size(key)
-        if have < (ply_tiles.POOL_TARGET // 2 if moving and not misses else ply_tiles.POOL_TARGET):
+        if have < (target // 2 if moving and not misses else target):
             _state["pool_t"] = now
+            want = min(target, have + batch)
+            if ply_tiles.reserve_size(key):            # recycled tiles parked: back in, nothing made
+                _rebuild_cause("pool_activate")
+                if ply_tiles.pool_activate(key, want - have) >= want - have:
+                    return
+                have = ply_tiles.pool_size(key)
             _rebuild_cause("pool_fill")
-            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld,
-                                n=min(ply_tiles.POOL_TARGET, have + batch),
+            ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld, n=want,
                                 overlays=overlays, slots=_overlay_slots(root) if overlays else (),
                                 textured=textured)
             return                                   # one batch per tick
+    if not moving and not pending and not full:
+        extra = ply_tiles.pool_trim()               # over POOL_CAP per key: deleted while nothing happens
+        if extra:
+            _rebuild_cause("pool_trim")
+            ply_tiles.delete_pool_objects(extra)
+
+
+def _pool_target(now) -> int:
+    """Ready pool objects per key: what the streams took in the last POOL_LEAD_S (an average of the take rate),
+    at least ply_tiles.POOL_TARGET, at most POOL_TARGET_MAX, so the pool grows ahead of churn at rest instead of
+    missing (a new object, a relations rebuild, in the tick that needs it)."""
+    from ..io import ply_tiles
+    taken = ply_tiles.POOL_STATS["taken"]
+    t0, n0 = _state.get("pool_rate_t", now), _state.get("pool_rate_n", taken)
+    if now - t0 >= 1.0:
+        rate = (taken - n0) / (now - t0)
+        _state["pool_rate"] = max(rate, 0.8 * _state.get("pool_rate", 0.0))   # rises at once, falls slowly
+        _state["pool_rate_t"], _state["pool_rate_n"] = now, taken
+    elif "pool_rate_t" not in _state:
+        _state["pool_rate_t"], _state["pool_rate_n"] = now, taken
+    return int(min(POOL_TARGET_MAX, max(ply_tiles.POOL_TARGET, _state.get("pool_rate", 0.0) * POOL_LEAD_S)))
 
 
 def _visibility_upkeep(now, pending, moving=False, full=False) -> None:
@@ -2073,6 +2112,8 @@ REST_FRAME_MS = 33.3        # at rest, while tiles fill: tick + draw at most thi
 MIN_BUDGET_MS = 2.0
 ACCUM_TILES = 24            # at rest: build when this many tiles are ready ...
 ACCUM_MAX_S = 0.1           # ... or the last update is this old
+BACKPRESSURE_QUEUE = 32     # main-thread queue above which loads in flight shrink in proportion (_loads_allowed)
+BACKPRESSURE_EMA = 0.2      # smoothing of that queue per tick
 UNPARK_MS = 0.4             # evaluation of one more parked tile shown again (its re-import, its visibility;
                             # measured on 5.3)
 UNPARK_MIN = 64             # parked tiles shown again per tick at least: every tick that shows one rebuilds
@@ -2136,6 +2177,7 @@ def _work_budget_ms(props, moving: bool) -> float:
     draw = _ftime["draw_ema"]
     target = FRAME_TARGET_MS if moving else REST_FRAME_MS
     head = full if (bpy.app.background or draw is None) else min(full, max(MIN_BUDGET_MS, target - draw))
+    head = max(MIN_BUDGET_MS, head / _state.get("n_loading", 1))      # shared by the streams that load
     nav = float(getattr(props, "nav_build_ms", 0.0))
     return min(head, nav) if moving and nav > 0 else head
 
@@ -2150,6 +2192,41 @@ def _build_share(st) -> float:
     """Of a tick's tile work, the part the builds may take: the rest is the evaluation of what they made
     (all of it in the background: no redraw to keep smooth there)."""
     return 1.0 if bpy.app.background else st.get("build_share", 0.6)
+
+
+def _evaluate_streams(context) -> None:
+    """One depsgraph evaluation for the new tiles of every native stream of this tick (an evaluation costs about
+    the same whatever it holds), each stream's build share set from its part of it."""
+    sts = [st for st in _state["streams"].values() if st.get("eval_pending") is not None]
+    if not sts:
+        return
+    if len(sts) == 1:
+        st = sts[0]
+        built, build_ms = st.pop("eval_pending")
+        t_ev = time.perf_counter()
+        _evaluate_new(context, st, built, build_ms)
+        _part(st, "evaluate", t_ev)
+        return
+    pend = [(st, *st.pop("eval_pending"), st.pop("built_keys", []), st.pop("unparked_keys", [])) for st in sts]
+    n = sum(b + len(u) for _st, b, _ms, _k, u in pend)
+    if not n or bpy.app.background:
+        return
+    t0 = time.perf_counter()
+    try:
+        dg = context.evaluated_depsgraph_get()
+    except Exception:                            # noqa: BLE001
+        return
+    eval_ms = (time.perf_counter() - t0) * 1000.0
+    from ..tileset import timeline
+    for st, built, build_ms, keys, unparked in pend:
+        part = eval_ms * (built + len(unparked)) / n
+        _part(st, "evaluate", 0.0, part / 1000.0)
+        if timeline.on() and (built or unparked):
+            timeline.add("eval", "", (part / 1000.0, [timeline.redact(k) for k in keys],
+                                      _eval_breakdown(dg, st, keys, unparked)))
+        if built:
+            share = build_ms / max(build_ms + part, 1e-3)
+            st["build_share"] = min(0.95, max(0.1, 0.7 * _build_share(st) + 0.3 * share))
 
 
 def _evaluate_new(context, st, built: int, build_ms: float) -> None:
@@ -2249,6 +2326,20 @@ def _in_flight(stats, queued) -> int:
     if p <= 0.0:
         return 1
     return max(1, int(round(loaded * (100.0 / p - 1.0))) - queued)
+
+
+def _loads_allowed(st, backend) -> int:
+    """Backpressure: tile loads in flight allowed now. When cesium-native's main-thread queue holds more than
+    BACKPRESSURE_QUEUE tiles the loads shrink in proportion (down to a quarter of Concurrent Requests): loads
+    far ahead of the main thread were mostly freed before they were built, or built for a view already gone
+    (Mac capture: 39 % of the loads never reached the main thread, 42 % were reloads). The queue is smoothed
+    (BACKPRESSURE_EMA) so one long update does not starve the network."""
+    full = int(getattr(backend, "_max_loads", 0) or 0)
+    q = float(st.get("stats", {}).get("main_queue", 0))
+    ema = st["bp_queue"] = q if "bp_queue" not in st else (1 - BACKPRESSURE_EMA) * st["bp_queue"] + BACKPRESSURE_EMA * q
+    if full <= 0 or ema <= BACKPRESSURE_QUEUE:
+        return full
+    return max(max(1, full // 4), int(full * BACKPRESSURE_QUEUE / ema))
 
 
 def _ready_to_batch(st, backend, now) -> bool:
@@ -2627,6 +2718,8 @@ def _tick_native(scene, props, st, now) -> bool:
     build_limit = max(0.5, budget * _build_share(st))
     if hasattr(backend, "set_main_thread_budget") and _state["origin_set"]:
         backend.set_main_thread_budget(build_limit)
+    if hasattr(backend, "throttle_loads"):
+        backend.throttle_loads(_loads_allowed(st, backend))
     t_work = time.perf_counter()
     import_s0, import_n0 = st.get("import_s", 0.0), st.get("import_n", 0)
     backend.tick()      # dispatches cesium-native main-thread work → builds tiles via callback
@@ -2653,6 +2746,9 @@ def _tick_native(scene, props, st, now) -> bool:
                 fit_clip_range(r)
 
     batch = []
+    recycled = 0
+    from ..io import ply_tiles
+    pooled = ply_tiles.pooling()
     live = st.setdefault("live", {})
     for key in backend.pop_freed():
         # a tile freed and loaded again in the same update is rebuilt (inside
@@ -2665,7 +2761,12 @@ def _tick_native(scene, props, st, now) -> bool:
         live.pop(key, None)
         rec = tiles.pop(key, None)
         if rec is not None:
-            batch.append((rec.holder, rec.data))
+            o = bpy.data.objects.get(rec.holder) if pooled else None
+            if o is not None and ply_tiles.recycle(o):
+                recycled += 1                        # back into the pool: no deletion, no relations rebuild
+                changed = True
+            else:
+                batch.append((rec.holder, rec.data))
             if st.get("octree") is not None:
                 st["octree"].unlink(key)
                 st.setdefault("vis_changed", set()).add(key)
@@ -2744,9 +2845,8 @@ def _tick_native(scene, props, st, now) -> bool:
         st["last_sel_t"] = now
     built = st.get("import_n", 0) - import_n0
     _part(st, "builds", 0.0, st.get("import_s", 0.0) - import_s0)
-    t_ev = time.perf_counter()
-    _evaluate_new(bpy.context, st, built, (st.get("import_s", 0.0) - import_s0) * 1000.0)
-    _part(st, "evaluate", t_ev)
+    # evaluated once for every stream at the end of stream_tick (_evaluate_streams)
+    st["eval_pending"] = (built, (st.get("import_s", 0.0) - import_s0) * 1000.0)
     s = st["stats"]
     queued = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
     st["pending"] = queued + _in_flight(s, queued) + st.get("vis_deferred", 0)

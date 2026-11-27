@@ -40,7 +40,7 @@ MIN_VERSION = (5, 2, 0)           # tested on 5.2 and 5.3 (Import PLY node, cust
 
 _dir = [None]
 _live = set()                     # files used by a tile object of this session
-STATS = {"ply": [0, 0.0], "mesh": [0, 0.0], "eligible_fallback": {}}
+STATS = {"ply": [0, 0.0], "mesh": [0, 0.0], "mesh pool": [0, 0.0], "eligible_fallback": {}}
 
 
 # ── availability, folder ──────────────────────────────────────────────────────
@@ -64,33 +64,44 @@ def enabled() -> bool:
 
 
 def configure() -> bool:
-    """At Start: PLY tiles on or off for this session's streams (the preference, read once like Direct mesh)."""
+    """At Start: PLY tiles and pooled mesh tiles on or off for this session's streams (the preferences, read
+    once like Direct mesh)."""
     from . import addon_pref
-    on = bool(addon_pref("ply_tiles", True) and addon_pref("direct_mesh", True) and available())
+    direct = bool(addon_pref("direct_mesh", True))
+    on = bool(addon_pref("ply_tiles", True) and direct and available())
     ply_payload.configure(on, session_dir() if on else None)
-    from ..tileset import native_mesh
-    native_mesh.PIXELS["enabled"] = on        # decoded pixels for the object pool's images
+    from ..tileset import mesh_arrays, native_mesh
+    mesh = bool(addon_pref("pooled_mesh_tiles", True) and direct)
+    mesh_arrays.configure(mesh)
+    native_mesh.PIXELS["enabled"] = on or mesh   # decoded pixels for the object pool's images
     reset_stats()
     cleanup()
     return on
+
+
+def pooling() -> bool:
+    """Tiles come from the object pool this session (PLY tiles, pooled mesh tiles)."""
+    from ..tileset import mesh_arrays
+    return enabled() or mesh_arrays.CONFIG["enabled"]
 
 
 # ── stats ─────────────────────────────────────────────────────────────────────
 def reset_stats() -> None:
     STATS["ply"] = [0, 0.0]
     STATS["mesh"] = [0, 0.0]
+    STATS["mesh pool"] = [0, 0.0]
     STATS["eligible_fallback"] = {}
 
 
 def record(kind, seconds) -> None:
-    if kind in ("ply", "mesh"):
+    if kind in ("ply", "mesh", "mesh pool"):
         STATS[kind][0] += 1
         STATS[kind][1] += seconds
 
 
 def stats_text() -> str:
     parts = []
-    for kind, label in (("ply", "PLY"), ("mesh", "mesh")):
+    for kind, label in (("ply", "PLY"), ("mesh pool", "pooled mesh"), ("mesh", "mesh")):
         n, s = STATS[kind]
         if n:
             parts.append(f"{label} {1000.0 * s / n:.2f} ms ×{n}")
@@ -418,12 +429,14 @@ def attach(obj, info, materials) -> None:
 # Only fresh pool objects are used, never evicted tiles: the tile hooks (clipping, relighting, x-ray, colour
 # correction) then meet a material exactly like a new tile's.
 POOL_PROP = "ogc3d_pool"
+MESH_KIND = "mesh"          # the "normals" of a pool key whose objects are pooled mesh tiles (no modifier)
 POOL_TARGET = 64            # objects per pool key (each an object in the depsgraph, ~6 us per evaluation;
                             # about two of the biggest at-rest batches of new tiles): ~16 MB of 256 px images
 POOL_BATCH = 32             # made per tick (one relations rebuild each)
 _pool = {}                        # (root name, collection name, normals variant, unlit) -> [object names]
 _wanted = set()                   # keys a build asked for: filled at rest
-POOL_STATS = {"hit": 0, "miss": 0, "made": 0}
+POOL_STATS = {"hit": 0, "miss": 0, "made": 0, "taken": 0, "from_reserve": 0, "recycled": 0, "not_recycled": 0}
+SIG_PROP = "ogc3d_pool_sig"     # signature() of a pool object as made: recycled only while it still matches
 
 
 def pool_key(root, coll, normals, unlit, weld=False, overlays=(), textured=True) -> tuple:
@@ -439,14 +452,113 @@ def pool_size(key=None) -> int:
 
 
 def pool_take(key):
-    """A pool object for this key, or None."""
+    """A pool object for this key, or None: a ready one (in the depsgraph, eye-hidden), else a parked one from
+    the reserve (recycled tiles that had left the depsgraph: back in it, one relations rebuild)."""
     _wanted.add(key)
-    names = _pool.get(key)
-    while names:
-        o = bpy.data.objects.get(names.pop())
-        if o is not None and POOL_PROP in o:
-            return o
+    POOL_STATS["taken"] += 1
+    for store, parked in ((_pool, False), (_reserve, True)):
+        names = store.get(key)
+        while names:
+            o = bpy.data.objects.get(names.pop())
+            if o is not None and POOL_PROP in o:
+                if parked:
+                    o.hide_viewport = False
+                    POOL_STATS["from_reserve"] += 1
+                return o
     return None
+
+
+# ── recycling ─────────────────────────────────────────────────────────────────
+# A tile cesium-native unloads goes back to the pool instead of being deleted (bpy.data.batch_remove, one
+# relations rebuild per tick that removes any, measured as the most frequent rebuild under churn): its object,
+# mesh, material and pool image are kept, its PLY file deleted. One that had left the depsgraph (parked) goes
+# to the reserve, taken when the ready pool is empty or moved back in batches at rest (pool_activate). Only
+# tiles whose material and modifiers are as the pool made them (no tile hook added nodes or modifiers since:
+# clipping, relighting, metadata colours, x-ray ...) are recycled; the others are deleted as before.
+POOL_MISS_BATCH = 8         # made at once when a build finds its pool empty
+POOL_CAP = 512              # pool objects per key, ready and reserve together: more are deleted at rest
+_reserve = {}               # key -> names of parked pool objects
+_taken = {}                 # tile object name -> its pool key
+
+
+def signature(o) -> str:
+    """What the tile hooks may change: the material's nodes, the object's modifiers."""
+    try:
+        mat = o.data.materials[0] if o.data is not None and len(o.data.materials) else None
+        nodes = sorted((n.bl_idname, bool(n.mute)) for n in mat.node_tree.nodes) if mat and mat.node_tree else []
+        return repr((nodes, [m.type for m in o.modifiers], bool(mat.use_backface_culling) if mat else None))
+    except (AttributeError, ReferenceError):
+        return ""
+
+
+def note_taken(o, key) -> None:
+    _taken[o.name] = key
+
+
+def recycle(o, sig_now=None) -> bool:
+    """Main thread: the tile object ``o`` back into the pool (see "recycling"). False: delete it instead."""
+    key = _taken.pop(o.name, None)
+    if key is None or o.get(SIG_PROP) is None:
+        return False
+    if (sig_now or signature(o)) != o[SIG_PROP]:
+        POOL_STATS["not_recycled"] += 1
+        return False
+    if len(_pool.get(key, ())) + len(_reserve.get(key, ())) >= POOL_CAP:
+        return False
+    path = o.get(PATH_PROP)
+    for prop in ("tile_url", "ogc3d_tile_metadata", PATH_PROP, COUNT_PROP):
+        if prop in o:
+            del o[prop]
+    release([path] if path else ())
+    from . import POOL_FREE_PROP, hide_new_tile
+    try:
+        mat = o.data.materials[0]
+        for n in mat.node_tree.nodes:
+            if n.type == "TEX_IMAGE" and n.image is not None:
+                n.image[POOL_FREE_PROP] = 1
+    except (AttributeError, IndexError, TypeError):
+        pass
+    o[POOL_PROP] = 1
+    o.name = "OGC3D pool"
+    hide_new_tile(o, True)
+    (_reserve if o.hide_viewport else _pool).setdefault(key, []).append(o.name)
+    POOL_STATS["recycled"] += 1
+    return True
+
+
+def reserve_size(key=None) -> int:
+    if key is not None:
+        return len(_reserve.get(key, ()))
+    return sum(len(v) for v in _reserve.values())
+
+
+def pool_activate(key, n) -> int:
+    """At rest: up to n parked reserve objects back into the depsgraph as ready pool objects (one relations
+    rebuild for the batch, instead of making new ones)."""
+    names = _reserve.get(key) or []
+    moved = 0
+    while names and moved < n:
+        o = bpy.data.objects.get(names.pop())
+        if o is None or POOL_PROP not in o:
+            continue
+        o.hide_viewport = False
+        _pool.setdefault(key, []).append(o.name)
+        moved += 1
+    return moved
+
+
+def pool_trim() -> list:
+    """Pool objects over POOL_CAP per key (ready pool first: it costs every evaluation), to delete."""
+    out = []
+    for store in (_pool, _reserve):
+        for key, names in store.items():
+            over = len(_pool.get(key, ())) + len(_reserve.get(key, ())) - POOL_CAP
+            while over > 0 and names:
+                o = bpy.data.objects.get(names.pop())
+                over -= 1
+                if o is not None and POOL_PROP in o:
+                    out.append(o)
+    return out
 
 
 def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET, overlays=(), slots=(),
@@ -459,9 +571,11 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET, over
     key = pool_key(root, coll, normals, unlit, weld, overlays, textured)
     names = _pool.setdefault(key, [])
     made = 0
-    ng = node_group(1, normals, weld, overlays)
+    mesh_tile = normals == MESH_KIND             # pooled mesh tiles: no modifier, the mesh is written on take
+    ng = None if mesh_tile else node_group(1, normals, weld, overlays)
     tid0 = min(overlays) if overlays else 0
-    ids = {item.name: item.identifier for item in ng.interface.items_tree if getattr(item, "in_out", "") == "INPUT"}
+    ids = {} if mesh_tile else {item.name: item.identifier for item in ng.interface.items_tree
+                                if getattr(item, "in_out", "") == "INPUT"}
     from . import _mod_input_set
     tmpl = _slot_template(unlit, slots, tid0, textured) if slots else None
     while len(names) < n:
@@ -487,14 +601,16 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET, over
         o.parent = root
         from mathutils import Matrix
         o.matrix_parent_inverse = Matrix.Identity(4)
-        mod = o.modifiers.new(PLY_MOD, "NODES")
-        mod.node_group = ng
-        mod.show_expanded = False
-        _mod_input_set(mod, ids["Material 0"], mat)
-        if wants_normals_mod(normals):
-            add_normals_mod(o)
+        if not mesh_tile:
+            mod = o.modifiers.new(PLY_MOD, "NODES")
+            mod.node_group = ng
+            mod.show_expanded = False
+            _mod_input_set(mod, ids["Material 0"], mat)
+            if wants_normals_mod(normals):
+                add_normals_mod(o)
         hide_new_tile(o, True, coll)
         o.select_set(False)
+        o[SIG_PROP] = signature(o)
         names.append(o.name)
         made += 1
     POOL_STATS["made"] += made
@@ -531,22 +647,40 @@ def _slot_template(unlit, slots, tid0, textured=True):
     return mat, main, texs
 
 
+def _with_data(objs) -> list:
+    """Pool objects plus their mesh, material and images (all theirs alone)."""
+    ids = []
+    for o in objs:
+        ids.append(o)
+        if o.data is not None:
+            ids.append(o.data)
+            for m in o.data.materials:
+                if m is not None:
+                    ids.append(m)
+                    ids.extend(n.image for n in (m.node_tree.nodes if m.node_tree else ())
+                               if n.type == "TEX_IMAGE" and n.image is not None)
+    return ids
+
+
+def delete_pool_objects(objs) -> int:
+    ids = _with_data([o for o in objs if o is not None])
+    if ids:
+        bpy.data.batch_remove(ids)
+    return len(objs)
+
+
 def pool_clear() -> int:
     """Delete every pool object (and its mesh and material)."""
-    ids = []
-    for names in _pool.values():
+    objs = []
+    for names in [*_pool.values(), *_reserve.values()]:
         for nm in names:
             o = bpy.data.objects.get(nm)
             if o is not None and POOL_PROP in o:
-                ids.append(o)
-                if o.data is not None:
-                    ids.append(o.data)
-                    for m in o.data.materials:
-                        if m is not None:
-                            ids.append(m)
-                            ids.extend(n.image for n in (m.node_tree.nodes if m.node_tree else ())
-                                       if n.type == "TEX_IMAGE" and n.image is not None)
+                objs.append(o)
+    ids = _with_data(objs)
     _pool.clear()
+    _reserve.clear()
+    _taken.clear()
     _wanted.clear()
     if ids:
         bpy.data.batch_remove(ids)
@@ -556,6 +690,8 @@ def pool_clear() -> int:
 def pool_forget() -> None:
     """A file was loaded: the names belong to the old one."""
     _pool.clear()
+    _reserve.clear()
+    _taken.clear()
     _wanted.clear()
 
 
@@ -569,7 +705,7 @@ def pool_wanted() -> list:
             _wanted.discard(key)
             _pool.pop(key, None)
             continue
-        normals = "free" if key[2] == "free" else key[2] == "True"
+        normals = key[2] if key[2] in ("free", MESH_KIND) else key[2] == "True"
         out.append((root, coll, normals, key[3], key[4], key[6], key[7]))
     return out
 
