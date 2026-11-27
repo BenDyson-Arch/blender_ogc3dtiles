@@ -653,6 +653,27 @@ def _make_overlay(cs, spec):
 
 
 _SHARED = {}          # cache_dir → (task_processor, async_system, accessor)
+_NET = {}             # cache_dir → the network-threads accessor below it (asset_fixes, resize())
+_NET_DEMAND = {}      # cache_dir → {backend id: requests it may have in flight}
+OVERLAY_LOADS = 20    # raster overlay tiles in flight per overlay (cesium-native's own default)
+
+
+def _net_demand(key, owner, n):
+    """A tileset's requests in flight (``n``; 0 when it stops): the shared network threads follow
+    the sum."""
+    d = _NET_DEMAND.setdefault(key, {})
+    if n > 0:
+        d[owner] = int(n)
+    else:
+        d.pop(owner, None)
+    net = _NET.get(key)
+    if net is not None:
+        try:
+            net.resize(sum(d.values()))
+        except Exception as exc:      # noqa: BLE001
+            print(f"[3DTiles/native] network threads: {exc!r}")
+
+
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
 
@@ -698,6 +719,9 @@ def _shared_externals(cs, cache_dir, max_loads):
     except Exception as e:                  # noqa: BLE001
         print(f"[3DTiles] no certifi CA bundle: {e}")
     inner = cs.curl.CurlAssetAccessor(copts)
+    # requests off the decoding threads (asset_fixes, "requests on their own threads")
+    inner = asset_fixes.make_network_threads_accessor(cs, inner, max_loads)
+    _NET[key] = inner
     if cache_dir:
         # tilesets on a NAS: served with an ETag so the cache below keeps them
         inner = asset_fixes.make_network_file_accessor(cs, inner)
@@ -835,6 +859,7 @@ class CesiumNativeBackend:
             self._tileset = sel.Tileset(ext, int(u), ion_token, opts)
         else:
             self._tileset = sel.Tileset(ext, u, opts)
+        self._update_net_demand()
         for spec in options.get("overlays") or []:
             self.add_overlay(spec)
 
@@ -855,10 +880,12 @@ class CesiumNativeBackend:
             return False
         self._tileset.overlays.add(ov)
         self._overlays[spec["uid"]] = ov
+        self._update_net_demand()
         return True
 
     def remove_overlay(self, uid):
         ov = self._overlays.pop(uid, None)
+        self._update_net_demand()
         if ov is not None and self._tileset is not None:
             try:
                 self._tileset.overlays.remove(ov)
@@ -1047,10 +1074,18 @@ class CesiumNativeBackend:
                 self._tileset.options.main_thread_loading_time_limit = ms
 
     def set_max_loads(self, n):
-        """Tile loads in flight at once (requests and decoding); read by cesium-native on every update."""
+        """Tile loads in flight at once (requests and decoding); read by cesium-native on every
+        update. The network threads follow (asset_fixes, "requests on their own threads")."""
         self._max_loads = int(n)
         if self._tileset is not None:
             self._tileset.options.maximum_simultaneous_tile_loads = self._max_loads
+            self._update_net_demand()
+
+    def _update_net_demand(self):
+        n = 0
+        if self._tileset is not None:
+            n = self._max_loads + OVERLAY_LOADS * len(self._overlays)
+        _net_demand(self._cache_dir or "", id(self), n)
 
     def set_max_sse(self, v):
         self._max_sse = v
@@ -1151,6 +1186,7 @@ class CesiumNativeBackend:
 
     def teardown(self):
         self._tileset = None
+        self._update_net_demand()        # 0: this tileset's share of the network threads goes
         for _ in range(3):
             self.tick()
         # task processor / async system / accessor are shared (see

@@ -73,3 +73,72 @@ def test_serve_file_etag_and_304(tmp_path):
     status2, _c, headers2, _d = serve_file(str(f), headers["ETag"])
     assert status2 == 200 and headers2["ETag"] != headers["ETag"]
     assert serve_file(str(tmp_path / "missing.json"), None)[0] == 404
+
+
+def test_network_threads_follow_the_loads_within_bounds():
+    from blender_ogc3dtiles.tileset.asset_fixes import (
+        NETWORK_THREADS,
+        NETWORK_THREADS_MAX,
+        network_threads_for,
+    )
+    assert network_threads_for(20) == NETWORK_THREADS
+    assert network_threads_for(256) == 256                      # Concurrent Requests at its maximum
+    assert network_threads_for(256 + 2 * 20) == 296             # plus two raster overlays
+    assert network_threads_for(10_000) == NETWORK_THREADS_MAX
+
+
+class _Future:
+    def __init__(self):
+        self.value, self.error, self.done = None, None, False
+
+    def is_ready(self):
+        return self.done
+
+    def wait(self):
+        assert self.done, "wait() on a future that is not done would block"
+        if self.error:
+            raise RuntimeError(self.error)
+        return self.value
+
+
+class _Promise:
+    def __init__(self):
+        import threading
+        self.result = None
+        self.event = threading.Event()
+
+    def resolve(self, v):
+        self.result = ("ok", v)
+        self.event.set()
+
+    def reject(self, msg):
+        self.result = ("error", msg)
+        self.event.set()
+
+
+def test_waiters_hand_back_each_request_when_it_is_done_in_any_order():
+    import time
+
+    from blender_ogc3dtiles.tileset.asset_fixes import _Waiters
+    w = _Waiters(n=2, sweep_s=0.001)
+    done = []
+    futures = [_Future() for _ in range(50)]
+    promises = [_Promise() for _ in futures]
+    for i, (f, p) in enumerate(zip(futures, promises, strict=True)):
+        w.add(f, p, lambda i=i: done.append(i))
+    assert len(w.threads) == 2                   # a fixed pool, not a thread per request
+    slow = futures[0]                  # the oldest request stays open: no one waits behind it
+    for i, f in enumerate(futures[1:], 1):
+        f.value, f.error = i, ("boom" if i == 7 else None)
+        f.done = True
+    for p in promises[1:]:
+        assert p.event.wait(2.0)
+    assert not promises[0].event.is_set()
+    assert promises[3].result == ("ok", 3) and promises[7].result == ("error", "boom")
+    slow.value, slow.done = 0, True
+    assert promises[0].event.wait(2.0) and promises[0].result == ("ok", 0)
+    t0 = time.monotonic()
+    while len(done) < 50 and time.monotonic() - t0 < 2.0:
+        time.sleep(0.001)
+    assert sorted(done) == list(range(50)) and w.pending() == 0
+    assert len(w.threads) == 2
