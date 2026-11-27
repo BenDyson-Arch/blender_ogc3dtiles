@@ -297,8 +297,12 @@ def _image_payload(cs, model, image_index: int):
             and int(asset.width) * int(asset.height) <= PIXELS_MAX:
         px = _asset_pixels(asset)
         if px is not None:
-            return {"name": name, "kind": "pixels", "w": int(px.shape[1]), "h": int(px.shape[0]),
-                    "px": pixels_rgba(px)}
+            out = {"name": name, "kind": "pixels", "w": int(px.shape[1]), "h": int(px.shape[0]),
+                   "px": pixels_rgba(px)}
+            from . import tex_lod
+            if tex_lod.CONFIG["enabled"]:
+                out["mips"] = tex_lod.mips(px)    # halvings, for the texture detail by screen size
+            return out
     # 1. original compressed bytes still in the buffer → pack as a file (fast)
     if not PREFER_DECODED and img.buffer_view >= 0 and ("jpeg" in mime or "jpg" in mime or "png" in mime):
         try:

@@ -318,6 +318,21 @@ class _GlbPreparer:
             self._owner.tile_info[load_result.key] = tile_values(level, tile.geometric_error)
         except Exception as exc:              # noqa: BLE001
             print("[3DTiles/native] tile level of %s: %r" % (load_result.key, exc))
+        from . import tex_lod
+        images = (payload.get("images") or {}) if isinstance(payload, dict) else {}
+        if tex_lod.CONFIG["enabled"] and any(isinstance(ip, dict) and ip.get("mips")
+                                             for ip in images.values()):
+            # texture detail by screen size: what this tile needs now
+            try:
+                leaf = tex_lod.LEAF_FULL and (int(tile.child_count) == 0
+                                              or float(tile.geometric_error) <= 0.0)
+                sph = tex_lod.shape_sphere(self._owner.tile_volumes.get(load_result.key))
+                need = math.inf if leaf else tex_lod.need_px(sph, self._owner._lod_views)
+                payload["tex_need"] = need
+                self._owner._tile_ref[load_result.key] = tile     # until free_tile: for more texels
+            except Exception as exc:          # noqa: BLE001
+                payload.pop("tex_need", None)
+                print(f"[3DTiles/native] texture detail of {load_result.key}: {exc!r}")
         cb = self._owner.on_main_thread_ready
         if cb is not None:
             try:
@@ -337,6 +352,8 @@ class _GlbPreparer:
             self._owner.tile_volumes.pop(rt.key, None)
             self._owner.tile_dataset.pop(rt.key, None)
             self._owner.tile_boxes.pop(rt.key, None)
+            self._owner.tex_lod.pop(rt.key, None)
+            self._owner._tile_ref.pop(rt.key, None)
             with self._owner._lock:
                 self._owner._freed.append(rt.key)
             for p in [rt.glb_path] + list(rt.aux_files):
@@ -812,6 +829,14 @@ class CesiumNativeBackend:
         self._ds_groups = {}                    # frozenset of dataset URLs -> TilesetViewGroup
         self._globe = False                     # procedural ellipsoid tileset
         self._rendered = set()
+        # texture detail by screen size (tex_lod): key -> [width written, full width, image index,
+        # centre, radius] of the tiles written below full resolution; their cesium-native tile until
+        # free_tile; the views of the last update
+        self.tex_lod = {}
+        self._tile_ref = {}
+        self._lod_views = []
+        self._tex_up = []
+        self._tex_check_t = 0.0
         self._counter = 0
         self._tmpdir = tempfile.mkdtemp(prefix="ogc3dtiles_native_")
         self.last_error = None
@@ -1003,6 +1028,13 @@ class CesiumNativeBackend:
             return out
 
         views = [v for s in specs for v in spec_views(s)]
+        lv = []
+        for pos, _d0, _u0, _w, h, _hf, vf, orth, _fcs in specs:
+            if orth is not None:
+                lv.append((np.asarray(pos, np.float64), float(h), None, float(orth[1])))
+            else:
+                lv.append((np.asarray(pos, np.float64), float(h), math.tan(float(vf) / 2.0), None))
+        self._lod_views = lv
 
         def moved_views(M):
             return [v for s in specs for v in spec_views(s, M)]
@@ -1036,6 +1068,7 @@ class CesiumNativeBackend:
             print("[3DTiles/native] moved datasets: %r" % (exc,))
             passes = passes[:1]
         keys = []
+        lod_seen = []
         tot = {"tiles_visited": 0, "tiles_culled": 0, "to_render": 0, "worker_queue": 0, "main_queue": 0}
         for n, (vg, vs, only) in enumerate(passes):
             if self._ds_excluder is not None:
@@ -1048,6 +1081,8 @@ class CesiumNativeBackend:
                 rr = rc.render_resources
                 if isinstance(rr, ReadyTile):
                     keys.append(rr.key)
+                    if rr.key in self.tex_lod:
+                        lod_seen.append((rr.key, t))
             tot["tiles_visited"] += res.tiles_visited
             tot["tiles_culled"] += res.tiles_culled
             tot["to_render"] += len(res.tiles_to_render)
@@ -1056,6 +1091,8 @@ class CesiumNativeBackend:
         if self._ds_excluder is not None:
             self._ds_excluder.only = None
         self._tileset.load_tiles()
+        if lod_seen:
+            self._tex_grow(lod_seen)
         now = set(keys)
         to_unload = sorted(self._rendered - now)
         self._rendered = now
@@ -1068,6 +1105,98 @@ class CesiumNativeBackend:
         })
         self._note_update(tot["main_queue"])
         return NativeViewResult(keys, to_unload, stats)
+
+    # ---------------------------------------------------- texture detail by screen size (tex_lod)
+    TEX_CHECK_S = 0.2           # reduced tiles on screen checked at most this often
+    # ... and at most this much main-thread time spent giving them texels
+    TEX_UP_MS = 3.0
+
+    def _tile_pixels(self, tile, index):
+        """(h, w, c) uint8 decoded pixels of image ``index`` of a tile's glTF, still held by
+        cesium-native."""
+        from .native_mesh import _asset_pixels
+        rc = tile.content.render_content
+        model = rc.model if rc is not None else None
+        if model is None or not (0 <= index < len(model.images)):
+            return None
+        return _asset_pixels(_val(model.images[index].asset))
+
+    def _ip_for(self, key, tile, need):
+        """The pixel payload for a reduced tile that now needs ``need`` px (inf: full resolution):
+        only the halving picked is filtered and converted."""
+        from . import tex_lod
+        from .native_mesh import pixels_rgba
+        ent = self.tex_lod.get(key)
+        px = self._tile_pixels(tile, ent[2]) if ent is not None else None
+        if px is None:
+            return None
+        want = max(tex_lod.TEX_MIN, tex_lod.TEX_FACTOR * need)
+        a = px
+        while (need < math.inf and a.shape[0] % 2 == 0 and a.shape[1] % 2 == 0
+               and a.shape[1] // 2 >= want and a.shape[1] // 2 >= tex_lod.TEX_MIN):
+            a = tex_lod.halve(a)
+        return {"kind": "pixels", "w": int(a.shape[1]), "h": int(a.shape[0]), "px": pixels_rgba(a)}
+
+    def _tex_grow(self, seen) -> None:
+        """Main thread, in update_view: reduced tiles on screen that now need more texels (moved
+        closer before being replaced) get them at the next pop_tex_up, at most TEX_UP_MS of work per
+        check."""
+        import time as _time
+
+        from . import tex_lod
+        now = _time.monotonic()
+        if now - self._tex_check_t < self.TEX_CHECK_S or not self._lod_views:
+            return
+        self._tex_check_t = now
+        rows = [(k, t, self.tex_lod[k]) for k, t in seen if len(self.tex_lod.get(k, ())) >= 5]
+        if not rows:
+            return
+        C = np.array([r[2][3] for r in rows], np.float64)
+        R = np.array([r[2][4] for r in rows], np.float64)
+        W = np.array([r[2][0] for r in rows], np.float64)
+        need = np.zeros(len(rows))
+        for eye, h, tan_half, ortho_hh in self._lod_views:
+            if ortho_hh:
+                need = np.maximum(need, 2.0 * R * h / (2.0 * ortho_hh))
+            else:
+                d = np.maximum(np.linalg.norm(C - eye, axis=1) - R, np.maximum(0.05 * R, 1e-3))
+                need = np.maximum(need, 2.0 * R * h / (2.0 * d * tan_half))
+        want = np.maximum(tex_lod.TEX_MIN, tex_lod.TEX_FACTOR * need)
+        grow = np.flatnonzero(want > W * tex_lod.GROW)
+        t_end = _time.perf_counter() + self.TEX_UP_MS / 1000.0
+        for i in grow[np.argsort(-(want[grow] / W[grow]))]:      # the most under-resolved first
+            if _time.perf_counter() > t_end:
+                self._tex_check_t = 0.0                           # more next update
+                break
+            key, tile, _ent = rows[i]
+            try:
+                ip = self._ip_for(key, tile, float(need[i]))
+            except Exception as exc:          # noqa: BLE001
+                print(f"[3DTiles/native] texture detail of {key}: {exc!r}")
+                ip = None
+            if ip is not None:
+                self._tex_up.append((key, ip))
+
+    def pop_tex_up(self):
+        out, self._tex_up = self._tex_up, []
+        return out
+
+    def tex_full_res(self):
+        """[(key, full-resolution pixel payload)] of every tile written below full resolution
+        (renders, Freeze, saving, Stop), from cesium-native's decoded pixels."""
+        out = []
+        for key in list(self.tex_lod):
+            tile = self._tile_ref.get(key)
+            if tile is None:
+                continue
+            try:
+                ip = self._ip_for(key, tile, math.inf)
+            except Exception as exc:          # noqa: BLE001
+                print(f"[3DTiles/native] texture of {key}: {exc!r}")
+                ip = None
+            if ip is not None:
+                out.append((key, ip))
+        return out
 
     def pop_ready(self):
         with self._lock:

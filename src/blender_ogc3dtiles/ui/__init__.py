@@ -546,12 +546,14 @@ def _render_converged(props, t0, min_wait, frame):
         print(f"[3DTiles] frame {frame}: tiles loaded in {now - t0:.1f} s")
         from ..io import flush_render_visibility
         flush_render_visibility()                     # the render sees exactly the tiles shown
+        tex_full_res_all()                            # ... with every texture at full resolution
         return True
     if now - t0 >= props.render_max_wait_s:
         print(f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) "
               f"reached with {_state.get('pending_total', '?')} tiles still loading, rendered as is")
         from ..io import flush_render_visibility
         flush_render_visibility()
+        tex_full_res_all()
         return True
     return False
 
@@ -1444,6 +1446,8 @@ class OGC3D_OT_StopStream(Operator):
 
     def execute(self, context):
         context.scene.ogc3dtiles.is_streaming = False
+        # the tiles left on screen keep full-size textures
+        tex_full_res_all()
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
@@ -2500,6 +2504,43 @@ def _tick_python(scene, props, st, now) -> bool:
     return changed
 
 
+def _write_tex(st, items) -> int:
+    """Pixel payloads (tileset.tex_lod) into the tiles' pooled images: [(tile key, payload)]."""
+    from ..io import write_pixels
+    n = 0
+    lod = getattr(st.get("backend"), "tex_lod", {})
+    for key, ip in items:
+        rec = st["tiles"].get(key)
+        o = bpy.data.objects.get(rec.holder) if rec is not None else None
+        try:
+            mat = o.data.materials[0] if o is not None and o.data is not None else None
+            nodes = mat.node_tree.nodes if mat else ()
+            tex = next((nd for nd in nodes if nd.type == "TEX_IMAGE"), None)
+        except (AttributeError, IndexError, TypeError):
+            tex = None
+        if tex is None or tex.image is None or not write_pixels(tex.image, ip):
+            continue
+        n += 1
+        ent = lod.get(key)
+        if ent is not None:
+            if ip["w"] >= ent[1]:
+                lod.pop(key, None)
+            else:
+                ent[0] = ip["w"]
+    return n
+
+
+def tex_full_res_all() -> int:
+    """Every tile written below full resolution (texture detail by screen size) at full resolution:
+    before a render, Freeze, saving, Stop."""
+    n = 0
+    for st in _state["streams"].values():
+        b = st.get("backend")
+        if b is not None and getattr(b, "tex_lod", None):
+            n += _write_tex(st, b.tex_full_res())
+    return n
+
+
 def _build_native_tile(scene, props, st, rt) -> bool:
     """Create the Blender object for a native ReadyTile. Returns True on success."""
     import numpy as np
@@ -2532,6 +2573,16 @@ def _build_native_tile(scene, props, st, rt) -> bool:
     if r:
         live = st.setdefault("live", {})
         live[rt.key] = live.get(rt.key, 0) + 1
+        tw = rt.mesh_payload.get("tex_written") if isinstance(rt.mesh_payload, dict) else None
+        lod = getattr(st["backend"], "tex_lod", None)
+        if lod is not None:
+            # texture detail by screen size: below full resolution
+            if tw is not None:
+                from ..tileset import tex_lod
+                sph = tex_lod.shape_sphere(getattr(st["backend"], "tile_volumes", {}).get(rt.key))
+                lod[rt.key] = list(tw) + ([sph[0], sph[1]] if sph is not None else [])
+            else:
+                lod.pop(rt.key, None)
         rec = st["tiles"][rt.key] = _Rec(r[0], r[1])
         if ecef is not None:
             from ..tileset.native_backend import enu_from_ecef_matrix
@@ -2723,6 +2774,8 @@ def _tick_native(scene, props, st, now) -> bool:
                                      _unpark_quota(budget, st, now, moving))
         _octree_links(st, backend)
         _octree_update(st)
+        if hasattr(backend, "pop_tex_up"):            # texture detail: tiles grown on screen
+            _write_tex(st, backend.pop_tex_up())
         st["stats"] = res.stats
         st["last_sig"] = view.signature
         st["last_sel_t"] = now

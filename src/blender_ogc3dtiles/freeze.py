@@ -74,6 +74,9 @@ def _frozen_name(root_name: str, kind: str) -> str:
 def freeze(context, merge=True) -> list:
     """Copies of the visible tiles, joined per tileset and kind. Returns the new objects."""
     from . import io
+    from .ui import tex_full_res_all
+    # texture detail by screen size: frozen at full size
+    tex_full_res_all()
     groups = visible_tiles(context)
     if not groups:
         return []

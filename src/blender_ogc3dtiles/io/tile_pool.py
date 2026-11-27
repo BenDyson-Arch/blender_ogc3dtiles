@@ -43,11 +43,11 @@ _wanted = set()             # keys a build asked for: filled at rest
 def configure() -> bool:
     """At Start: tiles built from payloads (the Direct mesh preference) get their topology,
     normals and arrays on the worker and are written into pool objects; their images come as
-    decoded pixels."""
-    from ..tileset import mesh_arrays, native_mesh, seam_normals, weld
+    decoded pixels, at the resolution their size on screen needs (``tileset.tex_lod``)."""
+    from ..tileset import mesh_arrays, native_mesh, seam_normals, tex_lod, weld
     from . import addon_pref
     on = bool(addon_pref("direct_mesh", True))
-    for mod in (weld, seam_normals, mesh_arrays):
+    for mod in (weld, seam_normals, mesh_arrays, tex_lod):
         mod.configure(on)
     native_mesh.PIXELS["enabled"] = on
     return on
