@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Photogrammetry tiles are prepared while they load and reuse Blender objects.** A textured
+  tile without normals of its own (Google Photorealistic and most others) now gets its shared
+  vertices, its normals across texture seams and its edges on the thread that decoded it, and is
+  written into an object, mesh, material and image made ahead and reused when the tile unloads, so
+  streaming creates and deletes nothing (each creation or deletion makes Blender rebuild the
+  relations of every object). Dark soft triangles along texture seams are gone, and a tile's
+  texture is written at the size it needs on screen. On a synthetic Google-like tileset, viewport
+  frames while orbiting, panning and zooming take about half as long (median 43 to 21 ms orbiting).
 - **Tiles fill the view sooner and the viewport stays smoother while they stream.** Most of
   Blender's time while tiles stream went to updating the scene, not to building tiles, and each
   update costs about the same whatever it holds. Ready tiles now gather into batches, the scene is
