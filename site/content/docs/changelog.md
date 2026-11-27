@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Loads less on high-density screens,** like a Retina Mac: Detail is measured in screen points,
+  as in CesiumJS, so the same view needs about a quarter of the tiles.
+- **A memory cap** (Preferences > Memory): above the budget, 60% of RAM by default, detail eases off
+  until memory settles, and the viewport status line says so.
+- **Tiles show as they arrive** instead of waiting for all their siblings; newly visible areas may
+  show gaps for a moment while they fill in.
 - **64 concurrent requests by default,** instead of 20. Tile downloads run on their own threads, so on
   slow or distant links many more tiles come in at once.
 - **One scene georeference, and a question before it moves.** The scene's georeference (BlenderGIS's

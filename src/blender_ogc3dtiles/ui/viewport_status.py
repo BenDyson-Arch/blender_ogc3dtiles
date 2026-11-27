@@ -72,6 +72,10 @@ def status_lines(scene) -> list:
     if props.max_elements_m > 0 and factor > 1.0:
         main += f" · {factor:.2f}× coarser (points cap)"
     lines = [(main, "info")]
+    from . import memory_status
+    mem = memory_status()
+    if mem:
+        lines.append((f"3D Tiles · {mem}", "info"))
     req = _state.get("render_req")
     prog = _state.get("render_progress") or ""
     if req is not None:

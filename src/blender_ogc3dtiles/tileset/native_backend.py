@@ -901,7 +901,11 @@ class CesiumNativeBackend:
         opts.enable_occlusion_culling = False
         opts.enable_fog_culling = False    # fog would cull the far side of wide orthographic frames
         opts.preload_siblings = False      # fewer speculative imports on the main thread
-        opts.forbid_holes = True           # keep parents until children are in
+        # cesium-native's default (CesiumJS and Cesium for Unreal too): with it on, a parent kept its children
+        # back until the off-screen siblings were in as well, and those siblings loaded at the on-screen tiles'
+        # priority (load-order audit: fill t90 -15..25 %, a third fewer tiles built and never shown, off);
+        # the price is a brief hole where a refining tile's child is not loaded yet when the view turns
+        opts.forbid_holes = False
         # budget for prepare_in_main_thread work per update (ms); our mesh
         # build runs inside it, so this replaces the UI's imports_per_tick
         opts.main_thread_loading_time_limit = float(self.main_thread_ms)
