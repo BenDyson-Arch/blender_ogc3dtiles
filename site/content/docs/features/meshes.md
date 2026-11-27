@@ -37,18 +37,18 @@ dataset made for Blender. The figures are on the [Performance](/dev/performance)
 
 ## Things to know
 
-- **Level of detail**: *Max SSE* in LOD / Streaming. Lower is finer and heavier.
-- **Back faces**: most photogrammetry is single-sided. *Faces*, in Nodes: Material, is on *Force
+- **Level of detail**: *Detail*, in Tilesets. Lower is finer and heavier.
+- **Back faces**: most photogrammetry is single-sided. *Faces*, in Appearance > Shading, is on *Force
   double-sided* by default, so cut or open meshes show their inside.
 - **Normals**: most photogrammetry, Google Photorealistic 3D Tiles included, comes without normals,
   and Blender computes them. The skirt that hangs around each tile to hide cracks used to bend them
   along the tile's edges, so every tile shaded like a pillow. Edges sharper than 50 degrees now split
   the normals. The picture above shows the sea off Nice in the Solid view, before and after.
 - **Lighting**: photogrammetry carries its light in its textures.
-  [Nodes: Material Shader](/features/nodes-material) mixes it with Blender's lamps.
-- **Edges and relief**: [Nodes: Compositor](/features/nodes-compositor) adds creases, ambient
+  [Appearance: Shading](/features/nodes-material) mixes it with Blender's lamps.
+- **Edges and relief**: [Appearance: Compositor Look](/features/nodes-compositor) adds creases, ambient
   occlusion and haze.
 - **Attributes**: building types, heights and other tables colour the tiles through
-  [Nodes: Metadata](/features/nodes-metadata).
+  [Appearance: Color by Data](/features/nodes-metadata).
 - **Editing**: tiles are ordinary meshes, but streaming replaces them as you move. One Geometry
-  Nodes graph can edit them all: see [Nodes: Geometry](/features/nodes-geometry).
+  Nodes graph can edit them all: see [Appearance: Geometry Graph](/features/nodes-geometry).

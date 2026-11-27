@@ -4,7 +4,7 @@ description: "How points are drawn and how large they are"
 ---
 
 Point cloud tiles (`pnts`, or glTF tiles made of points) stream like meshes. Their settings are in
-the **Nodes: Geometry** panel: how each point is drawn, and how large.
+**Appearance > Points**: how each point is drawn, and how large.
 
 ![Sacré-Cœur, Paris, as a point cloud in EEVEE](/img/points_sacre_colour.jpg)
 
@@ -32,7 +32,7 @@ default.
 
 Many point clouds add detail instead of replacing it (ADD refinement: Potree octrees streamed by 3dtiled,
 most LiDAR tilesets). A coarse tile then stays on screen under its finer tiles, and its large points speckle
-the dense areas. With **Adaptive size under finer tiles** (*Nodes: Geometry*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
+the dense areas. With **Adaptive size under finer tiles** (*Appearance > Points*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
 of a coarse tile takes half its radius for every finer level shown over it, and keeps its size where none is
 shown, so nothing opens up at the edge of the detail. This is Potree's adaptive point size.
 
@@ -41,7 +41,7 @@ shown, so nothing opens up at the edge of the detail. This is Potree's adaptive 
 The same method in a three.js viewer, from our pull request
 [3DTilesRendererJS #1792](https://github.com/NASA-AMMOS/3DTilesRendererJS/pull/1792): one size for every point
 on the left, adaptive on the right, coloured per tile (top) and per octree level (bottom). In the add-on,
-*Color tiles by > Tile* (Random or Level) shows the same thing.
+*Color Tiles By > Tile* (Random or Level) shows the same thing.
 
 - It is per point, and costs one integer per tile: when the selection changes, only the tiles above those
   that appeared or disappeared are evaluated again.
@@ -58,14 +58,14 @@ or disc it is drawn as. *Disc splats* gives the smoothest result on tiles that c
 the discs then follow the scanned surface. Files saved with an older version, where points showed
 their colours without any light, are shaded the same way when opened.
 
-To see the colours as they are, without any light, pick the **Shadeless** preset in the *Nodes: Material*
+To see the colours as they are, without any light, pick the **Shadeless** look at the top of *Appearance*
 panel. It applies to every tile, meshes included.
 
 ## X-ray
 
 ![Gaussian splats of Kirants monastery: the splats, and the same view with X-ray on, in the splats' own colours and tinted](/img/xray_splats.jpg)
 
-**X-ray**, a look of the *Nodes: Material* panel, shows point clouds and Gaussian splats as a radiograph: every point adds a little light
+**X-ray**, a look at the top of *Appearance*, shows point clouds and Gaussian splats as a radiograph: every point adds a little light
 and hides nothing. Where many points line up along the view (a wall seen edge-on, a vault, the far
 side of a building) the light adds up, so the structure reads through itself.
 
@@ -80,7 +80,7 @@ side of a building) the light adds up, so the structure reads through itself.
 - It works in EEVEE and in Cycles; EEVEE is much faster here.
 - It reads best on buildings and interiors. On a wide terrain it shows the tiles: a point cloud
   tile adds its points to its parent's, so where finer tiles are loaded there are more points per
-  pixel and the X-ray is brighter, in rectangles. Lower *Strength*, or a lower *Max SSE* so that the
+  pixel and the X-ray is brighter, in rectangles. Lower *Strength*, or a lower *Detail* so that the
   whole view reaches the same level.
 - Mesh tiles are X-rayed too unless **Meshes** is unticked: see [X-ray on meshes](#x-ray-on-meshes).
 
@@ -121,9 +121,9 @@ point clouds reads as one radiograph.
 ![IGN LiDAR HD around the Eiffel Tower coloured by LAS class, with eye-dome lighting](/img/beauty_edl_ign.jpg)
 
 Points keep their own colour. To colour them by class or by intensity, see
-[Nodes: Metadata](/features/nodes-metadata); to drape a map on them, see
+[Appearance: Color by Data](/features/nodes-metadata); to drape a map on them, see
 [Raster overlays](/features/raster-overlays). The `OGC3D Points` node group is shown in
-[Nodes: Geometry](/features/nodes-geometry).
+[Appearance: Geometry Graph](/features/nodes-geometry).
 
 ## A cloud that stays sparse from afar
 

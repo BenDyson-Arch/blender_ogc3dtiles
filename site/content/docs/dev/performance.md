@@ -12,10 +12,10 @@ measuring is done is on the [Architecture](/dev/architecture#measuring-it) page.
 | Change | Effect, on a walk through the Iconem datasets over Google 3D Tiles |
 |---|---|
 | **Solid** shading while tiles load | 460 redraws per 30 s instead of 160, no gap over 0.3 s, 60 % more tiles built. Textures are what Material Preview waits for. |
-| Lower **Imports / tick** (LOD / Streaming > Viewport Performance) | At 1 instead of 4: 30 % more redraws, 40 % fewer tiles per second. |
+| Lower **Imports per Tick** (Preferences > Performance) | At 1 instead of 4: 30 % more redraws, 40 % fewer tiles per second. |
 | Navigate | While the view moves the build budget is already the small one (*Build ms while navigating*, 8 ms). |
-| Higher **Max SSE** | Fewer and coarser tiles: everything above scales with the number of tiles. |
-| *Tile materials*: **Lighter tiles** | 3 ms less per tile; ticking Color correction or Terrain blending later then freezes the view for seconds. |
+| Higher **Detail** | Fewer and coarser tiles: everything above scales with the number of tiles. |
+| *Tile materials* (Appearance > Shading): **Lighter tiles** | 3 ms less per tile; ticking Color correction or Terrain blending later then freezes the view for seconds. |
 
 ## Where the time of a tile goes
 

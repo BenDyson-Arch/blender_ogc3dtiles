@@ -1,17 +1,17 @@
 ---
-title: "Nodes: Material Shader"
+title: "Appearance: Shading"
 description: "The shared shader group, a tile's own material, back faces"
 ---
 
 Every tile keeps its own material, with its own texture: there is no single material for all tiles.
 What they share are node groups placed inside each material, in this order:
 
-tile texture (or vertex colour) → `OGC3D Metadata` (*Color tiles by*) → `OGC3D Relight`
-(*Shared shader nodes*) → Material Output
+tile texture (or vertex colour) → `OGC3D Metadata` (*Color Tiles By*) → `OGC3D Relight`
+(*Relight*) → Material Output
 
-Editing a shared group changes every tile at once. *Open a tile's material*, at the bottom of the
-panel, shows the material of the active tile, or of the first one found. Here a point tile with a
-raster overlay, clipping, metadata colours and the shared shader nodes:
+Editing a shared group changes every tile at once. *Edit a Tile's Material*, in *Appearance >
+Shading*, shows the material of the active tile, or of the first one found. Here a point tile with a
+raster overlay, clipping, metadata colours and Relight:
 
 ![A tile's own material](/img/nodes_tile_material.jpg)
 
@@ -19,7 +19,7 @@ Raster overlays have no group of their own: their nodes are in each tile's mater
 
 ## Presets
 
-A row of buttons at the top of the *Nodes: Material* panel sets the look of every tile at once:
+A row of buttons at the top of the *Appearance* panel sets the look of every tile at once:
 
 | Preset | What you get |
 |---|---|
@@ -27,17 +27,17 @@ A row of buttons at the top of the *Nodes: Material* panel sets the look of ever
 | **Shadeless** | Every tile's colours as they are, without any light. See [below](#lighting-with-your-own-lamps). |
 | **X-ray** | Every tile as an [X-ray](/features/point-clouds#x-ray) in its own colours: points, splats and [meshes](/features/point-clouds#x-ray-on-meshes), rooms and far walls showing through. |
 
-The button of the look in use stays pressed. With X-ray, its settings show under the presets: **Tint**
+The button of the look in use stays pressed. With X-ray, its settings show in *Appearance > Shading*: **Tint**
 (0: every tile in its own colours, 1: one colour for all, anything between mixes the two) and its colour,
 **Strength** for points, splats and meshes alike, and for meshes a **Meshes** checkbox (ticked by
 default; untick it to keep mesh tiles opaque) and *Mesh edges*.
 
-The *Shared shader nodes* checkbox sits above the presets. Ticking it goes back to *Lit*, the look
+The *Relight* checkbox, in *Shading*, goes with them: ticking it goes back to *Lit*, the look
 those nodes are made for; X-ray can be chosen again afterwards and works with them.
 
-## Shared shader nodes
+## Relight
 
-Tick **Shared shader nodes** to put the `OGC3D Relight` group on every tile. Photogrammetry carries
+In *Appearance > Shading*, tick **Relight** to put the `OGC3D Relight` group on every tile. Photogrammetry carries
 its own lighting in its textures; the group lets you mix that baked light with Blender's lamps, lift
 shadows, change saturation, or replace the photo with a clay colour.
 
@@ -88,7 +88,7 @@ it had when you pick another look; without them it routes each material's colour
 themselves unlit stay as they are either way. The panel also holds
 [X-ray for points and splats](/features/point-clouds#x-ray).
 
-Without Shared shader nodes there is no Baked Light: mesh and point tiles are plain lit materials.
+Without Relight there is no Baked Light: mesh and point tiles are plain lit materials.
 One case still emits its colour whatever the lamps: tiles that declare themselves unlit, which
 Google Photorealistic 3D Tiles do.
 

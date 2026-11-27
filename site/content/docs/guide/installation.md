@@ -51,12 +51,13 @@ The add-on works at once with its pure Python backend, which streams mesh tilese
 backend is faster, and raster overlays, point clouds, splats, voxels, Cesium ion, the globe and
 terrain need it.
 
-1. Open the add-on preferences: Preferences, Add-ons, OGC 3D Tiles. The same button is offered in red
-   at the top of the sidebar while the backend is missing.
+1. Open the add-on preferences: Preferences, Add-ons, OGC 3D Tiles. The same button is offered
+   at the top of the sidebar while the backend is missing (unless the preferences' backend is *Pure
+   Python*).
 2. Press **Install cesium-native-python library**, at the top.
 3. Restart Blender.
 
-![The add-on preferences: the cesium-native-python row with its version and Reinstall button on top, then the cache and library files, the place search services, and the beta features](/img/preferences.jpg)
+![The add-on preferences: the cesium-native-python row with its version and Reinstall button on top, then Performance, the cache and library files, tokens and services, and the beta features](/img/preferences.jpg)
 
 No compiler is needed: the button downloads the build that matches your Blender and your system
 (Linux x86_64, Windows x64, macOS arm64) and installs it into Blender's own Python.

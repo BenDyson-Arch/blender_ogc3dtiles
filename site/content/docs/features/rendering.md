@@ -5,10 +5,11 @@ description: "Which camera selects the tiles, animations that wait for their til
 
 ## Which view selects the tiles
 
-**Stream for**, in the LOD / Streaming and Render panels, says which view decides what is loaded and
+**Load Tiles For**, at the top of *Render & Export* (the viewport's status line says *for …* when it is
+not the viewport), says which view decides what is loaded and
 how fine.
 
-| Stream for | Tiles are selected for |
+| Load tiles for | Tiles are selected for |
 |---|---|
 | **3D viewport** (default) | The view you navigate in. |
 | **Scene camera** | The active scene camera, at the render resolution. Scrubbing the timeline re-selects tiles along the camera path. |
@@ -20,7 +21,7 @@ A panoramic camera selects tiles all around it, see
 With *Scene camera* or *Chosen camera* you keep navigating the viewport freely while another camera
 does the selecting: step back and see exactly which tiles a shot pulls in, and how detailed they are.
 Move or animate that camera and the tiles follow. [LOD / Streaming](/features/lod-streaming) has
-more on it, and on Max SSE.
+more on it, and on Detail.
 
 To freeze what is loaded while you look around, untick the tileset's checkbox in the list: nothing
 more is loaded or unloaded until you tick it again.
@@ -28,8 +29,8 @@ more is loaded or unloaded until you tick it again.
 ## Animations that wait for their tiles
 
 Blender cannot pause inside a render to wait for tiles: streaming stops while a frame renders, so
-*Render Animation* renders whatever happens to be loaded. **Render converged animation**, in the
-Render panel, does it the other way round: it steps through the frame range from the scene camera,
+*Render Animation* renders whatever happens to be loaded. **Render Converged Animation**, in
+*Render & Export*, does it the other way round: it steps through the frame range from the scene camera,
 waits for the tiles of each frame, then renders it.
 
 | Setting | Meaning |
@@ -45,8 +46,8 @@ cancels. The sidebar shows the frame, the queue length and how long the scene ha
 
 Blender's own renders wait for the tiles too. Before each frame renders, the add-on streams for the
 scene camera as that frame has it, and waits with the same Settle and Max wait. Each frame prints how
-long it took, or how many tiles were still loading when Max wait was reached. *Wait for tiles in
-Blender renders* in the Render panel turns it off.
+long it took, or how many tiles were still loading when Max wait was reached. *Wait for Tiles in
+Blender Renders* in *Render & Export* turns it off.
 
 - **F12 and Ctrl+F12** need a stream that is running. While the render lasts the tiles follow the frame
   being rendered; the viewport's view comes back when it ends.
@@ -60,7 +61,7 @@ Tips:
 
 - For *Settle s*, take the time the viewport usually needs to stop changing after you jump the camera,
   plus a margin: one or two seconds on a local cache, more over a slow link.
-- Lower *Max SSE* before rendering if you want finer tiles than you navigate with.
+- Lower *Detail* before rendering if you want finer tiles than you navigate with.
 
 ## Cycles
 
@@ -69,7 +70,7 @@ Tips:
 - If *GPU Compute* is greyed out in the render device selector, no device is ticked under Preferences,
   System, Cycles Render Devices.
 - The beauty compositor shows less in a Cycles viewport than in EEVEE: see
-  [Nodes: Compositor](/features/nodes-compositor).
+  [Appearance: Compositor Look](/features/nodes-compositor).
 
 ## Orthographic views
 
@@ -94,7 +95,7 @@ theirs is smaller, since Blender's 100 m default would render a site as empty.
 
 ## Freeze and export
 
-**Freeze** (next to *Clear All Tiles*) turns the tiles shown now into plain Blender objects, at the
+**Freeze** (next to *Clear*) turns the tiles shown now into plain Blender objects, at the
 detail they have now: one object per tileset and kind (meshes, points, splats), in a *Frozen tiles*
 collection. Clipping volumes and the shared geometry nodes are applied; materials and textures are
 copied, so they stay when the live tiles go. Then, as you choose: streaming stops and the live tiles

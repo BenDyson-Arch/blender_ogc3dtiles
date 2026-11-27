@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **The sidebar in four panels: Location, Tilesets, Appearance, Render & Export.** Ten panels
+  become four, and a tileset's settings real sub-panels that fold on a click, can be dragged into
+  another order and show a count in their header; with a tileset streaming, the sidebar as shipped
+  is 516 px tall instead of 1,800. Location says in one line where the scene is and opens its
+  choices on *Change…*. Settings of the computer rather than of the scene (Concurrent Requests,
+  caches, build budgets) and the Cesium ion, Google and Bing keys move to the add-on preferences,
+  so they are set once and stay out of the .blend. The streaming status is a line of the 3D
+  viewport's info text, as Cycles shows its samples. No setting changes its value.
 - **The scene's BlenderGIS georeference is followed, and written when there is none.** With
   BlenderGIS's `SRID`, `crs x` and `crs y` on the scene (GeoTools writes them too), the scene origin
   goes to (`crs x`, `crs y`) and each tileset's Empty gets one fitted rotation, scale and offset into
