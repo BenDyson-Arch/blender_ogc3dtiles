@@ -9,7 +9,10 @@ by ``set_origin()`` whenever the add-on picks an origin and by the fields'
 update callback when the user edits them. The ID property only counts while it
 rounds to the fields' values, so a .blend from an older version, or a field
 changed by a driver, falls back to the fields.
-"""
+
+Nothing here writes the scene's georeference (BlenderGIS's GeoScene keys): the add-on writes all
+five keys or none, through ``scene_georef.adopt`` (rules in ``scene_ref``). ``latitude`` /
+``longitude`` alone would be half a reference, which BlenderGIS marks broken."""
 from __future__ import annotations
 
 import re
@@ -40,9 +43,16 @@ def origin_lla(props) -> tuple[float, float, float]:
     return fields
 
 
+def is_local(lla) -> bool:
+    """The origin of a tileset that is not georeferenced (``ui._local_frame``): no place on the
+    Earth."""
+    return float(lla[0]) >= 89.999 and float(lla[2]) < -6.0e6
+
+
 def set_origin(props, lat: float, lon: float, height: float) -> None:
     """Set the three fields and the exact store (the fields' update callback
-    runs first and is then overwritten with the exact values)."""
+    runs first and is then overwritten with the exact values). The scene's
+    georeference keys are left alone."""
     lat, lon, height = float(lat), float(lon), float(height)
     props.origin_lat, props.origin_lon, props.origin_height = lat, lon, height
     owner = _owner(props)
@@ -57,16 +67,146 @@ def on_origin_edit(props, _context=None) -> None:
         owner[ORIGIN_KEY] = [float(props.origin_lat), float(props.origin_lon), float(props.origin_height)]
 
 
-_NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+class OriginTextError(ValueError):
+    """Pasted coordinates that can't be read without guessing; the message says why."""
+
+
+# minus signs that look like a dash (U+2212 minus, hyphens, figure / en / em dashes, small and
+# full-width hyphen-minus), primes and quotes as minutes and seconds
+_MINUS = dict.fromkeys(map(ord, "\u2212\u2010\u2011\u2012\u2013\u2014\ufe63\uff0d"), "-")
+_MARKS = {**_MINUS, **dict.fromkeys(map(ord, "\u2032\u2019\u2018\u00b4`"), "'"),
+          **dict.fromkeys(map(ord, "\u2033\u201d\u201c"), '"'),
+          ord("\u00ba"): "\u00b0", ord("\u02da"): "\u00b0"}
+_TOKEN = re.compile(
+    r"(?P<num>[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
+    r"|(?P<unit>\u00b0|''|'|\")"
+    r"|(?P<hemi>(?<![A-Za-z])(?:north|south|east|west|[NSEW])(?![A-Za-z]))",
+    re.IGNORECASE)
+_HEMI = {"n": 1.0, "s": -1.0, "e": 1.0, "w": -1.0}
+
+
+class _Value:
+    __slots__ = ("parts", "units", "hemi", "text")
+
+    def __init__(self, text):
+        self.parts, self.units, self.hemi, self.text = [float(text)], [None], None, text
+
+    def degrees(self) -> float:
+        deg = self.parts[0]
+        if len(self.parts) == 1:
+            value = deg
+        else:
+            if deg != int(deg):
+                raise OriginTextError(f"{self.text}° has decimals and minutes: write one or the "
+                                      "other")
+            for v, name in zip(self.parts[1:], ("minutes", "seconds"), strict=False):
+                if v < 0 or v >= 60:
+                    raise OriginTextError(f"{v:g} {name}: expected 0 to 59")
+            if len(self.parts) == 3 and self.parts[1] != int(self.parts[1]):
+                raise OriginTextError("minutes with decimals and seconds: write one or the other")
+            frac = sum(v / 60.0 ** i for i, v in enumerate(self.parts[1:], 1))
+            value = -(abs(deg) + frac) if (deg < 0 or self.text.startswith("-")) else deg + frac
+        if self.hemi is not None:
+            if value < 0 or self.text.startswith("-"):
+                raise OriginTextError(f"{self.text} has both a minus sign and {self.hemi.upper()}: "
+                                      "keep one")
+            value *= _HEMI[self.hemi]
+        return value
+
+
+def _values(text: str) -> list:
+    """The numbers of ``text`` as values: degrees with their minutes and seconds, and hemisphere
+    letters."""
+    tokens = [(m.lastgroup, m.group()) for m in _TOKEN.finditer(text.translate(_MARKS))]
+    values, pending_hemi = [], None
+    prefix = next((kind for kind, _t in tokens if kind != "unit"), None) == "hemi"
+    for i, (kind, tok) in enumerate(tokens):
+        if kind == "num":
+            last = values[-1] if values else None
+            nxt = tokens[i + 1] if i + 1 < len(tokens) else (None, None)
+            unit = nxt[1].replace("''", '"') if nxt[0] == "unit" else None
+            # minutes after degrees, seconds after minutes
+            follows = {"'": "\u00b0", '"': "'"}.get(unit)
+            if follows is not None and last is not None and last.units[-1] == follows \
+                    and (last.hemi is None or prefix):
+                if tok.startswith(("-", "+")):
+                    raise OriginTextError(f"a sign on minutes or seconds ({tok}{unit})")
+                last.parts.append(float(tok))
+                last.units.append(unit)
+                continue
+            if unit in ("'", '"'):
+                raise OriginTextError(
+                    f"{tok}{unit}: minutes or seconds without degrees before them")
+            v = _Value(tok)
+            v.units[0] = unit
+            if prefix and pending_hemi is not None:
+                v.hemi, pending_hemi = pending_hemi, None
+            values.append(v)
+        elif kind == "hemi":
+            h = tok[0].lower()
+            if prefix:
+                if pending_hemi is not None:
+                    raise OriginTextError("two hemisphere letters in a row "
+                                          f"({pending_hemi.upper()}, {h.upper()})")
+                pending_hemi = h
+            elif not values or values[-1].hemi is not None:
+                raise OriginTextError(f"{h.upper()} does not follow a number")
+            else:
+                values[-1].hemi = h
+    if pending_hemi is not None:
+        raise OriginTextError(f"{pending_hemi.upper()} is not followed by a number")
+    return values
+
+
+def read_origin_text(text: str) -> tuple[float, float, float]:
+    """'latitude, longitude[, height]' as pasted: decimal degrees or degrees, minutes and seconds
+    (° ′ ″ or ' "), a minus sign (any dash-like one) or N / S / E / W before or after each
+    number, any separators. Hemisphere letters may also put the longitude first. A missing
+    height is 0. Raises OriginTextError, with the reason, for anything it would have to guess."""
+    values = _values(text or "")
+    if len(values) not in (2, 3):
+        raise OriginTextError(
+            f"expected latitude, longitude[, height]: found {len(values)} numbers")
+    height = 0.0
+    if len(values) == 3:
+        h = values[2]
+        if h.hemi is not None or len(h.parts) > 1 or h.units[0] == "\u00b0":
+            raise OriginTextError("the third number is the height, in metres: no degrees or "
+                                  "hemisphere")
+        height = h.parts[0]
+    a, b = values[0], values[1]
+    lat_like = {"n", "s"}
+    if a.hemi in ("e", "w") or b.hemi in lat_like:   # the letters say the longitude comes first
+        if a.hemi in lat_like or b.hemi in ("e", "w"):
+            raise OriginTextError("two latitudes or two longitudes (N / S twice, or E / W twice)")
+        a, b = b, a
+    elif a.hemi is not None and b.hemi is not None and (a.hemi in lat_like) == (b.hemi in lat_like):
+        raise OriginTextError("two latitudes or two longitudes (N / S twice, or E / W twice)")
+    lat, lon = a.degrees(), b.degrees()
+    if not -90.0 <= lat <= 90.0:
+        raise OriginTextError(f"latitude {lat:g} is outside -90 to 90")
+    if not -180.0 <= lon <= 180.0:
+        raise OriginTextError(f"longitude {lon:g} is outside -180 to 180")
+    return lat, lon, height
 
 
 def parse_origin_text(text: str):
-    """'lat, lon[, height]' with any separators, degrees, full precision.
-    Returns (lat, lon, height) or None; a missing height is 0."""
-    nums = [float(m) for m in _NUM.findall(text or "")]
-    if len(nums) not in (2, 3):
+    """read_origin_text, or None when the text can't be read."""
+    try:
+        return read_origin_text(text)
+    except OriginTextError:
         return None
-    lat, lon = nums[0], nums[1]
-    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
-        return None
-    return (lat, lon, nums[2] if len(nums) == 3 else 0.0)
+
+
+def read_projected_text(text: str) -> tuple[float, float, float]:
+    """'easting, northing[, height]' as pasted, in a projected CRS's units: plain numbers with
+    any minus sign and separators. Raises OriginTextError for degrees, hemisphere letters or a
+    count other than 2 or 3."""
+    values = _values(text or "")
+    if len(values) not in (2, 3):
+        raise OriginTextError(f"expected easting, northing[, height]: found {len(values)} numbers")
+    for v in values:
+        if v.hemi is not None or len(v.parts) > 1 or v.units[0] is not None:
+            raise OriginTextError("easting and northing are plain numbers: no degrees or "
+                                  "hemisphere letters")
+    return values[0].parts[0], values[1].parts[0], values[2].parts[0] if len(values) == 3 else 0.0
