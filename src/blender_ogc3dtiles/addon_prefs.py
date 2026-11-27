@@ -245,9 +245,9 @@ class OGC3DTilesPreferences(AddonPreferences):
     max_concurrent_requests: IntProperty(
         name="Concurrent Requests",
         description="Tiles requested at once, per tileset. cesium-native: tile loads in flight "
-                    "(download and decoding), live; 20 is its own default. Python backend: "
+                    "(download and decoding), live; 64 by default (cesium-native's own default is 20). Python backend: "
                     "parallel downloads, applied at the next Start",
-        default=20, min=1, max=64, update=_on_concurrent_requests)
+        default=64, min=1, max=64, update=_on_concurrent_requests)
     native_cache_mb: IntProperty(
         name="cesium-native Cache (MB)",
         description="Not a cap on what is shown. cesium-native only uses it to decide how "

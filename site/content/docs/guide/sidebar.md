@@ -56,7 +56,7 @@ saved in the .blend:
 Older .blend files keep the values they saved for the performance settings, unused: the preferences'
 values apply. Tokens saved in a .blend still work; a *Move to Preferences* button takes them out of it.
 
-Defaults: Detail 16 px, 20 concurrent requests, 4 imports per tick. See
+Defaults: Detail 16 px, 64 concurrent requests, 4 imports per tick. See
 [LOD / Streaming](/features/lod-streaming) for what each does.
 
 ## Edit Nodes

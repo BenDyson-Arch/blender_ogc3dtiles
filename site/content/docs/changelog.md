@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **64 concurrent requests by default,** instead of 20. Tile downloads run on their own threads, so on
+  slow or distant links many more tiles come in at once.
 - **One scene georeference, and a question before it moves.** The scene's georeference (BlenderGIS's
   `SRID`, `crs x`, `crs y`, with `latitude` / `longitude`) is the one every tool follows. When the scene has
   one, Location follows it. When it has none and the add-on sets its own origin (Centre on First Tileset,
