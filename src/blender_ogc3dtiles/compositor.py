@@ -16,6 +16,8 @@ from __future__ import annotations
 import bpy
 from bpy.types import Operator
 
+from .hints import hint
+
 TREE_NAME = "OGC3D Beauty"
 EDL_ENABLE = "EDL Enable"
 CREASE_ENABLE = "Crease Enable"
@@ -472,9 +474,9 @@ class OGC3D_OT_CompositorRemove(Operator):
 
 def draw_panel(layout, props):
     from . import node_rows
-    on = node_rows.draw(layout, props, "comp_enabled", "Beauty compositor nodes", "COMPOSITOR")
+    on = node_rows.draw(layout, props, "comp_enabled", "Compositor", "COMPOSITOR")
     row = layout.row(align=True)
-    row.operator("ogc3dtiles.atmosphere", text="Atmosphere preset: sun, sky, haze",
+    row.operator("ogc3dtiles.atmosphere", text="Atmosphere: Sun, Sky, Haze",
                  icon="LIGHT_SUN").world = "INSERT"
     row.operator("ogc3dtiles.atmosphere", text="", icon="WORLD_DATA").world = "NEW"
     if not on:
@@ -482,13 +484,13 @@ def draw_panel(layout, props):
     layout.prop(props, "comp_edges", text="Edges")
     col = layout.column(align=True)
     if props.comp_edges in ("EDL", "BOTH"):
-        col.prop(props, "comp_edl_strength", text="EDL strength")
+        col.prop(props, "comp_edl_strength", text="Depth Edges")
     if props.comp_edges in ("NORMAL", "BOTH"):
-        col.prop(props, "comp_crease_strength", text="Crease strength")
-    col.prop(props, "comp_ao", text="AO")
+        col.prop(props, "comp_crease_strength", text="Crease Edges")
+    col.prop(props, "comp_ao", text="Ambient Occlusion")
     col.prop(props, "comp_haze", text="Haze")
-    layout.prop(props, "comp_stable_viewport", text="Stable viewport (1 sample, no shimmer)")
-    layout.label(text="Shown in Rendered shading (viewport compositor: Always)", icon="INFO")
+    layout.prop(props, "comp_stable_viewport", text="Stable Viewport (1 Sample, No Shimmer)")
+    hint(layout, "Shown in Rendered shading (viewport compositor: Always)")
     if passes_missing(bpy.context.scene):
         col = layout.column(align=True)
         col.label(text="Cycles viewport: grade and glare only", icon="ERROR")
