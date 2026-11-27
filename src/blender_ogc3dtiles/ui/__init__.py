@@ -1767,6 +1767,7 @@ def stream_tick(context) -> bool:
     _state["last_tick_t"] = now
     if changed:
         _state["last_change_t"] = now
+    _ftime["tick_end"] = time.perf_counter()
     return changed
 
 
@@ -1806,14 +1807,16 @@ def _pool_upkeep(now, pending, moving=False) -> None:
         return
     _state["pool_miss_seen"] = ply_tiles.POOL_STATS["miss"]
     batch = min(POOL_MAX_BATCH, ply_tiles.POOL_BATCH + 2 * max(0, misses))
-    for root, coll, normals, unlit, weld, overlays in ply_tiles.pool_wanted():
-        key = ply_tiles.pool_key(root, coll, normals, unlit, weld, overlays)
+    for root, coll, normals, unlit, weld, overlays, textured in ply_tiles.pool_wanted():
+        key = ply_tiles.pool_key(root, coll, normals, unlit, weld, overlays, textured)
         have = ply_tiles.pool_size(key)
         if have < (2 * ply_tiles.POOL_BATCH if moving and not misses else ply_tiles.POOL_TARGET):
             _state["pool_t"] = now
+            _rebuild_cause("pool_fill")
             ply_tiles.pool_fill(bpy.context.scene, root, coll, normals, unlit, weld,
                                 n=min(ply_tiles.POOL_TARGET, have + batch),
-                                overlays=overlays, slots=_overlay_slots(root) if overlays else ())
+                                overlays=overlays, slots=_overlay_slots(root) if overlays else (),
+                                textured=textured)
             return                                   # one batch per tick
 
 
@@ -1833,10 +1836,12 @@ def _visibility_upkeep(now, pending, moving=False) -> None:
         if _io.audit_hidden(hidden):
             _state["last_change_t"] = now
     if pending == 0 and _io.render_flush_due(now):
+        _rebuild_cause("render_flush")
         _io.flush_render_visibility()
 
 
 PARK_AFTER_S = 5.0          # hidden this long: out of the depsgraph (io.park_tile)
+PARK_CHURN_S = 1.0          # ... or this long while more tiles wait hidden in the depsgraph than are shown
 PARK_PERIOD_S = 2.0         # a batch at most this often (one relations rebuild each)
 PARK_MIN = 32               # while tiles load or the view moves, only batches at least this big
 
@@ -1845,16 +1850,26 @@ def _park_upkeep(now, pending, moving) -> None:
     """Tiles hidden for PARK_AFTER_S leave the depsgraph (io, "parked tiles"): every evaluation, even of one
     new tile, walks every object of the depsgraph, eye-hidden ones included (~6 us per textured tile object,
     measured on 5.3), so with cesium keeping many more tiles loaded than shown, each new tile cost more the
-    longer one streamed. Parking costs one relations rebuild per batch; showing a parked tile again costs one
-    too, and a re-import of its PLY file. cesium-native streams only."""
+    longer one streamed. Under churn (zooming in through many levels: more tiles hidden and waiting in the
+    depsgraph than shown) they leave after PARK_CHURN_S. Parking costs one relations rebuild per batch;
+    showing a parked tile again costs one too, and a re-import of its PLY file. cesium-native streams only."""
     if now - _state.get("park_t", 0.0) < PARK_PERIOD_S:
         return
-    due = [rec for st in _state["streams"].values() if st.get("backend") is not None and st["mode"] == "native"
-           for rec in st["tiles"].values()
-           if not rec.visible and not rec.parked and now - rec.hidden_t >= PARK_AFTER_S]
+    hidden, shown = [], 0
+    for st in _state["streams"].values():
+        if st.get("backend") is None or st["mode"] != "native":
+            continue
+        for rec in st["tiles"].values():
+            if rec.visible:
+                shown += 1
+            elif not rec.parked:
+                hidden.append(rec)
+    after = PARK_CHURN_S if len(hidden) > max(PARK_MIN, shown) else PARK_AFTER_S
+    due = [rec for rec in hidden if now - rec.hidden_t >= after]
     if not due or (len(due) < PARK_MIN and (moving or pending)):
         return
     _state["park_t"] = now
+    _rebuild_cause("park")
     from .. import io as _io
     for rec in due:
         _io.park_tile(rec.holder)
@@ -2015,7 +2030,7 @@ FRAME_TARGET_MS = 16.7
 MIN_BUDGET_MS = 2.0
 FAST_INTERVAL = 0.02        # modal timer while tiles fill in at rest
 SELECT_SHARE = 0.25         # while tiles load: cesium-native's update at most this share of the time
-_ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None}
+_ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None, "tick_end": 0.0, "t_post": 0.0}
 
 
 def _draw_pre():
@@ -2027,10 +2042,19 @@ def _draw_post():
     timeline.frame()
     t = _ftime["t_pre"]
     if t:
-        d = (time.perf_counter() - t) * 1000.0
+        now = time.perf_counter()
+        d = (now - t) * 1000.0
         e = _ftime["draw_ema"]
         _ftime["draw_ema"] = d if e is None else 0.8 * e + 0.2 * d
         _ftime["t_pre"] = 0.0
+        if timeline.on():
+            # (the view's draw ms, ms from the end of the streaming tick to the start of the draw: the rest of
+            # the depsgraph update, the draw caches of new and newly shown tiles, other handlers) or -1 when no
+            # tick ran since the last draw
+            te = _ftime["tick_end"]
+            gap = (t - te) * 1000.0 if te > _ftime["t_post"] else -1.0
+            timeline.add("draw", "", (round(d, 3), round(gap, 3)))
+        _ftime["t_post"] = now
 
 
 def frame_timing(on: bool) -> None:
@@ -2079,19 +2103,81 @@ def _evaluate_new(context, st, built: int, build_ms: float) -> None:
     """The new tiles evaluated now (PLY import, modifiers), inside the tick's budget instead of the next
     redraw; the measured split between building and evaluating sets the next ticks' build share."""
     keys = st.pop("built_keys", [])
-    if not built or bpy.app.background:
+    unparked = st.pop("unparked_keys", [])
+    if not (built or unparked) or bpy.app.background:
         return
     t0 = time.perf_counter()
     try:
-        context.evaluated_depsgraph_get()
+        dg = context.evaluated_depsgraph_get()
     except Exception:                            # noqa: BLE001
         return
     eval_ms = (time.perf_counter() - t0) * 1000.0
     from ..tileset import timeline
     if timeline.on():
-        timeline.add("eval", "", (eval_ms / 1000.0, [timeline.redact(k) for k in keys]))
-    share = build_ms / max(build_ms + eval_ms, 1e-3)
-    st["build_share"] = min(0.95, max(0.1, 0.7 * _build_share(st) + 0.3 * share))
+        timeline.add("eval", "", (eval_ms / 1000.0, [timeline.redact(k) for k in keys],
+                                  _eval_breakdown(dg, st, keys, unparked)))
+    if built:
+        share = build_ms / max(build_ms + eval_ms, 1e-3)
+        st["build_share"] = min(0.95, max(0.1, 0.7 * _build_share(st) + 0.3 * share))
+
+
+# What made relations rebuilds since the last evaluation (load timeline): counted where they are caused.
+_rebuilds = {}
+
+
+def _rebuild_cause(name, n=1) -> None:
+    _rebuilds[name] = _rebuilds.get(name, 0) + n
+
+
+def _eval_breakdown(dg, st, keys, unparked) -> dict:
+    """For the load timeline, after an evaluation: the modifiers' own times on the tiles built (and shown again
+    from parked) this tick, their size, what the depsgraph held, and what rebuilt its relations since the last
+    one. The rest of the evaluation (eval minus the modifiers) is the depsgraph's own cost."""
+    from ..io import ply_tiles
+    mods = {"ply": 0.0, "normals": 0.0, "other": 0.0}
+    n_v = n_f = n = 0
+    objs = bpy.data.objects
+    tiles = st["tiles"]
+    for k in (*keys, *unparked):
+        rec = tiles.get(k)
+        o = objs.get(rec.holder) if rec is not None else None
+        if o is None:
+            continue
+        n += 1
+        try:
+            ev = o.evaluated_get(dg)
+            for m in ev.modifiers:
+                kind = ("ply" if m.name == ply_tiles.PLY_MOD else
+                        "normals" if m.name == ply_tiles.NORMALS_MOD else "other")
+                mods[kind] += m.execution_time
+            if ply_tiles.COUNT_PROP in o:
+                cv, cf = o[ply_tiles.COUNT_PROP]
+            elif o.type == "MESH":
+                cv, cf = len(o.data.vertices), len(o.data.polygons)
+            else:
+                cv = cf = 0
+            n_v += int(cv)
+            n_f += int(cf)
+        except (ReferenceError, RuntimeError, ValueError):
+            pass
+    vis = parked = hid = 0
+    for rec in tiles.values():
+        if rec.visible:
+            vis += 1
+        elif rec.parked:
+            parked += 1
+        else:
+            hid += 1
+    out = {"mods": {k: round(v, 6) for k, v in mods.items()}, "n": n, "unparked": len(unparked),
+           "verts": n_v, "faces": n_f,
+           "objs": {"visible": vis, "hidden": hid, "parked": parked, "pool": ply_tiles.pool_size()},
+           "rebuilds": dict(_rebuilds)}
+    miss = ply_tiles.POOL_STATS["miss"] - _state.get("eval_miss_seen", 0)
+    _state["eval_miss_seen"] = ply_tiles.POOL_STATS["miss"]
+    if miss:
+        out["rebuilds"]["pool_miss"] = miss
+    _rebuilds.clear()
+    return out
 
 
 def _view_for(st):
@@ -2108,6 +2194,9 @@ def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
             rec.last_wanted = now
         if vis != rec.visible:
             set_tile_visible(rec.holder, vis)       # a parked tile shown goes back into the depsgraph
+            if vis and rec.parked:
+                st.setdefault("unparked_keys", []).append(k)
+                _rebuild_cause("unpark")
             rec.visible = vis
             rec.hidden_t = now
             rec.parked = False
@@ -2167,6 +2256,7 @@ def _evict(st, props, now) -> bool:
         if rec.tile is not None:
             rec.tile.state = TileState.UNLOADED
     remove_tiles(batch)
+    _rebuild_cause("remove", len(batch))
     return bool(batch)
 
 
@@ -2308,6 +2398,7 @@ def _build_native_tile_now(scene, props, st, rt) -> bool:
         # same content loaded a second time: without this the first object is
         # orphaned and stays visible over the finer tiles
         remove_tiles([(old.holder, old.data)])
+        _rebuild_cause("remove")
     frame = _frame(props, st)
     m = blender_matrix_for_tile(rt.transform_ecef, *frame, rt.rtc, rt.up_axis)
     ecef = None
@@ -2441,6 +2532,7 @@ def _tick_native(scene, props, st, now) -> bool:
     if batch:
         t_rm = time.perf_counter()
         remove_tiles(batch)
+        _rebuild_cause("remove", len(batch))
         _part(st, "remove", t_rm)
         changed = True
     if _process_overlay_events(scene, props, st):
