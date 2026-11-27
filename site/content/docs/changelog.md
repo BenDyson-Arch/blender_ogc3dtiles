@@ -8,6 +8,17 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **The scene's BlenderGIS georeference is followed, and written when there is none.** With
+  BlenderGIS's `SRID`, `crs x` and `crs y` on the scene (GeoTools writes them too), the scene origin
+  goes to (`crs x`, `crs y`) and each tileset's Empty gets one fitted rotation, scale and offset into
+  the map projection, so tiles line up with BlenderGIS and GeoTools imports: on a test site in MGA
+  zone 56, 0.12 mm median error at 100 m from the origin and 8 mm at 1 km, against 1 m and 10 m
+  without it. When the add-on sets its own origin on a scene without one, it writes a full
+  reference (the WGS 84 UTM zone of the origin, all five keys), never `latitude` / `longitude`
+  alone, which BlenderGIS takes for a broken scene. Moving the origin or writing over a reference
+  asks first when something would move. Needs pyproj, or BlenderGIS for WGS 84 UTM and Web
+  Mercator. Pasted coordinates also take degrees-minutes-seconds and N / S / E / W, and refuse
+  what they would have to guess.
 - **Blender no longer stalls while tilesets with KTX2 textures stream.** Textures that cesium-native hands
   over decoded were written as PNG before going to Blender, 0.3 to 1.5 s each in a load thread that held
   Python's lock all along, so the viewport waited on every one of them. They now go as TIFF without
