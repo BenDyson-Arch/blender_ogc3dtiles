@@ -37,7 +37,7 @@ from ..tileset.origin import origin_lla
 from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG    # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
-USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.17"     # keep in step with blender_manifest.toml
+USER_AGENT = "blender-ogc3dtiles/0.6.9-preview.18"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
 
@@ -2443,6 +2443,11 @@ def pack_pixel_images(images=None) -> int:
 
 
 def _save_pre(*_args):
+    try:                                             # Merge Settled Tiles: the file gets the per-tile objects
+        from . import merge_tiles
+        merge_tiles.split_everything()
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] splitting merged tiles: {e}")
     try:
         n = pack_pixel_images()
         if n:

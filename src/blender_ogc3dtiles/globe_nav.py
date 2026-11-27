@@ -600,6 +600,8 @@ def reanchor(context, anchor_world) -> bool:
     D = E1 @ np.linalg.inv(E0)                             # old frame -> new frame
 
     streams = [st for st in ui._state["streams"].values()]
+    from .io import merge_tiles
+    merge_tiles.split_everything()                         # Merge Settled Tiles: tiles are placed one by one
     geo_roots, holders = set(), {}
     for st in streams:
         if st.get("frame") is None and st.get("root_obj"):
