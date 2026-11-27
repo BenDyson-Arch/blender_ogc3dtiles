@@ -255,6 +255,24 @@ def new_tile(props, st, obj) -> None:
                 apply_material(m, ng)
 
 
+def prewire_pool_material(scene, root_name: str, mat) -> None:
+    """A pool material just made for a stream (``io.ply_tiles.pool_fill``): its tileset's group now, with
+    Instant switches or the box ticked, so that taking the pool object for a tile changes nothing. A group node
+    added to a material when a tile takes it is a new depsgraph relation: a relations rebuild per tile, which the
+    pool is there to avoid (measured: a fill 17 -> 34 s, the in-tick evaluation 3.7 -> 26 s, SSE 8)."""
+    props = getattr(scene, "ogc3dtiles", None)
+    if props is None or mat is None:
+        return
+    try:
+        from .ui import _state as ui_state
+    except Exception:                                # noqa: BLE001
+        return
+    st = next((s for s in ui_state["streams"].values() if s.get("root_obj") == root_name), None)
+    it = next((x for x in props.tilesets if st is not None and x.uid == st.get("key")), None)
+    if it is not None and (it.use_color or props.tile_shaders == "ALWAYS"):
+        apply_material(mat, ensure_group(it))
+
+
 def apply_all(item) -> int:
     """The box was just ticked: every tile the tileset has loaded gets the group now, shown or not, so that
     none shows uncorrected later. (Left to the streaming tick it took one tile per tick: over a minute on a

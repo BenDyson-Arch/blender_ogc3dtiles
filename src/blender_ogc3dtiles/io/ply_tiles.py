@@ -594,6 +594,12 @@ def pool_fill(scene, root, coll, normals, unlit, weld=False, n=POOL_TARGET, over
                                          f"pool{id(me)}")
             for uid, order in slots:
                 ovl.ensure_slot(mat, uid, order, 0.0, tid0)
+        try:                                 # Instant switches: the tileset's nodes now, not at take time
+            from .. import blend, color_correct
+            color_correct.prewire_pool_material(scene, root.name, mat)
+            blend.prewire_pool_material(mat)
+        except Exception as e:               # noqa: BLE001
+            print(f"[3DTiles] pool material: {e}")
         me.materials.append(mat)
         o = bpy.data.objects.new("OGC3D pool", me)
         o[POOL_PROP] = 1
