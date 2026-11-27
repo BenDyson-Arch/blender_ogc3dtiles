@@ -948,6 +948,8 @@ class OGC3D_OT_StartStream(Operator):
         seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
         from ..tileset import weld
         weld.configure(addon_pref("share_vertices", True))         # Share Vertices Within Tiles: once per Start
+        from ..tileset import tile_native
+        tile_native.configure(addon_pref("native_tile_helpers", True))   # Native Tile Helpers (C): once per Start
         from ..tileset import timeline
         timeline.configure(addon_pref("record_load_timeline", False))   # developer: Record Load Timeline
         props.status_text = "Connecting…"
@@ -1460,6 +1462,9 @@ class OGC3D_OT_StopStream(Operator):
 
 
 def _teardown_stream(st, remove_objects: bool):
+    if st.get("merged"):                         # Merge Settled Tiles: the tiles as they were, first
+        from ..io import merge_tiles
+        merge_tiles.split_all(st)
     dm = st.get("download_mgr")
     if dm:
         dm.cancel_all()
@@ -2375,9 +2380,11 @@ def _eval_breakdown(dg, st, keys, unparked) -> dict:
             parked += 1
         else:
             hid += 1
+    merged_tiles, merged_objs = len(st.get("merged_of", ())), len(st.get("merged", ()))
     out = {"mods": {k: round(v, 6) for k, v in mods.items()}, "n": n, "unparked": len(unparked),
            "verts": n_v, "faces": n_f,
-           "objs": {"visible": vis, "hidden": hid, "parked": parked, "pool": ply_tiles.pool_size()},
+           "objs": {"visible": vis - merged_tiles + merged_objs, "hidden": hid, "parked": parked + merged_tiles,
+                    "pool": ply_tiles.pool_size(), "merged_tiles": merged_tiles, "merged_objs": merged_objs},
            "rebuilds": dict(_rebuilds)}
     miss = ply_tiles.POOL_STATS["miss"] - _state.get("eval_miss_seen", 0)
     _state["eval_miss_seen"] = ply_tiles.POOL_STATS["miss"]
@@ -2512,6 +2519,10 @@ def _apply_visibility(st, render_keys, keep_ids, now, unpark_quota=None) -> bool
     changed = False
     deferred = _deferred_families(st, render_keys, unpark_quota) if unpark_quota is not None else set()
     st["vis_deferred"] = sum(1 for k in deferred if k in render_keys)
+    if st.get("merged_of"):                      # Merge Settled Tiles: a merged tile about to change splits first
+        from ..io import merge_tiles
+        merge_tiles.split_keys(st, [k for k, rec in st["tiles"].items()
+                                    if (k in render_keys) != rec.visible and k not in deferred])
     for k, rec in st["tiles"].items():
         vis = k in render_keys
         if vis or (rec.tile is not None and id(rec.tile) in keep_ids):
@@ -2572,8 +2583,9 @@ def _evict(st, props, now) -> bool:
     over = len(tiles) - props.max_loaded_tiles
     if over <= 0:
         return False
+    merged = st.get("merged_of", ())
     victims = sorted((rec.last_wanted, k) for k, rec in tiles.items()
-                     if not rec.visible and now - rec.last_wanted > EVICT_GRACE_S)
+                     if not rec.visible and now - rec.last_wanted > EVICT_GRACE_S and k not in merged)
     batch = []
     for _t, k in victims[:over]:
         rec = tiles.pop(k)
@@ -2718,6 +2730,9 @@ def _build_native_tile_now(scene, props, st, rt) -> bool:
     from ..tileset.native_backend import blender_matrix_for_tile
 
     root_obj, coll = _root_and_coll(scene, st)
+    if st.get("merged_of"):
+        from ..io import merge_tiles
+        merge_tiles.split_keys(st, [rt.key])
     old = st["tiles"].pop(rt.key, None)
     if old is not None:
         # same content loaded a second time: without this the first object is
@@ -2844,7 +2859,11 @@ def _tick_native(scene, props, st, now) -> bool:
     from ..io import ply_tiles
     pooled = ply_tiles.pooling()
     live = st.setdefault("live", {})
-    for key in backend.pop_freed():
+    freed = backend.pop_freed()
+    if freed and st.get("merged_of"):
+        from ..io import merge_tiles
+        merge_tiles.split_keys(st, freed)
+    for key in freed:
         # a tile freed and loaded again in the same update is rebuilt (inside
         # backend.tick) before we get here: this free is for the object that
         # _build_native_tile already replaced, the record is the new one
@@ -2940,6 +2959,14 @@ def _tick_native(scene, props, st, now) -> bool:
         st["stats"] = res.stats
         st["last_sig"] = view.signature
         st["last_sel_t"] = now
+    from ..io import addon_pref, merge_tiles
+    merge_tiles.configure(addon_pref("merge_settled_tiles", False))     # Merge Settled Tiles: live
+    if merge_tiles.CONFIG["enabled"] or st.get("merged"):
+        t_m = time.perf_counter()
+        left = budget - (t_m - t_work) * 1000.0
+        if merge_tiles.upkeep(scene, st, now, moving or st.get("vis_deferred", 0) > 0, left):
+            changed = True
+        _part(st, "merge", t_m)
     built = st.get("import_n", 0) - import_n0
     _part(st, "builds", 0.0, st.get("import_s", 0.0) - import_s0)
     # evaluated once for every stream at the end of stream_tick (_evaluate_streams)

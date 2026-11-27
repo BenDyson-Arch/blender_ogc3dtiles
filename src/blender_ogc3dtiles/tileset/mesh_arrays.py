@@ -55,7 +55,14 @@ def eligible(payload) -> bool:
 
 def edges_of(corner_vert: np.ndarray, n_f: int):
     """(edge_verts (E,2) int32, corner_edge (n_f*3,) int32) of a triangle mesh: corner c's edge joins its vertex
-    and the next corner's vertex of the same face."""
+    and the next corner's vertex of the same face. The Native Tile Helpers' C version when it is in use."""
+    from . import tile_native
+    if tile_native.on():
+        return tile_native.edges_of(corner_vert, n_f)
+    return _edges_of_numpy(corner_vert, n_f)
+
+
+def _edges_of_numpy(corner_vert: np.ndarray, n_f: int):
     cv = corner_vert.reshape(n_f, 3).astype(np.int64)
     a = cv.ravel()
     b = np.roll(cv, -1, axis=1).ravel()

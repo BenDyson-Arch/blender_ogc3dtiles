@@ -73,6 +73,9 @@ def _frozen_name(root_name: str, kind: str) -> str:
 def freeze(context, merge=True) -> list:
     """Copies of the visible tiles, joined per tileset and kind. Returns the new objects."""
     from . import io
+    from .io import merge_tiles
+    if merge_tiles.split_everything():             # Merge Settled Tiles: the per-tile objects, as without it
+        context.view_layer.update()
     groups = visible_tiles(context)
     if not groups:
         return []
