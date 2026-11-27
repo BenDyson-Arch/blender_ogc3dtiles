@@ -8,6 +8,13 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Fewer tiles for the same view, the same detail on every display, and a memory cap.** A parent tile
+  no longer waits for all its children, off-screen ones included, before refining (forbidHoles off,
+  as in CesiumJS and Cesium for Unreal): 8.5 % fewer tile requests for the same view, at the price of brief holes where a turning
+  view reaches tiles not loaded yet. The 3D viewport is counted in interface pixels, so a Retina
+  display no longer loads twice the detail (459 tiles instead of 1,060 at Resolution Scale 2). And
+  a memory cap in the preferences streams every tileset coarser while Blender uses more than a
+  budget (60 % of the machine's memory by default), as CesiumJS does.
 - **Blender no longer stalls while tilesets with KTX2 textures stream.** Textures that cesium-native hands
   over decoded were written as PNG before going to Blender, 0.3 to 1.5 s each in a load thread that held
   Python's lock all along, so the viewport waited on every one of them. They now go as TIFF without
