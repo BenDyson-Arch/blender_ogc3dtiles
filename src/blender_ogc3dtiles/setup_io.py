@@ -10,7 +10,7 @@ FORMAT = "blender_ogc3dtiles setup"
 VERSION = 1
 # scene settings that belong to the list: where the scene is, and what the boxes of the entries share
 SCENE_PREFIXES = ("origin_", "blend_", "dataset_")
-SCENE_NAMES = ("clip_materials", "max_sse")
+SCENE_NAMES = ("clip_materials", "max_sse", "use_scene_georef", "write_scene_georef")
 SKIP = {"rna_type", "uid", "dataset_offsets", "origin_text", "origin_text_status", "origin_dataset"}
 MESH_MAX_VERTS = 100         # a clip object comes along with its mesh, up to this size
 
