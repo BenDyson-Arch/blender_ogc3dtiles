@@ -1868,6 +1868,20 @@ def _view_for(st):
     return cam.get_view_state(bpy.data.objects.get(st["root_obj"] or ""), frame=st.get("frame"))
 
 
+def _dpi_scale(view) -> float:
+    """Display density of the 3D viewport (Preferences > Interface > Resolution Scale, and 2 on a
+    Retina display): the viewport's view is selected for its size divided by it, as CesiumJS divides
+    the SSE by the pixel ratio and Cesium for Unreal scales it by DPI, so Max SSE means the same
+    detail on every display. 1.0 for camera views (the render resolution)."""
+    try:
+        sig = view.signature
+        if not (sig and isinstance(sig[-1], tuple) and sig[-1] and sig[-1][0] == "VIEW"):
+            return 1.0
+        return max(1.0, float(bpy.context.preferences.system.pixel_size))
+    except Exception:                            # noqa: BLE001
+        return 1.0
+
+
 def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
     changed = False
     for k, rec in st["tiles"].items():
@@ -2234,8 +2248,11 @@ def _tick_native(scene, props, st, now) -> bool:
             or now - st["last_sel_t"] > SELECTION_MAX_AGE_S)
     if need:
         st["offsets_sig"] = off_sig
-        res = backend.update_view(view.position, view.direction, view.up,
-                                  view.viewport_width, view.viewport_height,
+        vw, vh = view.viewport_width, view.viewport_height
+        dpi = _dpi_scale(view)
+        if dpi > 1.0:                        # the viewport in interface pixels (see _dpi_scale)
+            vw, vh = max(1, int(round(vw / dpi))), max(1, int(round(vh / dpi)))
+        res = backend.update_view(view.position, view.direction, view.up, vw, vh,
                                   view.fov_x, view.fov_y, dt=now - st["last_sel_t"],
                                   ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
                                   extra=view.extra, hidden=hidden)

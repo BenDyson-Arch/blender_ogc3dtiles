@@ -84,6 +84,9 @@ under it is fine enough and stays.
 
 - The setting is live: change it and tiles are re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.
+  In the 3D viewport the pixels are interface pixels: on a Retina display, or with a Resolution
+  Scale of 2 in the preferences, the viewport is counted at half its size, as CesiumJS does, so a
+  value gives the same detail on every display. Camera views use the render resolution.
 - What a value looks like depends on the tileset and on the tool that made it, since each tool
   declares its errors its own way. Tick the checkbox next to **Tileset Max SSE** on a tileset entry to
   give it its own value instead of this one.
