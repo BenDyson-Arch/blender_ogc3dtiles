@@ -728,6 +728,7 @@ def _shared_externals(cs, cache_dir, max_loads):
     except Exception as e:                  # noqa: BLE001
         print(f"[3DTiles] no certifi CA bundle: {e}")
     inner = cs.curl.CurlAssetAccessor(copts)
+    inner = asset_fixes.make_network_threads_accessor(cs, inner)   # requests off the decoding threads
     from . import timeline
     inner = timeline.make_net_accessor(cs, inner)      # load timeline: requests that went to the network
     if cache_dir:
