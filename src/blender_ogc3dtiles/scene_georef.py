@@ -699,7 +699,7 @@ def confirmation(scene, props, target=None, *, write: bool = True, when: str = "
 
 def start_decided(props) -> bool:
     """Start finds the origin already set by the Location choice (no centring on a tileset)."""
-    return props.origin_mode == "CUSTOM" or (props.origin_mode in ("KEEP", "SEARCH", "DATASET")
+    return props.origin_mode == "CUSTOM" or (props.origin_mode in ("SEARCH", "DATASET")
                                              and props.origin_valid)
 
 

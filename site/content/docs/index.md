@@ -3,6 +3,12 @@ title: "OGC 3D Tiles for Blender"
 description: "Stream 3D Tiles (meshes, point clouds, Gaussian splats, voxels) into Blender"
 ---
 
+A free, open-source **Blender add-on** (extension) that streams **OGC 3D Tiles** into the viewport and into
+renders: Google Photorealistic 3D Tiles, Cesium ion assets, tiled meshes, point clouds, Gaussian splats and
+terrain, with raster overlays on top.
+
+[Download the latest release](https://github.com/Iconem/blender_ogc3dtiles/releases/latest)
+
 [cesium-native](https://github.com/CesiumGS/cesium-native) does the tile selection,
 loading and decoding through the [cesium-native-python](https://github.com/calebbuffa/cesium-native-python)
 bindings + some niceties like raster overlays or clips. Tiles load and unload around
@@ -11,7 +17,7 @@ than the pure-Python [CesiumForBlender](https://github.com/CognitoBit/CesiumForB
 ([forum post](https://community.cesium.com/t/cesium-for-blender/46938))
 although I keep a python native fallback.
 
-The same tour as a [slide deck](https://iconem.github.io/blender_ogc3dtiles/slides/s/blender-3dtiles/) ([PDF](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/blender-3dtiles.pdf)), with a second one [under the hood](/guide/slide-decks), and a few [videos](/guide/videos).
+The same tour as a [slide deck](https://blender-3dtiles.iconem.com/slides/s/blender-3dtiles/) ([PDF](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/blender-3dtiles.pdf)), with a second one [under the hood](/guide/slide-decks), and a few [videos](/guide/videos).
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px">
 
@@ -64,4 +70,4 @@ What works today:
 ## License
 
 
-[MIT](https://github.com/jo-chemla/blender_ogc3dtiles/blob/main/LICENSE).
+[MIT](https://github.com/Iconem/blender_ogc3dtiles/blob/main/LICENSE).

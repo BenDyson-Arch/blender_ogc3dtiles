@@ -235,10 +235,12 @@ class OGC3D_OT_LibraryAdd(Operator):
         # the preferences remember these from one search to the next
         prefs = _get_prefs(context)
         row = layout.row()
-        for name in ("library_show_mesh", "library_show_points", "library_show_splats", "library_show_voxels"):
+        for name in ("library_show_mesh", "library_show_points", "library_show_splats", "library_show_voxels",
+                     "library_show_aggregate"):
             row.prop(prefs, name)
         kinds = [k for k, on in (("MESH", prefs.library_show_mesh), ("POINTS", prefs.library_show_points),
-                                 ("SPLATS", prefs.library_show_splats), ("VOXELS", prefs.library_show_voxels)) if on]
+                                 ("SPLATS", prefs.library_show_splats), ("VOXELS", prefs.library_show_voxels),
+                                 ("AGGREGATE", prefs.library_show_aggregate)) if on]
         global _lib_filter
         _lib_filter = (self.query, kinds)
         found = len(_matching_entries(self.query, kinds))
@@ -664,8 +666,71 @@ def draw_entry_tools(layout, it, save: bool = True, progress: bool = True) -> No
         row.operator("ogc3dtiles.tileset_copy_cancel", text="", icon="X")
 
 
+class OGC3D_OT_SetupCopy(Operator):
+    bl_idname = "ogc3dtiles.setup_copy"
+    bl_label = "Copy Setup"
+    bl_description = ("Copy the whole list to the clipboard as JSON text: every tileset with its raster overlays, "
+                      "clips, color correction and blend settings, and the scene origin. Paste it in another "
+                      "scene or send it to someone. The text holds the URLs as they are, keys and tokens included")
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        from .. import setup_io
+        props = context.scene.ogc3dtiles
+        context.window_manager.clipboard = setup_io.to_text(props)
+        self.report({"INFO"}, f"{len(props.tilesets)} tilesets copied as JSON")
+        return {"FINISHED"}
+
+
+class OGC3D_OT_DatasetUrlCopy(Operator):
+    bl_idname = "ogc3dtiles.dataset_url_copy"
+    bl_label = "Copy Dataset URL"
+    bl_description = ("Copy the address of the active dataset's own tileset.json to the clipboard, as its tileset "
+                      "of tilesets gives it. It is also the custom property ogc3dtiles_dataset of the dataset's "
+                      "Empty (Object Properties > Custom Properties)")
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        o = context.active_object
+        url = o.get("ogc3dtiles_dataset") if o is not None else None
+        if not url:
+            self.report({"WARNING"}, "The active object is not a dataset Empty")
+            return {"CANCELLED"}
+        context.window_manager.clipboard = str(url)
+        self.report({"INFO"}, f"Copied: {str(url)[:80]}")
+        return {"FINISHED"}
+
+
+class OGC3D_OT_SetupPaste(Operator):
+    bl_idname = "ogc3dtiles.setup_paste"
+    bl_label = "Paste Setup"
+    bl_description = ("Add the tilesets of a setup copied with Copy Setup, from the clipboard. The scene origin and "
+                      "the shared settings come along when the list is empty. A clip object the scene does not "
+                      "have is made again from the copied mesh")
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        from .. import setup_io
+        props = context.scene.ogc3dtiles
+        try:
+            n, skipped = setup_io.from_text(context.window_manager.clipboard or "", props, context.scene,
+                                            with_scene=not len(props.tilesets))
+        except ValueError as e:
+            self.report({"ERROR"}, f"Paste Setup: {e}")
+            return {"CANCELLED"}
+        if skipped:
+            print("[3DTiles] Paste Setup, not read:", ", ".join(sorted(set(skipped))))
+        self.report({"INFO"}, f"{n} tilesets added" + (f", {len(set(skipped))} settings not read (see the console)"
+                                                       if skipped else ""))
+        _redraw(context)
+        return {"FINISHED"}
+
+
 _classes = [
     OGC3D_OT_KeyToPrefs,
+    OGC3D_OT_SetupCopy,
+    OGC3D_OT_SetupPaste,
+    OGC3D_OT_DatasetUrlCopy,
     OGC3D_OT_TilesetBrowse,
     OGC3D_OT_CacheTrim,
     OGC3D_LibraryRow,

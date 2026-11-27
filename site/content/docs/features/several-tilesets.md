@@ -11,7 +11,7 @@ same camera: a drone scan inside the city model around it, a point cloud over a 
 | Type | Source |
 |---|---|
 | **3D Tiles** | A `tileset.json` URL, or a local path. |
-| **Cesium ion** | An asset id. The token is the add-on preferences' *Cesium ion Token* (a per-tileset override is in *Options > Advanced*); it is only sent to Cesium ion. |
+| **Cesium ion** | An asset id. The token is the add-on preferences' *Cesium ion Token* (a per-tileset override is in *Options > Token Override*); it is only sent to Cesium ion. |
 | **WGS84 globe** | A bare globe to drape imagery on. Its *Raster overlays* box is ticked for you. |
 | **Quantized-mesh terrain** | The `layer.json` URL of a terrain server. For Cesium World Terrain, use a Cesium ion entry. |
 | **3dtiled aggregate** | Many datasets as one [tileset of tilesets](#a-3dtiled-aggregate-set), built by a 3dtiled server from a set name or a manifest file. |
@@ -37,6 +37,18 @@ Ion, globe and terrain entries need the cesium-native backend.
 - **Match Height to Terrain** and **Color correction** are on
   [Heights and colors between tilesets](/features/height-references).
 
+### Copy the whole list to another scene
+
+Two buttons beside the list, under the bookmark:
+
+- **Copy Setup** puts the whole list on the clipboard as JSON text: every tileset with its raster overlays,
+  clips, color correction and blend settings, and the scene origin.
+- **Paste Setup** adds the tilesets of such a text to the list, in this scene or on another machine. The
+  origin and the shared settings come along when the list is empty. A clip object the scene does not have is
+  made again from the copied mesh (up to 100 vertices; a larger one is passed by name only).
+
+The text holds the URLs as they are, keys and tokens included: send it as you would send the library file.
+
 ## A tileset of tilesets
 
 ![The open datasets of a 3dtiled server over a globe with imagery, seen from 7,500 km: a white dot per dataset, 470 of them, most over Europe](/img/markers_globe.jpg)
@@ -60,10 +72,15 @@ Each dataset also gets:
   dataset has one: hide the dataset, or its tileset, and its dot goes. **Click a dot** to select the
   dataset's Empty (Shift click adds to the selection). Not in renders.
 
-The section **Markers** of the Tilesets panel, under *Imagery*, works like the sections
-around it: the checkbox in its header turns the Empties and the dots on. It is the scene's, not one
-tileset's. It shows for a tileset that is not streaming yet, and for one that streams datasets; it is
-hidden for a globe, a terrain, a running tileset without datasets, and with the pure Python backend.
+The section **Markers** of the Tilesets panel, under *Match Colors*, works like the sections
+around it: the checkbox in its header turns the Empties and the dots on. Its settings are the tileset's own,
+like those of *Clip* and *Imagery*: two tilesets of tilesets can have dots of different sizes, or one of them
+none. It shows only for a tileset of tilesets (and one that streams datasets), not with the pure Python
+backend. On a tileset that is not streaming yet, a line says so.
+
+With a dataset's Empty active, the section shows its name and **Copy URL**: the address of that dataset's own
+tileset.json, as the tileset of tilesets gives it. The same address is the custom property
+`ogc3dtiles_dataset` of the Empty (*Object Properties > Custom Properties*).
 
 The Empty sits at the centre of the dataset's bounding volume, unless that is far off the ground: the box
 of a country-wide LiDAR in a projected grid can have its centre hundreds of kilometres up. Above 9 km or

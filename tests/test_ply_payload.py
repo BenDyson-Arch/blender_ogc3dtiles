@@ -175,18 +175,17 @@ def test_vert_uvs_from_the_glb_reader(tmp_path):
 
 
 @pytest.mark.parametrize("c", [1, 2, 3, 4])
-def test_stored_png_roundtrip(c):
-    """Decoded pixels packed as a stored PNG: the image data comes back byte for byte."""
+def test_raw_file_roundtrip(c):
+    """Decoded pixels of 1 to 4 channels packed as a raw RGBA TIFF: the pixels come back as RGBA."""
     import struct
-    import zlib
-    from blender_ogc3dtiles.tileset.native_mesh import _png_stored
+    from blender_ogc3dtiles.tileset.native_mesh import _raw_file
     px = np.random.default_rng(c).integers(0, 256, (5, 7, c), dtype=np.uint8)
-    data = _png_stored(px)
-    assert data[:8] == b"\x89PNG\r\n\x1a\n"
-    w, h, depth, ctype = struct.unpack(">IIBB", data[16:26])
-    assert (w, h, depth, ctype) == (7, 5, 8, {1: 0, 2: 4, 3: 2, 4: 6}[c])
-    i = data.index(b"IDAT")
-    n = struct.unpack(">I", data[i - 4:i])[0]
-    assert zlib.crc32(data[i:i + 4 + n]) & 0xFFFFFFFF == struct.unpack(">I", data[i + 4 + n:i + 8 + n])[0]
-    raw = np.frombuffer(zlib.decompress(data[i + 4:i + 4 + n]), np.uint8).reshape(5, 1 + 7 * c)
-    assert (raw[:, 0] == 0).all() and np.array_equal(raw[:, 1:].reshape(5, 7, c), px)
+    data = _raw_file(px)
+    assert data[:4] == b"II*\x00"
+    n = struct.unpack_from("<H", data, 8)[0]
+    tags = {struct.unpack_from("<H", data, 10 + 12 * i)[0]: struct.unpack_from("<I", data, 18 + 12 * i)[0]
+            for i in range(n)}
+    got = np.frombuffer(data[tags[273]:], np.uint8).reshape(5, 7, 4)
+    want_rgb = px[..., :3] if c >= 3 else np.repeat(px[..., :1], 3, axis=2)
+    assert np.array_equal(got[..., :3], want_rgb)
+    assert np.array_equal(got[..., 3], px[..., 1] if c == 2 else (px[..., 3] if c == 4 else np.full((5, 7), 255)))

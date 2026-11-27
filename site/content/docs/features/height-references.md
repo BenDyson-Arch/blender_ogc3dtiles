@@ -65,8 +65,10 @@ A button in the entry's *Options*, for any tileset that is streaming and is not 
 3. Select the dataset in the list and press **Match Height to Terrain**.
 
 The tiles shown of the dataset are binned into ground cells seen from above, as are the terrain tiles under
-them. In every cell both have, the lowest height of the terrain minus the lowest height of the dataset is
-taken, and the dataset moves by the median, along the local vertical. The report says by how much.
+them, and each cell keeps two heights of each: the highest and the lowest. Where the two agree, in both
+tilesets, the cell is open ground, a single surface: a square, a street, a field. The difference between
+terrain and dataset is taken in those cells, and the dataset moves by the median, along the local vertical.
+The report says by how much.
 
 - **What moves** is the tileset's root Empty. In a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets)
   with *Markers* on, each dataset that has tiles shown moves by its own amount, through its own
@@ -75,8 +77,12 @@ taken, and the dataset moves by the median, along the local vertical. The report
 - **Once.** Nothing holds the dataset there afterwards. Undo, or the Empty's location, brings it back.
 - On a background entry the same button is **Match Dataset Heights to Terrain**: every other tileset moves
   onto that one.
-- The lowest heights are compared, so a dataset with a building on flat ground matches on the ground, not
-  on the roof. A dataset with stray points under the ground is pulled up by them where they are.
+- Only open ground is compared, so a building, a tree or a bridge that one of the two shows and the other
+  does not, or shows differently from below, does not count. With too little open ground (under 5% of the
+  shared cells: a scan with faces under its whole surface, for instance) the highest heights are compared
+  everywhere, and the offset is the one most cells agree on. Up to 0.6.10 the lowest heights were compared:
+  the scan of St Peter's, already in place over Google, was moved up 21 m, because its mesh has an underside
+  20 m down and Google's has none. It now reads -0.1 m there, and Giza +21 m as before.
 - Over Google or Bing the terrain is itself a photogrammetry mesh, with its buildings and trees: the match
   is as good as the two agree on what is there.
 - Each dataset moved differently is selected with its own view, so many different offsets in one aggregate
@@ -112,11 +118,10 @@ it never shows uncorrected.
 ### Match Colors
 
 Pick the reference in **Match to** (Google Photorealistic 3D Tiles under a photogrammetry mesh, for one),
-have both streaming with the overlap in view, and press **Match Colors**. *Match to* is Blender's object
-picker: its eyedropper takes any tile of the reference in the 3D view, and the list holds the root Empty of
-each streaming tileset (and their tiles). The field then shows the root Empty of the tileset picked.
+have both streaming with the overlap in view, and press **Match Colors**. *Match to* is a plain list of the
+other tilesets, by name.
 
-![The boxes of a tileset: Properties, Raster overlays, Markers and Clipping folded or unticked, Color correction open with gamma and gain per channel and Match to set to the root Empty of Google](/img/panel_boxes_match_to.png)
+![The boxes of a tileset: Properties, Clipping and Raster overlays folded or unticked, Color correction open with gamma and gain per channel and Match to set to the root Empty of Google](/img/panel_boxes_match_to.png)
 
 The reference is read as it is drawn: a terrain with raster overlays gives the colors of its imagery, and
 a reference with its own color correction gives its corrected colors. Terrain blending hides nothing from

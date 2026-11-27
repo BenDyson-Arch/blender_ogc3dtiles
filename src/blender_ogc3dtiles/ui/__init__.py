@@ -1026,14 +1026,13 @@ class OGC3D_OT_StartStream(Operator):
             from .extras import trim_cache_once
             trim_cache_once(_state["cache"].root)
         _state["camera_adapter"] = CesiumCameraAdapter(scene)
-        # CUSTOM: the user's lat/lon/h is the origin; KEEP: a previously set
-        # origin stays; AUTO: decided per tileset in _decide_origin()
+        # CUSTOM: the user's lat/lon/h is the origin; AUTO: decided per tileset in _decide_origin()
         if props.origin_mode == "CUSTOM":
             props.origin_valid = True
         # SEARCH: a picked place is a custom origin; before any pick it
         # behaves like Auto (centre on the tileset)
         _state["origin_set"] = props.origin_mode == "CUSTOM" or (
-            props.origin_mode in ("KEEP", "SEARCH", "DATASET") and props.origin_valid)
+            props.origin_mode in ("SEARCH", "DATASET") and props.origin_valid)
         # BlenderGIS's GeoScene keys: the origin goes to crs x / crs y, whatever the mode; an origin the choice
         # has already set is written as the scene's reference (when it may be) and followed
         from .. import scene_georef
@@ -1193,10 +1192,16 @@ def _forget_tiles_data(scene) -> None:
 ORIGIN_WAIT_S = 10.0
 
 
+def _markers_item(props, st):
+    """The tileset of a stream: the markers settings are its own."""
+    return next((x for x in props.tilesets if x.uid == st.get("key")), None)
+
+
 def _dataset_markers(scene, props, st) -> None:
     """Beta: the Empties of an aggregate's datasets, made (or removed) when the checkbox or the list changes."""
     from ..tileset.feature_meta import TILESET_METADATA
-    want = bool(props.dataset_markers and props.dataset_empties)
+    it = _markers_item(props, st)
+    want = bool(it is not None and it.dataset_markers and it.dataset_empties)
     sig = (want, TILESET_METADATA.version, _state["origin_set"])
     if st.get("markers_sig") == sig or not _state["origin_set"]:
         return
@@ -2123,8 +2128,9 @@ def _lod_replaced(st) -> set:
 def _elements(holder_name) -> int:
     holder = bpy.data.objects.get(holder_name)
     total = 0
+    from ..io import tile_family
     from ..io.ply_tiles import is_ply, vertex_count
-    for obj in ((holder, *holder.children_recursive) if holder is not None else ()):
+    for obj in (tile_family(holder) if holder is not None else ()):
         data = obj.data
         if obj.type == "MESH":
             total += vertex_count(obj) if is_ply(obj) else len(data.vertices)
@@ -2978,13 +2984,14 @@ def _build_native_tile_now(scene, props, st, rt) -> bool:
                 if masks is not None:                         # built again under shown children
                     st.setdefault("vis_changed", set()).update(masks.children.get(rt.key, ()))
         st["dirty"] = True
-        ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key) if props.dataset_empties else None
+        ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key) if getattr(_markers_item(props, st), "dataset_empties", False) else None
         if ds is not None:
             from .. import dataset_empties
             dataset_empties.adopt(scene, st, root_obj, coll, r[0], ds, frame)
         try:
-            from .. import color_correct
+            from .. import blend, color_correct
             color_correct.new_tile(props, st, bpy.data.objects.get(r[0]))
+            blend.new_tile(bpy.data.objects.get(r[0]))
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] color correction: {e}")
         info = getattr(st["backend"], "tile_info", {}).get(rt.key)
@@ -3122,11 +3129,14 @@ def _tick_native(scene, props, st, now) -> bool:
         return changed
     offsets, off_sig, hidden = (), (), ()
     if st.get("datasets"):                 # datasets moved by their Empty: selected for a camera moved back
-        from .. import dataset_empties
-        offsets, off_sig = dataset_empties.view_offsets(st)
-        hidden = dataset_empties.hidden_urls(st, _layer_collection(bpy.context.view_layer.layer_collection,
-                                                                    st.get("coll") or ""))
-        off_sig = (off_sig, hidden)
+        t_now = time.monotonic()           # read twice a second: it looks every dataset's Empty up by name
+        if t_now - st.get("offsets_t", 0.0) >= 0.5 or "offsets_read" not in st:
+            from .. import dataset_empties
+            offsets, off_sig = dataset_empties.view_offsets(st)
+            hidden = dataset_empties.hidden_urls(st, _layer_collection(bpy.context.view_layer.layer_collection,
+                                                                        st.get("coll") or ""))
+            st["offsets_t"], st["offsets_read"] = t_now, (offsets, (off_sig, hidden), hidden)
+        offsets, off_sig, hidden = st["offsets_read"]
     import_s1 = st.get("import_s", 0.0)
     # while tiles load, cesium-native's update (which starts loads, finishes the ready tiles and shows them)
     # runs as often as the frame allows: every tick when cheap, else so that it takes at most
@@ -3437,6 +3447,7 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
     bl_label = "Tilesets"
     bl_idname = "OGC3D_PT_main"
     bl_order = 1
+    bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
 
     @classmethod
     def poll(cls, context):
@@ -3483,12 +3494,15 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
         row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="Clear")
         layout.prop(props, "max_screen_space_error", text="Detail")
         row = layout.row()
-        row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset", rows=3)
+        row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset", rows=5)
         col = row.column(align=True)
         col.operator("ogc3dtiles.tileset_add", icon="ADD", text="")
         col.operator("ogc3dtiles.tileset_remove", icon="REMOVE", text="")
         col.separator()
         col.operator("ogc3dtiles.library_add", icon="BOOKMARKS", text="")
+        col.separator()
+        col.operator("ogc3dtiles.setup_copy", icon="COPYDOWN", text="")
+        col.operator("ogc3dtiles.setup_paste", icon="PASTEDOWN", text="")
         it, st = _active_entry(context)
         if it is None:                   # Start streams the URL field alone; + puts it in the list
             layout.prop(props, "tileset_url", text="URL")
@@ -3550,7 +3564,7 @@ def _draw_key_hint(b, it) -> None:
 
 
 def _draw_key_override(layout, it) -> None:
-    """Options > Advanced: the key this .blend keeps for this tileset, over the preferences' one."""
+    """Options > Token Override: the key this .blend keeps for this tileset, over the preferences' one."""
     if _is_ion_entry(it):
         layout.prop(it, "ion_token", text="ion Token Override")
         if it.ion_token.strip():
@@ -3582,6 +3596,13 @@ class _TilesetSection(_OGC3DSidebar):
     @classmethod
     def poll(cls, context):
         return _active_entry(context)[0] is not None
+
+
+def _check_header(layout, it, use: str, icon: str) -> None:
+    """A section header: its checkbox, then its icon before the name (the icons of upstream's boxes)."""
+    row = layout.row(align=True)
+    row.prop(it, use, text="")
+    row.label(text="", icon=icon)
 
 
 def _count_preset(layout, n: int) -> None:
@@ -3626,7 +3647,7 @@ class OGC3D_PT_TilesetOptions(_TilesetSection, Panel):
             if root is not None:
                 hint(layout, f"Root: {root.name}")
         head, body = layout.panel("ogc3d_tileset_advanced", default_closed=True)
-        head.label(text="Advanced")
+        head.label(text="Token Override")          # not "Advanced": the Tilesets panel has a section of that name
         if body is not None:
             _draw_key_override(body, it)
 
@@ -3635,7 +3656,7 @@ class OGC3D_PT_Overlays(_TilesetSection, Panel):
     """Raster overlays: imagery draped on the tileset."""
     bl_label = "Imagery"
     bl_idname = "OGC3D_PT_overlays"
-    bl_order = 1
+    bl_order = 2
 
     @classmethod
     def poll(cls, context):            # cesium-native only: hidden for the Python backend unless in use
@@ -3644,7 +3665,7 @@ class OGC3D_PT_Overlays(_TilesetSection, Panel):
                                    or not _python_backend_in_use(context))
 
     def draw_header(self, context):
-        self.layout.prop(_active_entry(context)[0], "use_overlays", text="")
+        _check_header(self.layout, _active_entry(context)[0], "use_overlays", "TEXTURE")
 
     def draw_header_preset(self, context):
         _count_preset(self.layout, len(_active_entry(context)[0].overlays))
@@ -3656,23 +3677,25 @@ class OGC3D_PT_Overlays(_TilesetSection, Panel):
 
 
 class OGC3D_PT_Markers(_TilesetSection, Panel):
-    """The datasets of a tileset of tilesets: both settings are the scene's."""
+    """The datasets of a tileset of tilesets: the settings are the tileset's own."""
     bl_label = "Markers"
     bl_idname = "OGC3D_PT_markers"
-    bl_order = 2
+    bl_order = 4
 
     @classmethod
-    def poll(cls, context):             # cesium-native, and only a tileset that gathers datasets
+    def poll(cls, context):             # cesium-native, and only a tileset of tilesets has datasets to mark
         it, st = _active_entry(context)
-        if it is None or it.kind in ("GLOBE", "TERRAIN") or _python_backend_in_use(context):
+        if it is None or _python_backend_in_use(context):
             return False
+        if it.kind == "AGGREGATE":
+            return True
         if st is not None and st.get("backend") is not None:
             from ..tileset.feature_meta import TILESET_METADATA
             return bool(st.get("datasets")) or bool(TILESET_METADATA.datasets_of(st.get("url") or ""))
-        return True
+        return False
 
     def draw_header(self, context):
-        self.layout.prop(context.scene.ogc3dtiles, "dataset_empties", text="")
+        _check_header(self.layout, _active_entry(context)[0], "dataset_empties", "PINNED")
 
     def draw_header_preset(self, context):
         st = _active_entry(context)[1]
@@ -3680,14 +3703,19 @@ class OGC3D_PT_Markers(_TilesetSection, Panel):
 
     def draw(self, context):
         layout = self.layout
-        props = context.scene.ogc3dtiles
         it, st = _active_entry(context)
-        layout.active = props.dataset_empties
+        layout.active = it.dataset_empties
         n_ds = len(st.get("datasets") or ()) if st is not None else 0
         from ..tileset.feature_meta import TILESET_METADATA
         n_all = len(TILESET_METADATA.datasets_of(st.get("url") or "")) if st is not None else 0
-        layout.prop(props, "dataset_marker_px", text="Dot Radius (px)")
-        layout.prop(props, "dataset_markers",
+        layout.prop(it, "dataset_marker_px", text="Dot Radius (px)")
+        act = getattr(context, "active_object", None)
+        if act is not None and act.get("ogc3dtiles_dataset") and act.parent is not None \
+                and st is not None and act.parent.name == st.get("root_obj"):
+            row = layout.row(align=True)         # the dataset whose Empty is active: its tileset's address
+            row.label(text=act.name[:40], icon="EMPTY_AXIS")
+            row.operator("ogc3dtiles.dataset_url_copy", text="Copy URL", icon="COPYDOWN")
+        layout.prop(it, "dataset_markers",
                     text=f"Also the {n_all - n_ds} Not Loaded Yet (Beta)" if n_all > n_ds
                     else "Also Datasets Not Loaded Yet (Beta)")
         if st is None or st.get("backend") is None:
@@ -3698,10 +3726,10 @@ class OGC3D_PT_Clipping(_TilesetSection, Panel):
     """Clipping volumes."""
     bl_label = "Clip"
     bl_idname = "OGC3D_PT_clipping"
-    bl_order = 3
+    bl_order = 1
 
     def draw_header(self, context):
-        self.layout.prop(_active_entry(context)[0], "use_clipping", text="")
+        _check_header(self.layout, _active_entry(context)[0], "use_clipping", "SHADING_BBOX")
 
     def draw_header_preset(self, context):
         _count_preset(self.layout, len(_active_entry(context)[0].clip_polygons))
@@ -3716,10 +3744,10 @@ class OGC3D_PT_ColorCorrection(_TilesetSection, Panel):
     """Color correction, and Match Colors onto another tileset."""
     bl_label = "Match Colors"
     bl_idname = "OGC3D_PT_color"
-    bl_order = 4
+    bl_order = 3
 
     def draw_header(self, context):
-        self.layout.prop(_active_entry(context)[0], "use_color", text="")
+        _check_header(self.layout, _active_entry(context)[0], "use_color", "FCURVE")
 
     def draw(self, context):
         it, st = _active_entry(context)
@@ -3741,7 +3769,7 @@ class OGC3D_PT_TerrainBlend(_TilesetSection, Panel):
         return blend.enabled() and (it.use_blend or blend.is_background(it, st))
 
     def draw_header(self, context):
-        self.layout.prop(_active_entry(context)[0], "use_blend", text="")
+        _check_header(self.layout, _active_entry(context)[0], "use_blend", "MOD_OCEAN")
 
     def draw(self, context):
         it, st = _active_entry(context)
@@ -3763,9 +3791,7 @@ def _draw_color(b, it, st, props) -> None:
     row = b.row(align=True)
     row.prop(it, "color_saturation")
     row.prop(it, "color_contrast")
-    b.prop(it, "color_ref_obj")                      # Blender's own picker: a list with a search, and an eyedropper
-    if it.color_ref and it.color_ref_obj is None:
-        b.label(text=f"Reference: {it.color_ref[:40]}")
+    b.prop(it, "color_ref_pick")                     # a plain list of the other tilesets
     row = b.row(align=True)
     sub = row.row(align=True)
     sub.enabled = bool(it.color_ref)
@@ -3937,8 +3963,6 @@ def location_summary(scene, props) -> tuple:
     if choice == "DATASET":
         return (f"Dataset {props.origin_dataset}" if props.origin_dataset and props.origin_valid
                 else "No dataset picked yet"), False
-    if choice == "KEEP" and not props.origin_valid:
-        return "Not set yet", False
     return _origin_line(props, proj, crs), False
 
 
@@ -4111,8 +4135,7 @@ def _draw_location_choice(layout, context, props) -> None:
     head.label(text="More")
     if more is not None:
         c = more.column(align=True)
-        for ident in ("KEEP", "DATASET"):
-            _choice_button(c, props, ident)
+        _choice_button(c, props, "DATASET")
         more.prop(props, "origin_show_as", text="Show As")
         if props.origin_show_as == "EPSG" or props.origin_entry_in == "EPSG":
             more.prop(props, "origin_epsg", text="EPSG")
@@ -4220,7 +4243,9 @@ class OGC3D_PT_MaterialsPanel(_AppearanceSection, Panel):
 
     def draw(self, context):
         from .. import materials as _materials
-        _materials.draw_panel(self.layout, context.scene.ogc3dtiles)
+        props = context.scene.ogc3dtiles
+        _materials.draw_panel(self.layout, props)
+        self.layout.prop(props, "tile_shaders")
 
 
 class OGC3D_PT_PointsPanel(_AppearanceSection, Panel):
@@ -4245,6 +4270,7 @@ class OGC3D_PT_MetadataPanel(_AppearanceSection, Panel):
     bl_label = "Color by Data"
     bl_idname = "OGC3D_PT_metadata"
     bl_order = 2
+    bl_ui_units_x = 17
 
     def draw(self, context):
         from .. import materials as _materials

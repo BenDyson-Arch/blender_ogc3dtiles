@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Merged with upstream 0.6.10 and its Unreleased work** (0c2d507): Copy / Paste Setup beside the list, Markers
+  per tileset (a section of the Tilesets panel shown only for a tileset of tilesets, with Copy URL), Match to as
+  a plain list, Tile materials (Appearance > Shading), no Keep Current Origin, icons in the section headers and
+  the sections in upstream's order (Clip, Imagery, Match Colors, Markers, Blend with Terrain, Options).
+  Decoded textures go to Blender as an uncompressed TIFF everywhere, also where this fork wrote a stored PNG:
+  Blender reads it 2 to 4 times faster when the texture is first drawn.
 - **Lighter tiles:** normals are stored per vertex where they agree, and distant tiles get smaller
   textures that sharpen as they come closer: about a quarter less RAM and GPU memory per tile.
 - **Loads less on high-density screens,** like a Retina Mac: Detail is measured in screen points,
@@ -65,6 +71,77 @@ main branch and not in a release zip yet.
   (Writing `latitude` / `longitude` alone on a scene with no georeference, as this step first did, is
   replaced by a full georeference: see above.)
   A transform per tile and heights above sea level are later steps.
+- **Blender no longer stalls while tilesets with KTX2 textures stream.** Textures that cesium-native hands
+  over decoded were written as PNG before going to Blender, 0.3 to 1.5 s each in a load thread that held
+  Python's lock all along, so the viewport waited on every one of them. Over a 20 minute walk through the
+  Iconem datasets on Google 3D Tiles the viewport fell from 220 redraws per 30 s to 5 to 30, with single
+  steps of the streaming tick of 2 to 8 s. They now go as TIFF without compression (2 ms for a 2048 px
+  texture): on the same walk the longest step is 0.4 to 0.8 s and it no longer gets worse with time.
+  Tilesets with JPEG or PNG textures (Google) never went through this.
+- **Match Height to Terrain compares open ground.** It compared the lowest height of the dataset and of the
+  terrain in each ground cell, which is wrong when one of them has faces underneath: the scan of St Peter's,
+  in place over Google, was moved up 21 m. Each cell now keeps its highest and lowest height, and the
+  offset is read where both agree in both tilesets (one surface). St Peter's reads -0.1 m, Giza +21 m.
+- **Tile materials: Lighter tiles or Instant switches** (LOD / Streaming > Viewport Performance).
+  Blender goes through a material again each time nodes are added to it, so ticking Color correction
+  or Terrain blending on a thousand loaded tiles froze the viewport for 4 to 7 s. With Instant
+  switches every tile that loads carries both sets of nodes from the start, doing nothing until a box
+  is ticked: on Giza over Google (1,300 materials) every tick, untick and slider then redraws in under
+  0.4 s. The tiles cost a little more to draw. Instant switches is the default; Lighter tiles is the
+  behaviour of before.
+- **Tiles build faster, and several tilesets share one build budget.** Measured on a walk through the
+  Iconem datasets over Google 3D Tiles: building tiles took 11 of every 30 s of Blender's main thread, 17
+  of the 21 ms of a tile going to its mesh. The mesh arrays are now written as attributes, not through a
+  setter per element: 9 ms instead of 19.5 for a 33,000 triangle tile, the same mesh. The build time per
+  tick (*Imports per tick*) was given whole to each tileset, so two tilesets loading at once held
+  Blender twice as long; they now share it. Two lookups that went through every object of the file at
+  each tick are gone.
+- **Markers are per tileset.** The checkbox, the dot radius and *Also the datasets not loaded yet* of
+  *Markers - datasets locations* were the scene's; each tileset of tilesets now has its own, like
+  Clipping and Raster overlays. A scene saved before starts from the defaults.
+- **Copy URL of a dataset.** With a dataset's Empty active, the Markers box shows its name and a button
+  that copies the address of its tileset.json. It is also the Empty's custom property `ogc3dtiles_dataset`.
+- **Match to is a plain list of the other tilesets** again, by name, in place of Blender's object picker.
+- **A tile's part in Terrain blending is a property of its object** (`ogc3d_blend_role`), and the
+  coverage is placed by a matrix kept in scene properties, not by an Empty the shader points at:
+  moving that Empty made Blender go through every tile material again (3 s for 1,400).
+- **Sliders of Terrain blending and Color correction no longer freeze the viewport.** Their numbers
+  were held in nodes of a shared group, and Blender looks at every material using a group again when
+  one of its nodes changes: with 1,000 tile materials, one slider step froze the viewport for 3 to 4 s
+  (Blender 5.3, measured), and so did each update of the blend coverage while tiles streamed in. The
+  numbers are now custom properties of the scene (`ogc3d_...`) read by Attribute nodes: 0.05 s.
+  Ticking a box on a thousand tiles already loaded still takes a few seconds, once.
+- **Terrain blending reaches every tile at once.** Ticking the box, or editing one of its settings, now puts
+  the blend in all the tiles shown in one go. It was left to the streaming tick, a few tiles at a time: with
+  a thousand Google tiles on a scene at rest, 369 had it after 25 s, and Google stayed in front of the
+  dataset where it was not done. Tiles that stream in later get it faster too while many wait.
+- **The boxes of a tileset, in a new order:** Properties, Clipping, Raster overlays, Color correction,
+  Markers, Terrain blending. Markers shows only for a tileset of tilesets.
+- **Scene Origin: no more Keep current.** Custom does the same: its fields hold the current origin, so
+  switching from Auto keeps it. A scene saved on Keep current comes back without a mode: pick one.
+- **Copy Setup and Paste Setup.** Two buttons beside the tilesets list: the whole list as JSON text on the
+  clipboard, with the overlays, clips, color correction, blend settings and scene origin, to paste in
+  another scene or send to someone. The text holds keys and tokens as they are.
+- **A click on the name of a box folds it,** as on a Blender panel header: Properties, Clipping, Raster
+  overlays, Color correction, Markers, Terrain blending. The arrow still does too.
+- **Match to lists tilesets only:** the root Empty of each other streaming tileset, no longer every tile.
+- **Markers stays folded** until you unfold it, ticked or not.
+- **Docs site on its own domain:** blender-3dtiles.iconem.com.
+- **Docs:** a download button on the home and Installation pages, a sitemap, and a canonical address and
+  social tags on every page.
+
+## 0.6.10 (2026-11-26)
+
+- **Icons on the boxes of a tileset.** Raster overlays, Markers, Clipping, Color correction and Terrain
+  blending each carry an icon beside their checkbox, as Properties already did.
+- **Library search: an Aggregate filter.** Beside Mesh, Points, Splats and Voxels, it keeps only the
+  tilesets of tilesets, whatever they hold.
+- **Match Colors keeps more contrast.** The gamma is now between the regression slope and the ratio of the
+  two spreads. The slope alone reads low when the cells are noisy, and it flattened the colors: on Giza
+  over Google the gamma sat at its lower limit, 0.8.
+- **Wider panel popups.** Tilesets and Nodes: Metadata opened from a shortcut are wide enough for their
+  labels and buttons.
+- **Docs home page**: the two deck covers open their slide deck instead of a zoomed picture.
 - **Release workflow**: the platform zips wait for the release to exist before they are attached. On 0.6.9
   one repository built them before its release was made and failed there; a rerun attached them.
 

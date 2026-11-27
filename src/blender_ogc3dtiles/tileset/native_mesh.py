@@ -228,28 +228,24 @@ def _color_array(cs, model, prim):
         return None
 
 
-# Stored (uncompressed) PNG for images cesium-native has decoded. Blender decodes such a PNG ~5x faster than a
-# deflated one (measured, Blender 5.3: 256 px 0.56 vs 3.2 ms, 1024 px 6.8 vs 29 ms, on the main thread when the
-# texture is first drawn), and writing it here is a copy plus zlib level 0 (0.2 ms at 256 px; zlib and numpy
-# release the GIL) instead of cesium-native's deflating PNG encoder. The cost is memory: the packed file is the
-# raw pixels (256 KB at 256 px) instead of a third of that.
-STORED_PNG_MAX_PIXELS = 512 * 512    # PNG originals re-encoded (PLY tiles only) up to this size
+# Images cesium-native has decoded go to Blender as an uncompressed TIFF (rgba_tiff, upstream 5522357): a header
+# in front of the pixels. It replaced this fork's stored PNG (zlib level 0): same bytes on disk, and measured in
+# Blender 5.3 (compare/overlap/tex_encode.json) Blender decodes it 2-4x faster on the main thread when the texture
+# is first used (2048 px 3.1 vs 12.6 ms, 1024 px 0.8 vs 3.3 ms) and writing it is 10-20x cheaper (0.8 vs 17 ms).
+# Its cost is memory: the packed file is the raw pixels (256 KB at 256 px), not a third of that.
+RAW_MAX_PIXELS = 512 * 512    # PNG originals re-packed raw (PLY tiles only) up to this size
 
 
-def _png_stored(px) -> bytes:
-    """(h, w, c) uint8 pixels, top row first, c in 1..4 → PNG bytes: filter 0, zlib level 0."""
-    import struct
-    import zlib
+def _raw_file(px) -> bytes:
+    """(h, w, c) uint8 pixels, top row first, c in 1..4 → an uncompressed RGBA TIFF (gray copied to RGB,
+    alpha 255 when there is none)."""
     h, w, c = px.shape
-    raw = np.empty((h, 1 + w * c), np.uint8)
-    raw[:, 0] = 0
-    raw[:, 1:] = px.reshape(h, w * c)
-
-    def chunk(tag, data):
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-    ctype = {1: 0, 2: 4, 3: 2, 4: 6}[c]
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, ctype, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 0)) + chunk(b"IEND", b""))
+    if c != 4:
+        rgba = np.empty((h, w, 4), np.uint8)
+        rgba[..., :3] = px[..., :3] if c >= 3 else px[..., :1]
+        rgba[..., 3] = px[..., 1] if c == 2 else 255
+        px = rgba
+    return rgba_tiff(w, h, np.ascontiguousarray(px))
 
 
 def _asset_pixels(asset):
@@ -283,6 +279,25 @@ def pixels_rgba(px) -> np.ndarray:
     out[..., 3] = src[..., 3] if c == 4 else (src[..., 1] if c == 2 else 255)
     out *= np.float32(1.0 / 255.0)
     return out.reshape(-1)
+def rgba_tiff(width: int, height: int, pixels) -> bytes:
+    """8-bit RGBA pixels (rows from the top, alpha not premultiplied) as a TIFF file without compression: a
+    header in front of the bytes, nothing to encode."""
+    import struct
+    data = memoryview(pixels).cast("B")
+    if len(data) != width * height * 4:
+        raise ValueError("rgba_tiff: %d bytes for %d x %d" % (len(data), width, height))
+    tags = [(256, 4, 1, width), (257, 4, 1, height), (258, 3, 4, None), (259, 3, 1, 1), (262, 3, 1, 2),
+            (273, 4, 1, None), (277, 3, 1, 4), (278, 4, 1, height), (279, 4, 1, len(data)), (284, 3, 1, 1),
+            (338, 3, 1, 2)]
+    bits_at = 8 + 2 + 12 * len(tags) + 4             # after the header and the directory
+    data_at = bits_at + 8
+    out = [b"II*\x00", struct.pack("<I", 8), struct.pack("<H", len(tags))]
+    for tag, kind, n, v in tags:
+        v = bits_at if tag == 258 else data_at if tag == 273 else v
+        out.append(struct.pack("<HHI", tag, kind, n)
+                   + (struct.pack("<HH", v, 0) if kind == 3 and n == 1 else struct.pack("<I", v)))
+    out += [struct.pack("<I", 0), struct.pack("<HHHH", 8, 8, 8, 8), data]
+    return b"".join(out)
 
 
 def _image_payload(cs, model, image_index: int):
@@ -305,8 +320,8 @@ def _image_payload(cs, model, image_index: int):
         if out is not None:
             return out
     # 1. original compressed bytes still in the buffer → pack as a file (fast). A PNG of PLY tiles is packed
-    #    as a stored PNG of cesium-native's decoded pixels instead (see STORED_PNG_MAX_PIXELS): same pixels,
-    #    decoded ~5x faster by Blender
+    #    as cesium-native's decoded pixels in a raw TIFF instead (see RAW_MAX_PIXELS): same pixels, no inflate
+    #    on Blender's main thread
     if img.buffer_view >= 0 and ("jpeg" in mime or "jpg" in mime or "png" in mime):
         try:
             bv = model.buffer_views[img.buffer_view]
@@ -315,26 +330,32 @@ def _image_payload(cs, model, image_index: int):
             if data[:8] == b"\x89PNG\r\n\x1a\n" and asset is not None:
                 from . import ply_payload
                 if ply_payload.CONFIG["enabled"] and int(asset.compressed_pixel_format) == 0 \
-                        and int(asset.width) * int(asset.height) <= STORED_PNG_MAX_PIXELS:
+                        and int(asset.width) * int(asset.height) <= RAW_MAX_PIXELS:
                     px = _asset_pixels(asset)
                     if px is not None:
-                        return {"name": name, "kind": "file", "data": _png_stored(px), "ext": "png"}
+                        return {"name": name, "kind": "file", "data": _raw_file(px), "ext": "tif"}
             if data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n":
                 return {"name": name, "kind": "file", "data": data,
                         "ext": "jpg" if data[:3] == b"\xff\xd8\xff" else "png"}
         except Exception:
             pass
-    # 2. decoded pixels (KTX2 transcoded, or anything else) → a stored PNG
+    # 2. decoded pixels (KTX2 transcoded, or anything else) → a raw TIFF
     if asset is not None and int(asset.compressed_pixel_format) == 0:
         px = _asset_pixels(asset)
         if px is not None:
             try:
-                return {"name": name, "kind": "file", "data": _png_stored(px), "ext": "png"}
+                return {"name": name, "kind": "file", "data": _raw_file(px), "ext": "tif"}
             except Exception:                 # noqa: BLE001
                 pass
         try:
             if asset.channels != 4:
                 asset.change_number_of_channels(4, 255)
+            if int(asset.bytes_per_channel) == 1:
+                # as they are, in a TIFF without compression: 2 ms for a 2048 px texture. save_png took 0.3 to
+                # 1.5 s each and holds Python's lock all along, so the viewport waited on every texture a load
+                # thread encoded: tilesets with KTX2 textures stalled Blender for as long as they streamed
+                data = rgba_tiff(int(asset.width), int(asset.height), np.ascontiguousarray(asset.pixel_data))
+                return {"name": name, "kind": "file", "data": data, "ext": "tif"}
             png = bytes(cs.gltf.content.ImageManipulation.save_png(asset))
             return {"name": name, "kind": "file", "data": png, "ext": "png"}
         except Exception:

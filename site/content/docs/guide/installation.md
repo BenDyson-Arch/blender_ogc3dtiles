@@ -1,6 +1,6 @@
 ---
 title: "Installation"
-description: "Install the extension and the cesium-native backend"
+description: "Install the OGC 3D Tiles add-on in Blender 4.2 or newer, and its cesium-native backend"
 ---
 
 The add-on is a Blender extension, for Blender 4.2 or newer. It is tested on 5.3 and has been used
@@ -8,8 +8,10 @@ on 4.5 LTS, 5.1 and 5.2 LTS. Gaussian splats need 5.3.
 
 ## Install the extension
 
+[Download the latest release](https://github.com/Iconem/blender_ogc3dtiles/releases/latest)
+
 1. Download `ogc_3dtiles_streaming-<version>.zip` from the
-   [Releases](https://github.com/jo-chemla/blender_ogc3dtiles/releases) page.
+   [Releases](https://github.com/Iconem/blender_ogc3dtiles/releases) page.
 2. In Blender: Preferences, Get Extensions, the drop-down arrow at the top right, *Install from Disk*.
 3. Open the sidebar of the 3D viewport (**N**): there is a **3D Tiles** tab.
 
@@ -35,14 +37,14 @@ No compiler is needed: the button downloads the build that matches your Blender 
 Install a zip from a terminal:
 
 ```text
-blender --command extension install-file -r user_default -e ogc_3dtiles_streaming-0.6.9.zip
+blender --command extension install-file -r user_default -e ogc_3dtiles_streaming-0.6.10.zip
 ```
 
 Build the zip from a checkout with Blender's own packager:
 
 ```text
 blender --command extension build --source-dir src/blender_ogc3dtiles --output-dir dist
-blender --command extension validate dist/ogc_3dtiles_streaming-0.6.9.zip
+blender --command extension validate dist/ogc_3dtiles_streaming-0.6.10.zip
 ```
 
 ## Details

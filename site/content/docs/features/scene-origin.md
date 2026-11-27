@@ -19,19 +19,19 @@ add-on follows it; when it has none, the origin the add-on picks becomes it.
 | **Use Scene Georeference** | The georeference the scene has: [BlenderGIS's keys](#blendergis-georeference), a GeoTools CRS project (the same keys), one this add-on wrote, or a [GeoTools anchor](#geotools-anchor). Shown, and chosen by default, whenever one is found. Nothing is written to it while it is followed; a *Details* fold says where it comes from. |
 | **Centre on First Tileset** | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Keep Within (km)* of it (10 km by default); otherwise the scene is re-centred. |
 | **Search for a Place** | A place found by name; until one is picked, the first tileset centres it. |
-| **Enter Coordinates** | What you paste or type, in latitude / longitude or in a projected CRS (below). |
+| **Enter Coordinates** | What you paste or type, in latitude / longitude or in a projected CRS (below). The fields hold the current origin, so switching from Centre on First Tileset keeps it where it is. |
 
 Centre on First Tileset, Search for a Place, Enter Coordinates and Origin at a Dataset set the add-on's own
 origin; it then becomes the scene's georeference (see below), and Location shows *Use Scene Georeference*.
 
-Under *More*: **Keep Current Origin** (never moved once set), **Origin at a Dataset** (the centre of a
+Under *More*: **Origin at a Dataset** (the centre of a
 dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name),
 **Show As** (latitude / longitude, the scene's CRS, or another EPSG code: display only), **Reset Origin**,
 and the 3D cursor's latitude, longitude and height.
 
 The choice is stored as before, so older files keep their origin: the first four are the *Auto*,
-*Search place*, *Custom* modes and the *Use Scene Georeference* box; *Keep current* and *Dataset* are under
-*More*.
+*Search place*, *Custom* modes and the *Use Scene Georeference* box; *Dataset* is under *More*. A scene saved
+on *Keep current* (gone: Enter Coordinates does the same) comes back without a mode: pick one.
 
 ## Enter Coordinates
 
@@ -179,7 +179,7 @@ do not count), or the scene already has a georeference, these ask first:
   next to it forgets it);
 - **Start**, when it would write a georeference.
 
-Search for a Place, Enter Coordinates, Keep Current Origin and Origin at a Dataset move nothing by
+Search for a Place, Enter Coordinates and Origin at a Dataset move nothing by
 themselves, so choosing them does not ask; the place, coordinates or dataset does. The dialog says how far
 the origin moves on the Earth, for example:
 
