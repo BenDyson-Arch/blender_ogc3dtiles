@@ -147,6 +147,18 @@ def _val(x):
 _RETIRED = deque(maxlen=8)
 
 
+_PAYLOAD_KEEP = frozenset(("ply", "points", "splats", "voxel", "voxel_grid", "offset", "point_spacing"))
+
+
+def _drop_payload(payload) -> None:
+    """A tile built: its arrays (vertices, faces, UVs, decoded pixels, ~1.4 MB for a Google tile) are in Blender
+    now, but cesium-native keeps the ReadyTile as the tile's render resource until it unloads it. Only the
+    small fields later code reads stay (and "ply", whose file free_tile deletes when the tile was not built)."""
+    if isinstance(payload, dict):
+        for k in [k for k in payload if k not in _PAYLOAD_KEEP]:
+            del payload[k]
+
+
 class _GlbPreparer:
     """IPrepareRendererResources implementation (mixed into the cesium base
     class at runtime, see CesiumNativeBackend._make_preparer)."""
@@ -334,6 +346,7 @@ class _GlbPreparer:
         if cb is not None:
             try:
                 if cb(load_result):
+                    _drop_payload(load_result.mesh_payload)
                     return load_result
             except Exception as exc:          # noqa: BLE001
                 print("[3DTiles/native] main-thread build failed for %s: %r" % (load_result.key, exc))
@@ -1155,7 +1168,16 @@ class CesiumNativeBackend:
         self._max_loads = int(n)
         if self._tileset is not None:
             self._tileset.options.maximum_simultaneous_tile_loads = self._max_loads
+            self._loads_now = self._max_loads
             self._update_net_demand()
+
+    def throttle_loads(self, n):
+        """Backpressure (ui._loads_allowed): loads in flight allowed now, at most the max loads; the network threads
+        keep their size (they follow the max loads)."""
+        n = max(1, min(int(n), self._max_loads))
+        if self._tileset is not None and n != getattr(self, "_loads_now", None):
+            self._loads_now = n
+            self._tileset.options.maximum_simultaneous_tile_loads = n
 
     def _update_net_demand(self):
         n = (self._max_loads + OVERLAY_LOADS * len(self._overlays)) if self._tileset is not None else 0

@@ -287,6 +287,14 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Key of Bing Maps raster overlays that have none of their own. Kept in your "
                     "preferences, not in the .blend file",
         subtype="PASSWORD", default="")
+    pooled_mesh_tiles: BoolProperty(
+        name="Pooled Mesh Tiles",
+        description="Photogrammetry tiles without normals of their own (Google Photorealistic and most others): "
+                    "prepare the whole mesh while the tile loads (shared vertices, normals across seams, edges) "
+                    "and write it straight into a reused tile object, with no modifier. Cheaper to show, to "
+                    "evaluate and to bring back than a Geometry Nodes (PLY) tile. Needs Direct mesh and Smooth "
+                    "Normals Across Seams. Applies at the next Start",
+        default=True)
     share_vertices: BoolProperty(
         name="Share Vertices Within Tiles",
         description="Build each tile with one vertex per position: glTF splits a vertex into copies at every "
@@ -369,6 +377,9 @@ class OGC3DTilesPreferences(AddonPreferences):
         row = col.row()
         row.active = self.direct_mesh
         row.prop(self, "ply_tiles", text="Build Tiles with Geometry Nodes (PLY)")
+        row = col.row()
+        row.active = self.direct_mesh
+        row.prop(self, "pooled_mesh_tiles")
         col.prop(self, "direct_mesh", text="Direct Mesh (numpy)")
         row = col.row()
         row.active = self.direct_mesh

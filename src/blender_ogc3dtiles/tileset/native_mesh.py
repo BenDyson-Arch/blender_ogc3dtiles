@@ -774,9 +774,16 @@ def finalize_payload(payload):
         weld.prepare(payload)
     from . import ply_payload                # experimental: the PLY file of a tile Geometry Nodes will build
     from . import seam_normals               # "Smooth Normals Across Seams": corner normals of a normal-less mesh
-    if not (ply_payload.CONFIG["enabled"] and ply_payload.ineligible(payload) is None):
-        with span("seam"):                   # a PLY tile gets them from Blender (io.ply_tiles: Weighted Normal)
+    from . import mesh_arrays                # pooled mesh tiles: arrays written straight into a pooled mesh
+    arrays = mesh_arrays.eligible(payload)
+    if arrays or seam_normals.CONFIG.get("for_ply") or not (ply_payload.CONFIG["enabled"]
+                                                            and ply_payload.ineligible(payload) is None):
+        with span("seam"):                   # else a PLY tile gets them from Blender (io.ply_tiles: Weighted Normal)
             seam_normals.prepare(payload)
-    with span("ply"):
-        ply_payload.prepare(payload)
+    if arrays:
+        with span("arrays"):
+            mesh_arrays.prepare(payload)
+    if payload.get("mesh_arrays") is None:
+        with span("ply"):
+            ply_payload.prepare(payload)
     return payload
