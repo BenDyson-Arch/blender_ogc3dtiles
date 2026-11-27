@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Concurrent Requests now means requests in flight.** cesium-native's curl accessor holds one of
+  the tileset's worker threads for each request's whole round trip, and those threads (one per core)
+  also decode the tiles: however high Concurrent Requests was set, no more than 16 tile requests were
+  in flight on a 20-thread desktop, and the decoding waited behind them. Requests now run on threads
+  of their own, as many as the tilesets allow loads (at least 64), and the decoding keeps its
+  threads. On a synthetic Google-like tileset at a 300 ms round trip and 64 concurrent requests, 90 %
+  of the view shows in 18.0 s instead of 29.4. Concurrent Requests goes up to 256, and is 64 by
+  default (was 20).
 - **Blender no longer stalls while tilesets with KTX2 textures stream.** Textures that cesium-native hands
   over decoded were written as PNG before going to Blender, 0.3 to 1.5 s each in a load thread that held
   Python's lock all along, so the viewport waited on every one of them. They now go as TIFF without
