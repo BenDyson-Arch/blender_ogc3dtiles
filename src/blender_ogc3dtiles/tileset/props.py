@@ -334,18 +334,108 @@ def _on_origin_edit(self, context):
     on_origin_edit(self, context)
 
 
+def _on_use_scene_georef(self, context):
+    from .. import scene_georef
+    scene_georef.on_toggle(self.id_data)
+
+
 def _on_origin_text(self, context):
-    from .origin import parse_origin_text, set_origin
+    from .origin import OriginTextError, read_origin_text, read_projected_text
     if not self.origin_text:
         self.origin_text_status = ""
         return
-    lla = parse_origin_text(self.origin_text)
-    if lla is None:
-        self.origin_text_status = "Expected: latitude, longitude[, height]"
+    proj, crs = entry_projection(self)
+    try:
+        if proj is not None:
+            from .. import scene_georef
+            from .georef import GeorefError
+            e, n, h = read_projected_text(self.origin_text)
+            try:
+                lat, lon = scene_georef.from_crs(proj, e, n)
+            except GeorefError as err:
+                raise OriginTextError(str(err)) from err
+            lla = (lat, lon, h)
+        else:
+            lla = read_origin_text(self.origin_text)
+    except OriginTextError as err:
+        self.origin_text_status = f"Not set: {err}"
         return
-    set_origin(self, *lla)
-    self.origin_valid = True
-    self.origin_text_status = f"Origin set: {lla[0]:.8f}, {lla[1]:.8f}, {lla[2]:.3f} m"
+    from ..origin_change import enter_origin
+    self.origin_text_status = enter_origin(self, lla)
+
+
+# ── Location: one choice over origin_mode and use_scene_georef, and the CRS it is shown / entered
+# in ──────────
+LOCATION_CHOICES = [
+    ("GEOREF", "Use Scene Georeference",
+     "The scene's georeference (its SRID, crs x and crs y, or a GeoTools anchor): the origin "
+     "follows it, and with a CRS each tileset is fitted to its map projection. Nothing is written "
+     "to it while it is followed", 0),
+    ("AUTO", "Centre on First Tileset",
+     "Centre on the first tileset; later starts keep the origin when the new tileset is within "
+     "'Reuse within' of it", 1),
+    ("SEARCH", "Search for a Place",
+     "Find a place by name (Photon, OpenStreetMap) and put the origin on the ground there; until "
+     "one is picked, centres on the first tileset", 2),
+    ("CUSTOM", "Enter Coordinates",
+     "Type or paste the origin: latitude, longitude[, height], or easting, northing in a "
+     "projected CRS", 3),
+    # 4 was "Keep Current Origin" (gone: Enter Coordinates does the same, its fields hold it)
+    ("DATASET", "Origin at a Dataset",
+     "The centre of a dataset of a tileset of tilesets, picked by the name of its Empty; until "
+     "one is picked, centres on the first tileset", 5),
+]
+_CHOICE_ID = {v: k for k, _n, _d, v in LOCATION_CHOICES}
+_MODE_VALUE = {k: v for k, _n, _d, v in LOCATION_CHOICES if k != "GEOREF"}
+
+
+def georef_found(props) -> bool:
+    from .. import scene_georef
+    return scene_georef.detect(props.id_data) is not None
+
+
+def _get_location_choice(self):
+    if self.use_scene_georef and georef_found(self):
+        return 0
+    return _MODE_VALUE.get(self.origin_mode, 1)
+
+
+def _set_location_choice(self, value):
+    ident = _CHOICE_ID.get(value, "AUTO")
+    found = georef_found(self)
+    if ident == "GEOREF":
+        if found and not self.use_scene_georef:
+            self.use_scene_georef = True
+        return
+    if found and self.use_scene_georef:
+        self.use_scene_georef = False
+    self.origin_mode = ident
+
+
+CRS_CHOICES = [
+    ("SCENE", "Scene CRS", "The scene's projected CRS (BlenderGIS's SRID, or a GeoTools project's "
+                           "CRS); "
+     "latitude / longitude when it has none"),
+    ("LATLON", "Latitude / Longitude", "WGS84 degrees"),
+    ("EPSG", "Other CRS", "A projected CRS typed as an EPSG code"),
+]
+
+
+def _crs_of(props, which: str) -> str:
+    from .. import scene_georef
+    if which == "SCENE":
+        return scene_georef.scene_crs(props.id_data)
+    if which == "EPSG":
+        return props.origin_epsg.strip()
+    return ""
+
+
+def entry_projection(props):
+    """(Projection or None, CRS text) of Coordinates In: None means latitude / longitude."""
+    from .. import scene_georef
+    crs = _crs_of(props, props.origin_entry_in)
+    proj, _why = scene_georef.crs_projection(crs) if crs else (None, "")
+    return proj, crs
 
 
 class OverlayItem(PropertyGroup):
@@ -714,6 +804,24 @@ class TilesSceneProps(PropertyGroup):
                     "above are single precision (up to 0.7 m at longitude 150), this is not",
         default="", update=_on_origin_text)
     origin_text_status: StringProperty(default="", options={'SKIP_SAVE'})
+    # one choice over origin_mode and use_scene_georef, which keep what is saved
+    location_choice: EnumProperty(
+        name="Where Is the Scene",
+        description="Where the scene origin, the point of the Earth at Blender's origin, comes "
+                    "from",
+        items=LOCATION_CHOICES, get=_get_location_choice, set=_set_location_choice)
+    origin_entry_in: EnumProperty(
+        name="Coordinates In", description="What the pasted coordinates are: latitude / longitude, "
+                                           "or "
+                                           "easting / northing in a projected CRS, converted to "
+                                           "latitude / "
+                                           "longitude",
+        items=CRS_CHOICES, default="SCENE")
+    origin_epsg: StringProperty(
+        name="EPSG", description="A projected CRS as an EPSG code (7856, or EPSG:7856), for "
+                                 "Coordinates In. "
+                                 "Needs pyproj, or BlenderGIS for WGS84 UTM and Web Mercator",
+        default="")
     origin_mode: EnumProperty(
         name="Origin",
         description="How the scene origin (ENU anchor) is chosen when streaming starts",
@@ -750,6 +858,17 @@ class TilesSceneProps(PropertyGroup):
         default=10.0, min=0.0, max=20000.0,
     )
     origin_valid: BoolProperty(default=False, options={'HIDDEN'})
+    use_scene_georef: BoolProperty(
+        name="Use Scene Georeference",
+        description="When the scene has a georeference (BlenderGIS's SRID, crs x, crs y, or a "
+                    "GeoTools "
+                    "project), put the scene origin there; with a CRS, fit each tileset's root "
+                    "Empty to "
+                    "that map projection: rotation, scale and offset, so tiles line up with "
+                    "BlenderGIS "
+                    "and GeoTools imports. Needs pyproj, or BlenderGIS able to reproject the CRS "
+                    "offline",
+        default=True, update=_on_use_scene_georef)
 
     # --- LOD / traversal ---
     max_screen_space_error: FloatProperty(

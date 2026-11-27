@@ -585,6 +585,10 @@ def reanchor(context, anchor_world) -> bool:
     g = globe()
     if g is None or ui.is_local_origin(props) or not props.origin_valid:
         return False
+    from . import scene_georef
+    # the origin stays at the GeoScene's crs x / crs y
+    if scene_georef.pins_origin(scene):
+        return False
     G0 = _np(g.matrix_world)
     E0 = _E(origin_lla(props))
     W = G0 @ E0                                            # ECEF -> world; stays the same
