@@ -315,3 +315,48 @@ def make_network_file_accessor(cs, inner):
     # "Pure virtual IAssetAccessor.get() not implemented"
     _KEEP.append(accessor)
     return accessor
+
+
+# ── requests on their own threads ────────────────────────────────────────────
+# cesium-native's CurlAssetAccessor runs each request as one blocking curl_easy_perform inside
+# AsyncSystem.runInWorkerThread: a request holds a worker thread of the task processor for its whole round
+# trip. The tileset's NativeTaskProcessor has one thread per core (10 on the Mac capture), shared with tile
+# decoding, so at most that many requests were in flight however many loads the tileset allows (Concurrent
+# Requests), and throughput was threads / round trip (~22 tiles/s at ~450 ms). Here the requests run on a
+# task processor of their own (NETWORK_THREADS, they sleep in curl) and a waiting Python thread hands each
+# result back to the tileset's AsyncSystem (the binding's continuations cannot call Python; Future.wait
+# releases the GIL). Each thread's curl handle keeps its connection (keep-alive, measured: one TLS handshake
+# per thread, then reused). Measured with a 300 ms round trip, 38 KB responses: 32 requests/s on 10 threads,
+# 165 on 64.
+NETWORK_THREADS = 64
+
+
+def _bridge(future, promise):
+    try:
+        promise.resolve(future.wait())
+    except Exception as exc:      # noqa: BLE001
+        promise.reject(str(exc))
+
+
+def make_network_threads_accessor(cs, inner, threads=NETWORK_THREADS):
+    """``inner`` (the curl accessor) with its requests on ``threads`` threads of their own."""
+    aio = cs.async_
+    tp = aio.NativeTaskProcessor(int(threads))
+    net_system = aio.AsyncSystem(tp)
+
+    class NetworkThreads(aio.IAssetAccessor):
+        def get(self, async_system, url, headers):
+            future = inner.get(net_system, url, headers)
+            promise = async_system.create_promise_asset_request()
+            threading.Thread(target=_bridge, args=(future, promise), daemon=True).start()
+            return promise.future
+
+        def request(self, async_system, verb, url, headers, payload):
+            return inner.request(async_system, verb, url, headers, payload)
+
+        def tick(self):
+            inner.tick()
+
+    accessor = NetworkThreads()
+    _KEEP.extend((accessor, tp, net_system))     # alive as long as cesium-native may call them
+    return accessor
