@@ -4146,6 +4146,8 @@ def _draw_location_choice(layout, context, props) -> None:
         sub = more.row()
         sub.enabled = props.origin_valid
         sub.operator("ogc3dtiles.origin_reset", text="Reset Origin")
+        if props.origin_valid and not is_local_origin(props):
+            more.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")     # upstream 9d576c3
         _draw_cursor(more, context, props)
 
 

@@ -72,6 +72,20 @@ offers it as **Use Scene Georeference** (*GeoTools anchor · lat, lon*): the sce
 Its heading and scene offset are not applied (the Details say so when they are not zero), and nothing is
 written to the scene. This is a stopgap while GeoTools still has Anchor projects; it counts as a georeference
 already there, so another choice asks before writing one.
+## The sun of a date and a time
+
+Blender's own [Sun Position](https://extensions.blender.org/add-ons/sun-position/) extension places a Sun
+light from a latitude, a longitude, a date and a time. **Origin to Sun Position**, under Location > *More*, gives
+it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
+(X east, Y north, Z up). It enables the extension when it is installed and not enabled, and adds a Sun
+light when the scene has none.
+
+The date and the time are then set in *World Properties > Sun Position*. The time is the local time of the
+place, with the *UTC Zone* field beside it (and *Daylight Savings*): for a time in UTC, leave UTC Zone at 0.
+The button does not guess the time zone.
+
+The sun is right for the origin. A scene is a few kilometres wide at most, where the sun's direction changes
+by less than a hundredth of a degree.
 
 ## Precision
 

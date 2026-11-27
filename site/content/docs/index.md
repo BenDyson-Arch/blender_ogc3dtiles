@@ -67,6 +67,12 @@ What works today:
 ![Sidebar in three columns: Location and Tilesets - Appearance with Shading, Points, Color by Data, Compositor Look, Geometry Graph and Globe Navigation - Location's Change… on a BlenderGIS scene, and Render & Export](/img/sidebar.jpg)
 
 
+## Credits
+
+Made by [Jonathan Chemla](https://github.com/jo-chemla), CTO of [Iconem](https://iconem.com/). The streaming
+engine is [cesium-native](https://github.com/CesiumGS/cesium-native), through
+[cesium-native-python](https://github.com/calebbuffa/cesium-native-python) by Caleb Buffa.
+
 ## License
 
 
