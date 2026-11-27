@@ -580,7 +580,8 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         else:
             return None                       # lines etc.: let the GLB path handle it
         if len(tris) == 0:
-            base += n                         # its vertices are in verts: the next faces start after them
+            # its vertices are in verts: the next faces start after them
+            base += n
             continue
         # drop degenerate / out-of-range triangles
         ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
@@ -686,6 +687,9 @@ def finalize_payload(payload):
       be quantised to ~0.1 m and wobble as the view matrix changes.
     * ``point_spacing``: mean spacing of a surface-like cloud,
       sqrt(area / N) over the two largest extents (display radius of points).
+    * ``weld``: the tile's vertices one per position and its faces on them, UVs, normals and
+      materials per corner and face (``weld``), on this worker thread.
+    * ``corner_normals``: (F*3, 3) normals of a triangle mesh that has none (``seam_normals``).
     """
     V = np.asarray(payload["verts"], dtype=np.float64)
     offset = V.mean(axis=0) if len(V) else np.zeros(3)
@@ -702,4 +706,7 @@ def finalize_payload(payload):
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
+    from . import seam_normals, weld
+    weld.prepare(payload)                    # one vertex per position in the tile
+    seam_normals.prepare(payload)            # corner normals of a mesh without normals
     return payload

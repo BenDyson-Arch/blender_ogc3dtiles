@@ -34,6 +34,7 @@ from typing import Dict, List, Optional, Tuple
 import bpy
 
 from ..tileset.origin import origin_lla
+from ..tileset.seam_normals import SHARP_DEG as SKIRT_SHARP_DEG  # one value for both mesh paths
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
 USER_AGENT = "blender-ogc3dtiles/0.6.10"     # keep in step with blender_manifest.toml
@@ -1041,6 +1042,14 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         coll = root.users_collection[0] if root.users_collection else ensure_collection(scene)
     V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
     F = np.ascontiguousarray(payload["faces"], dtype=np.int32)
+    nrm, cols = payload.get("normals"), payload.get("colors")
+    weld = payload.get("weld")              # vertices shared within the tile (tileset.weld)
+    if weld is not None and len(weld["faces"]) == len(F):
+        rep, n0 = weld["rep"], len(V)
+        V = np.ascontiguousarray(V[rep])
+        F = np.ascontiguousarray(weld["faces"], dtype=np.int32)
+        nrm = nrm[rep] if nrm is not None and len(nrm) == n0 else nrm
+        cols = cols[rep] if cols is not None and len(cols) == n0 else cols
     n_v, n_f = len(V), len(F)
     me = bpy.data.meshes.new(_short_name(key))
     me.vertices.add(n_v)
@@ -1081,9 +1090,11 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         ((F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])).any())
     if not sound:
         me.validate(verbose=False)
-    nrm = payload.get("normals")
+    cn = payload.get("corner_normals")
     if n_f and nrm is not None and len(nrm) == n_v:
         _set_vertex_normals(me, nrm)
+    elif n_f and cn is not None and len(cn) == n_f * 3:
+        set_corner_normals(me, cn)              # tileset.weld (the file's) or tileset.seam_normals
     elif n_f:
         # No normals in the tile (Google Photorealistic, most photogrammetry): Blender averages each vertex's
         # faces. Tiles end in a skirt, a near-vertical band that hides cracks between levels of detail; averaged
@@ -1107,7 +1118,6 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         layer.data.foreach_set("vector", np.ascontiguousarray(ouv, dtype=np.float32).ravel())
     if payload.get("splats"):
         _store_splat_attributes(me, payload)
-    cols = payload.get("colors")
     if cols is not None and len(cols) == n_v:
         attr = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
         attr.data.foreach_set("color", np.ascontiguousarray(cols, dtype=np.float32).ravel())
@@ -1184,7 +1194,27 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     return obj.name, data_names
 
 
-SKIRT_SHARP_DEG = 50.0
+def set_corner_normals(me, cn) -> None:
+    """Per-corner normals as the mesh's custom normals. Blender 5.0+ stores free custom normals
+    as a ``custom_normal`` float-vector corner attribute: one foreach_set (~1 ms for 500k
+    corners), where ``normals_split_custom_set`` encodes each corner in its fan's space (~1.3
+    s for 500k corners)."""
+    import numpy as np
+    flat = np.ascontiguousarray(cn, dtype=np.float32).ravel()
+    if bpy.app.version >= (5, 0, 0):
+        try:
+            old = me.attributes.get("custom_normal")
+            if old is not None:
+                me.attributes.remove(old)
+            attr = me.attributes.new("custom_normal", "FLOAT_VECTOR", "CORNER")
+            attr.data.foreach_set("vector", flat)
+            return
+        except Exception:                       # noqa: BLE001
+            pass
+    try:
+        me.normals_split_custom_set(flat.reshape(-1, 3))
+    except Exception:                           # noqa: BLE001
+        pass
 
 
 def apply_payload_offset(matrix_rows, payload):

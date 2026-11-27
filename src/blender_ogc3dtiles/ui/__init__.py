@@ -941,6 +941,10 @@ class OGC3D_OT_StartStream(Operator):
         for st in list(_state["streams"].values()):
             _teardown_stream(st, remove_objects=True)
         _state = _fresh_state()
+        from ..tileset import seam_normals, weld
+        # worker-side topology and normals of direct mesh tiles
+        for mod in (weld, seam_normals):
+            mod.configure(bool(addon_pref("direct_mesh", True)))
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
