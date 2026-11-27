@@ -129,7 +129,7 @@ cesium-native's defaults (read from the binding, cesium-native v0.59):
 | `maximum_simultaneous_tile_loads` | 20 | 20, *Concurrent Requests* | Tiles downloading or decoding at once. |
 | `maximum_cached_bytes` | 512 MB | 512 MB, *cesium-native cache* | Tiles no longer shown are kept up to this, for a quick return to a view. |
 | `main_thread_loading_time_limit` | 0, no limit | 4 to 48 ms, from *Imports / tick* and *Build ms while navigating* | Time per update for the work done on the main thread. The Blender objects are built there. |
-| `forbid_holes` | false | **true** | A tile is not refined until all its children are loaded, so no gap shows while they load. |
+| `forbid_holes` | false | default | On, a tile is not refined until all its children are loaded, off-screen ones included, so no gap shows while they load; off, a turning or widening view shows brief holes where tiles are not in yet, and fewer tiles are loaded. |
 | `preload_siblings` | true | **false** | Load the siblings of the shown tiles, out of view. Off: fewer objects built for nothing. |
 | `preload_ancestors` | true | default | Load the parents of the shown tiles, so zooming out has something to show at once. |
 | `loading_descendant_limit` | 20 | default | With more than this many descendants still loading under a tile, that tile is loaded and shown in the meantime. |
