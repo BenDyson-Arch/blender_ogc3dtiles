@@ -87,16 +87,7 @@ def position_keys(V) -> np.ndarray:
 
 
 def plan(V, F, extra=None):
-    """(kept-face mask, rep, faces on the shared vertices, mergeable mask). The Native Tile Helpers' C version
-    when it is in use (``tile_native``, bit-identical), else numpy."""
-    if extra is None:
-        from . import tile_native
-        if tile_native.on():
-            return tile_native.weld_plan(V, F)
-    return _plan_numpy(V, F, extra)
-
-
-def _plan_numpy(V, F, extra=None):
+    """(kept-face mask, rep, faces on the shared vertices, mergeable mask)."""
     F = np.asarray(F, np.int64).reshape(-1, 3)
     n = len(V)
     pid = position_keys(V)

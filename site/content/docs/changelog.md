@@ -8,8 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
-- **Native tile helpers:** welding, normals, edges and pixel copies run in a small bundled C library
-  (macOS, Linux, Windows), about 4× less worker CPU per tile; numpy is used when it can't load.
+- **Lighter tiles:** normals are stored per vertex where they agree, and distant tiles get smaller
+  textures that sharpen as they come closer: about a quarter less RAM and GPU memory per tile.
 - **Loads less on high-density screens,** like a Retina Mac: Detail is measured in screen points,
   as in CesiumJS, so the same view needs about a quarter of the tiles.
 - **A memory cap** (Preferences > Memory): above the budget, 60% of RAM by default, detail eases off

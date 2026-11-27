@@ -76,6 +76,8 @@ def freeze(context, merge=True) -> list:
     from .io import merge_tiles
     if merge_tiles.split_everything():             # Merge Settled Tiles: the per-tile objects, as without it
         context.view_layer.update()
+    from .ui import tex_full_res_all
+    tex_full_res_all()                             # texture detail by screen size: frozen at full resolution
     groups = visible_tiles(context)
     if not groups:
         return []

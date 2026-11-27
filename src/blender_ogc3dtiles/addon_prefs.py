@@ -316,13 +316,13 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "instead; vertices are never shared between tiles. Copies with different vertex colours "
                     "stay apart. Off: the tiles' vertices as the file has them. Applies at the next Start",
         default=True)
-    native_tile_helpers: BoolProperty(
-        name="Native Tile Helpers",
-        description="Prepare cesium-native tiles (shared vertices, normals across seams, edges, pixels) with the small "
-                    "C library shipped with the add-on instead of numpy: same results, about a third of the CPU time "
-                    "per tile, and the load threads no longer take turns on Python's lock. Falls back to numpy by "
-                    "itself when the library is missing for this platform, does not load or fails its self-check "
-                    "(shown below). Applies at the next Start",
+    texture_detail_by_screen: BoolProperty(
+        name="Texture Detail by Screen Size",
+        description="cesium-native photogrammetry tiles: write each tile's texture at the resolution its size on "
+                    "screen needs (a half or a quarter of the file's, never under 64 px, never for the finest "
+                    "tiles), and more again if it grows on screen before finer tiles replace it. Less GPU memory "
+                    "and less main-thread work per tile; renders, Freeze, saving and Stop use full resolution. "
+                    "Applies at the next Start",
         default=True)
     merge_settled_tiles: BoolProperty(
         name="Merge Settled Tiles",
@@ -508,20 +508,8 @@ class OGC3DTilesPreferences(AddonPreferences):
         body.prop(self, "traversal_backend", text="Backend")
         body.prop(self, "scale_lod_by_dpi")
         row = body.row()
-        row.active = self.direct_mesh
-        row.prop(self, "native_tile_helpers")
-        if self.native_tile_helpers:
-            from .tileset import tile_native
-            st = tile_native.STATE
-            if st["path"] is None:
-                txt, icon = "Library not loaded yet (at Start)", "INFO"
-            elif st["loaded"]:
-                txt, icon = f"C library in use ({st['platform']})", "CHECKMARK"
-            else:
-                txt, icon = f"numpy fallback: {st['error']}", "ERROR"
-            sub = body.row()
-            sub.active = False
-            sub.label(text=txt, icon=icon)
+        row.active = self.direct_mesh and self.pooled_mesh_tiles
+        row.prop(self, "texture_detail_by_screen")
         body.prop(self, "merge_settled_tiles")
         row = body.row(align=True)
         row.prop(self, "record_load_timeline")

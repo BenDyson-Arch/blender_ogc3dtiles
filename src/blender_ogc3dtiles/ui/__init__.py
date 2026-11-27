@@ -593,12 +593,14 @@ def _render_converged(props, t0, min_wait, frame):
         print(f"[3DTiles] frame {frame}: tiles loaded in {now - t0:.1f} s")
         from ..io import flush_render_visibility
         flush_render_visibility()                     # the render sees exactly the tiles shown (main thread)
+        tex_full_res_all()                            # ... with every texture at full resolution
         return True
     if now - t0 >= props.render_max_wait_s:
         print(f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) "
               f"reached with {_state.get('pending_total', '?')} tiles still loading, rendered as is")
         from ..io import flush_render_visibility
         flush_render_visibility()
+        tex_full_res_all()
         return True
     return False
 
@@ -1008,10 +1010,10 @@ class OGC3D_OT_StartStream(Operator):
         from ..io import addon_pref
         from ..tileset import seam_normals
         seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
+        from ..tileset import tex_lod
+        tex_lod.configure(addon_pref("texture_detail_by_screen", True))   # Texture Detail by Screen Size
         from ..tileset import weld
         weld.configure(addon_pref("share_vertices", True))         # Share Vertices Within Tiles: once per Start
-        from ..tileset import tile_native
-        tile_native.configure(addon_pref("native_tile_helpers", True))   # Native Tile Helpers (C): once per Start
         from ..tileset import timeline
         timeline.configure(addon_pref("record_load_timeline", False))   # developer: Record Load Timeline
         props.status_text = "Connecting…"
@@ -1564,6 +1566,7 @@ class OGC3D_OT_StopStream(Operator):
 
     def execute(self, context):
         context.scene.ogc3dtiles.is_streaming = False
+        tex_full_res_all()                           # the tiles left on screen keep full-resolution textures
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
@@ -1782,12 +1785,27 @@ class OGC3D_OT_ModalStream(Operator):
     bl_label = "3D Tiles Modal Stream"
     INTERVAL = 0.05
     _timer = None
+    _quiet_t = 0.0              # time.monotonic() of the last tick that changed or loaded anything, or of input
+    _ui_sig = None
+    _ui_t = 0.0
+
+    def _retime(self, context, want) -> None:
+        if self._timer is not None and abs(self._timer.time_step - want) > 1e-6:
+            wm = context.window_manager
+            wm.event_timer_remove(self._timer)
+            self._timer = wm.event_timer_add(want, window=context.window)
 
     def modal(self, context, event):
         props = context.scene.ogc3dtiles
         if not props.is_streaming:
             self._finish(context)
             return {"FINISHED"}
+        if event.type != "TIMER" and event.type not in ("NONE", "WINDOW_DEACTIVATE"):
+            # input (navigation, a key, the mouse): the next ticks at the normal rate at once
+            self._quiet_t = time.monotonic()
+            if self._timer is not None and self._timer.time_step > self.INTERVAL + 1e-6:
+                self._retime(context, self.INTERVAL)
+            return {"PASS_THROUGH"}
         if event.type == "TIMER":
             try:
                 changed = stream_tick(context)
@@ -1796,21 +1814,33 @@ class OGC3D_OT_ModalStream(Operator):
                 traceback.print_exc()
                 props.status_text = f"tick error: {e}"
                 changed = True
+            now = time.monotonic()
+            pending = _state.get("pending_total", 0) > 0
+            if changed or pending or context.screen.is_animation_playing:
+                self._quiet_t = now
+            # the viewport redraws when tiles changed; the sidebar (every panel's Python draw, ~2 ms per redraw
+            # measured) only when its numbers changed, at most every UI_REDRAW_S: tagging the whole area redrew it
+            # on every tick that changed anything
+            sig = (props.status_text, props.tiles_loaded, props.tiles_pending, _state.get("counts"),
+                   _state.get("status"), round(_state.get("mem_factor", 1.0), 2))
+            ui_due = sig != self._ui_sig and now - self._ui_t >= UI_REDRAW_S
+            if ui_due:
+                self._ui_sig, self._ui_t = sig, now
             for area in context.screen.areas:
                 if area.type != "VIEW_3D":
                     continue
-                if changed:
-                    area.tag_redraw()
-                else:
-                    for r in area.regions:        # sidebar status only
-                        if r.type == "UI":
-                            r.tag_redraw()
-            # tiles filling in: shorter ticks, each inside the frame's headroom (see "main-thread budget")
-            want = FAST_INTERVAL if _state.get("pending_total", 0) > 0 else self.INTERVAL
-            if self._timer is not None and abs(self._timer.time_step - want) > 1e-6:
-                wm = context.window_manager
-                wm.event_timer_remove(self._timer)
-                self._timer = wm.event_timer_add(want, window=context.window)
+                for r in area.regions:
+                    if (changed and r.type == "WINDOW") or (ui_due and r.type == "UI"):
+                        r.tag_redraw()
+            # tiles filling in: shorter ticks, each inside the frame's headroom (see "main-thread budget"); nothing
+            # loading or changing for IDLE_AFTER_S: IDLE_INTERVAL (input brings the normal rate back at once)
+            if pending:
+                want = FAST_INTERVAL
+            elif now - self._quiet_t > IDLE_AFTER_S:
+                want = IDLE_INTERVAL
+            else:
+                want = self.INTERVAL
+            self._retime(context, want)
         return {"PASS_THROUGH"}
 
     def invoke(self, context, event):
@@ -2330,6 +2360,9 @@ UNPARK_MIN = 64             # parked tiles shown again per tick at least: every 
 UNPARK_MOVING_S = 0.25      # while the view moves: parked tiles come back at most this often (each time one
                             # relations rebuild, ~40 ms with 1000 tiles, instead of one in every tick)
 FAST_INTERVAL = 0.02        # modal timer while tiles fill in at rest
+IDLE_INTERVAL = 0.25        # ... when nothing has loaded, changed or been input for IDLE_AFTER_S
+IDLE_AFTER_S = 2.0
+UI_REDRAW_S = 0.25          # the sidebar's numbers redrawn at most this often
 SELECT_SHARE = 0.25         # while tiles load: cesium-native's update at most this share of the time
 _ftime = {"draw_ema": None, "t_pre": 0.0, "handles": None, "tick_end": 0.0, "t_post": 0.0}
 
@@ -2842,6 +2875,42 @@ def _tick_python(scene, props, st, now) -> bool:
     return changed
 
 
+def _write_tex(st, items) -> int:
+    """Pixel payloads (tileset.tex_lod) into the tiles' pooled images: [(tile key, payload)]."""
+    from ..io import write_pixels
+    n = 0
+    lod = getattr(st.get("backend"), "tex_lod", {})
+    for key, ip in items:
+        rec = st["tiles"].get(key)
+        o = bpy.data.objects.get(rec.holder) if rec is not None else None
+        try:
+            mat = o.data.materials[0] if o is not None and o.data is not None else None
+            tex = next((nd for nd in mat.node_tree.nodes if nd.type == "TEX_IMAGE"), None) if mat else None
+        except (AttributeError, IndexError, TypeError):
+            tex = None
+        if tex is None or tex.image is None or not write_pixels(tex.image, ip):
+            continue
+        n += 1
+        ent = lod.get(key)
+        if ent is not None:
+            if ip["w"] >= ent[1]:
+                lod.pop(key, None)
+            else:
+                ent[0] = ip["w"]
+    return n
+
+
+def tex_full_res_all() -> int:
+    """Every tile written below full resolution (texture detail by screen size) at full resolution: before a
+    render, Freeze, saving, Stop."""
+    n = 0
+    for st in _state["streams"].values():
+        b = st.get("backend")
+        if b is not None and getattr(b, "tex_lod", None):
+            n += _write_tex(st, b.tex_full_res())
+    return n
+
+
 def _build_native_tile(scene, props, st, rt) -> bool:
     """Create the Blender object for a native ReadyTile. Returns True on success."""
     from ..tileset import timeline
@@ -2887,6 +2956,15 @@ def _build_native_tile_now(scene, props, st, rt) -> bool:
     if r:
         live = st.setdefault("live", {})
         live[rt.key] = live.get(rt.key, 0) + 1
+        tw = rt.mesh_payload.get("tex_written") if isinstance(rt.mesh_payload, dict) else None
+        lod = getattr(st["backend"], "tex_lod", None)
+        if lod is not None:
+            if tw is not None:                   # texture detail by screen size: written below full resolution
+                from ..tileset import tex_lod
+                sph = tex_lod.shape_sphere(getattr(st["backend"], "tile_volumes", {}).get(rt.key))
+                lod[rt.key] = list(tw) + ([sph[0], sph[1]] if sph is not None else [])
+            else:
+                lod.pop(rt.key, None)
         rec = st["tiles"][rt.key] = _Rec(r[0], r[1])
         if ecef is not None:
             from ..tileset.native_backend import enu_from_ecef_matrix
@@ -3085,6 +3163,8 @@ def _tick_native(scene, props, st, now) -> bool:
         _part(st, "visibility", t_vis)
         _octree_links(st, backend)
         _octree_update(st)
+        if hasattr(backend, "pop_tex_up"):            # texture detail: tiles grown on screen get more texels
+            _write_tex(st, backend.pop_tex_up())
         st["stats"] = res.stats
         st["last_sig"] = view.signature
         st["last_sel_t"] = now
@@ -3111,6 +3191,19 @@ def _tick_native(scene, props, st, now) -> bool:
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
+
+_splats_seen = [0.0, False]
+
+
+def _any_splats() -> bool:
+    """A Gaussian splat tile in the file (the Display panel's note): every object looked at, so at most every 2 s
+    (the panel redraws many times a second while tiles stream; scanning ~2000 objects took ~0.3 ms each time)."""
+    now = time.monotonic()
+    if now - _splats_seen[0] > 2.0:
+        _splats_seen[0] = now
+        _splats_seen[1] = any(o.get("splats") for o in bpy.data.objects)
+    return _splats_seen[1]
+
 
 def _short_label(url: str) -> str:
     base = url.split("?", 1)[0].rstrip("/")
@@ -4204,7 +4297,7 @@ def _draw_points(layout, props) -> None:
         layout.prop(props, "point_scale", text="Point Scale")
     if props.point_radius_mode in {"ADAPTIVE", "AUTO"}:
         layout.prop(props, "point_adaptive")
-    if any(o.get("splats") for o in bpy.data.objects):
+    if _any_splats():
         from ..io import SPLATS_NODEGROUP, splats_supported
         row = layout.row(align=True)
         row.label(text=("Gaussian splat tiles: native 3DGS point clouds" if splats_supported()
