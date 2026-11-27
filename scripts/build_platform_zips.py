@@ -58,24 +58,6 @@ def _open(req, timeout: float = 30, tries: int = 5):
             time.sleep(15 * (i + 1))
 
 
-def keep_native_lib(z: pathlib.Path) -> None:
-    """A platform zip (<id>-<version>-<os>_<arch>.zip) keeps only its own Native Tile Helpers library
-    (tileset/native_lib/<platform>/): `extension build --split-platforms` filters wheels, not other files."""
-    import zipfile
-    m = re.search(r"-([a-z]+)_([a-z0-9]+)\.zip$", z.name)
-    if not m:
-        return
-    mine = f"tileset/native_lib/{m.group(1)}-{m.group(2)}/"
-    tmp = z.with_name("." + z.name)
-    with zipfile.ZipFile(z) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as dst:
-        for info in src.infolist():
-            n = info.filename
-            if "tileset/native_lib/" in n and not n.endswith("SHA256SUMS") and mine not in n:
-                continue
-            dst.writestr(info, src.read(info))
-    tmp.replace(z)
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--blender", required=True, help="Blender executable (runs the extension build)")
@@ -121,7 +103,6 @@ def main() -> None:
                     "--source-dir", str(stage), "--output-dir", str(work)], check=True)
     shutil.rmtree(stage)
     for z in sorted(work.glob("*.zip")):
-        keep_native_lib(z)
         z = z.rename(z.with_name(re.sub(r"-([a-z]+_[a-z0-9]+)\.zip$", rf"-{a.python}-\1.zip", z.name)))
         subprocess.run([a.blender, "-b", "--command", "extension", "validate", str(z)], check=True)
         print(f"{z.name}  {z.stat().st_size / 1e6:.1f} MB")

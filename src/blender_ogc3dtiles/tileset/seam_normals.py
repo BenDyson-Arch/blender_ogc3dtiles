@@ -92,15 +92,7 @@ def _bincount3(idx, W, n):
 
 
 def corner_normals(V, F, sharp_deg: float = SHARP_DEG) -> np.ndarray:
-    """(F*3, 3) float32 unit normals, corner c = face c // 3, its corner c % 3. The Native Tile Helpers' C version
-    when it is in use (``tile_native``: within one quantisation step), else numpy."""
-    from . import tile_native
-    if tile_native.on():
-        return tile_native.corner_normals(V, F, sharp_deg)
-    return _corner_normals_numpy(V, F, sharp_deg)
-
-
-def _corner_normals_numpy(V, F, sharp_deg: float = SHARP_DEG) -> np.ndarray:
+    """(F*3, 3) float32 unit normals, corner c = face c // 3, its corner c % 3."""
     F = np.asarray(F, np.int64).reshape(-1, 3)
     P = np.asarray(V, np.float64)
     n_c = F.size

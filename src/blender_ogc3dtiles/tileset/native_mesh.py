@@ -272,14 +272,7 @@ PIXELS_MAX = 1024 * 1024        # larger images keep the packed path: their floa
 
 def pixels_rgba(px) -> np.ndarray:
     """(h, w, c) uint8, top row first → float32 RGBA bottom row first, flattened: ``Image.pixels.foreach_set``
-    of a byte (sRGB) image stores exactly these bytes. The Native Tile Helpers' C version when it is in use."""
-    from . import tile_native
-    if tile_native.on():
-        return tile_native.pixels_rgba(px)
-    return _pixels_rgba_numpy(px)
-
-
-def _pixels_rgba_numpy(px) -> np.ndarray:
+    of a byte (sRGB) image stores exactly these bytes."""
     h, w, c = px.shape
     out = np.empty((h, w, 4), np.float32)
     src = px[::-1]
@@ -545,14 +538,7 @@ def _splat_arrays(cs, model, prim, T, n):
 def extract_mesh_payload(cs, model, read_metadata=False):
     """Flatten every primitive of ``model``'s default scene into one mesh.
     Returns None when something is unsupported (caller falls back to GLB).
-    ``read_metadata`` adds the feature metadata, see ``feature_meta``. The cesium-native backend's tiles: the
-    Native Tile Helpers may do the per-tile kernels (``tile_native``)."""
-    from . import tile_native
-    with tile_native.use():
-        return _extract_mesh_payload(cs, model, read_metadata)
-
-
-def _extract_mesh_payload(cs, model, read_metadata=False):
+    ``read_metadata`` adds the feature metadata, see ``feature_meta``."""
     prims = []
     for prim, T in _iter_primitives(model):
         prims.append((prim, T))

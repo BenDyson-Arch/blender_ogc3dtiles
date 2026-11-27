@@ -948,8 +948,6 @@ class OGC3D_OT_StartStream(Operator):
         seam_normals.configure(addon_pref("seam_normals", True))   # Smooth Normals Across Seams: once per Start
         from ..tileset import weld
         weld.configure(addon_pref("share_vertices", True))         # Share Vertices Within Tiles: once per Start
-        from ..tileset import tile_native
-        tile_native.configure(addon_pref("native_tile_helpers", True))   # Native Tile Helpers (C): once per Start
         from ..tileset import timeline
         timeline.configure(addon_pref("record_load_timeline", False))   # developer: Record Load Timeline
         props.status_text = "Connecting…"
