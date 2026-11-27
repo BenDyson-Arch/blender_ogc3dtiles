@@ -147,6 +147,18 @@ def _val(x):
 _RETIRED = deque(maxlen=8)
 
 
+_PAYLOAD_KEEP = frozenset(("points", "splats", "voxel", "voxel_grid", "offset", "point_spacing"))
+
+
+def _drop_payload(payload) -> None:
+    """A tile built: its arrays (vertices, faces, UVs, decoded pixels, ~1.4 MB for a Google tile)
+    are in Blender now, but cesium-native keeps the ReadyTile as the tile's render resource
+    until it unloads it. Only the small fields later code reads stay."""
+    if isinstance(payload, dict):
+        for k in [k for k in payload if k not in _PAYLOAD_KEEP]:
+            del payload[k]
+
+
 class _GlbPreparer:
     """IPrepareRendererResources implementation (mixed into the cesium base
     class at runtime, see CesiumNativeBackend._make_preparer)."""
@@ -310,6 +322,7 @@ class _GlbPreparer:
         if cb is not None:
             try:
                 if cb(load_result):
+                    _drop_payload(load_result.mesh_payload)
                     return load_result
             except Exception as exc:          # noqa: BLE001
                 print("[3DTiles/native] main-thread build failed for %s: %r" % (load_result.key, exc))
@@ -367,9 +380,20 @@ class _GlbPreparer:
             return None
 
     def prepare_raster_in_main_thread(self, raster_tile, load_result):
-        """Main thread (inside tick): the raster becomes a bpy Image."""
+        """Main thread (inside tick): the raster becomes a bpy Image (clipping masks), or stays as
+        decoded pixels (imagery)."""
         if not load_result or self._retired:
             return None
+        try:
+            uid = raster_tile.overlay.name
+        except Exception:                     # noqa: BLE001
+            uid = ""
+        from ..overlays import is_clip_uid
+        if not is_clip_uid(uid):
+            # decoded pixels as they are: written into each tile material's own image at attach
+            # (overlays.attach_pixels), so no image is made or packed here and none is assigned per
+            # tile
+            return {"pixels": load_result["pixels"], "w": load_result["w"], "h": load_result["h"]}
         try:
             import bpy  # noqa: PLC0415
             name = "OGC3D Overlay %s" % self._owner._next_id()
@@ -435,7 +459,8 @@ class _GlbPreparer:
             uid = ""
         with self._owner._lock:
             self._owner._overlay_events.append(
-                ("attach", key, int(tex_id), uid, main_res["image"],
+                ("attach", key, int(tex_id), uid,
+                 main_res["image"] if "image" in main_res else main_res,
                  (float(translation[0]), float(translation[1])),
                  (float(scale[0]), float(scale[1]))))
 
@@ -451,7 +476,7 @@ class _GlbPreparer:
             self._owner._overlay_events.append(("detach", key, int(tex_id), uid))
 
     def free_raster(self, raster_tile, load_result, main_result):
-        if main_result:
+        if main_result and "image" in main_result:
             with self._owner._lock:
                 self._owner._overlay_events.append(("free", main_result["image"]))
 

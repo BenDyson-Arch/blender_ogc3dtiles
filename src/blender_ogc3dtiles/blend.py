@@ -374,6 +374,13 @@ def new_tile(obj) -> None:
                 apply_material(m, True)
 
 
+def prewire_pool_material(mat) -> None:
+    """A pool material just made: the mix now, with Instant switches, so that taking it for a
+    tile is no new relation (see color_correct.prewire_pool_material)."""
+    if mat is not None and enabled() and prewired():
+        apply_material(mat, True)
+
+
 def teardown() -> None:
     """Blending switched off: every tile material loses its mix."""
     from .io import tile_mesh_objects

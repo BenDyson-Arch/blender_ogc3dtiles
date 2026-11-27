@@ -225,6 +225,41 @@ def _color_array(cs, model, prim):
         return None
 
 
+def _asset_pixels(asset):
+    """The decoded pixels of an ImageAsset as (h, w, c) uint8, top row first, or None."""
+    try:
+        w, h, c = int(asset.width), int(asset.height), int(asset.channels)
+        if w <= 0 or h <= 0 or int(asset.bytes_per_channel) != 1 or c not in (1, 2, 3, 4):
+            return None
+        px = np.asarray(asset.pixel_data, dtype=np.uint8)
+        if px.size < w * h * c:
+            return None
+        return px[: w * h * c].reshape(h, w, c)
+    except Exception:                         # noqa: BLE001
+        return None
+
+
+# images as decoded pixels for the main thread to write into a pooled image (io.tile_pool.configure)
+PIXELS = {"enabled": False}
+# larger images keep the packed path: their float32 pixels would be 16 MB+
+PIXELS_MAX = 1024 * 1024
+
+
+def pixels_rgba(px) -> np.ndarray:
+    """(h, w, c) uint8, top row first → float32 RGBA bottom row first, flattened:
+    ``Image.pixels.foreach_set`` of a byte (sRGB) image stores exactly these bytes."""
+    h, w, c = px.shape
+    out = np.empty((h, w, 4), np.float32)
+    src = px[::-1]
+    if c >= 3:
+        out[..., :3] = src[..., :3]
+    else:
+        out[..., :3] = src[..., :1]
+    out[..., 3] = src[..., 3] if c == 4 else (src[..., 1] if c == 2 else 255)
+    out *= np.float32(1.0 / 255.0)
+    return out.reshape(-1)
+
+
 def rgba_tiff(width: int, height: int, pixels) -> bytes:
     """8-bit RGBA pixels (rows from the top, alpha not premultiplied) as a TIFF file without compression: a
     header in front of the bytes, nothing to encode."""
@@ -254,6 +289,16 @@ def _image_payload(cs, model, image_index: int):
     mime = (img.mime_type or "").lower()
     name = img.name or f"image_{image_index}"
     png_file = None
+    asset = _val(img.asset)
+    # 0. cesium-native's decoded pixels, as they are: the main thread writes them into an image it
+    #    already has (the object pool's), which costs no new image and no relations rebuild
+    #    (io._build_pooled)
+    if PIXELS["enabled"] and asset is not None and int(asset.compressed_pixel_format) == 0 \
+            and int(asset.width) * int(asset.height) <= PIXELS_MAX:
+        px = _asset_pixels(asset)
+        if px is not None:
+            return {"name": name, "kind": "pixels", "w": int(px.shape[1]), "h": int(px.shape[0]),
+                    "px": pixels_rgba(px)}
     # 1. original compressed bytes still in the buffer → pack as a file (fast)
     if not PREFER_DECODED and img.buffer_view >= 0 and ("jpeg" in mime or "jpg" in mime or "png" in mime):
         try:
@@ -271,7 +316,6 @@ def _image_payload(cs, model, image_index: int):
         except Exception:
             pass
     # 2. decoded pixels (KTX2 transcoded, a PNG, or anything else)
-    asset = _val(img.asset)
     if asset is not None and int(asset.compressed_pixel_format) == 0:
         try:
             if asset.channels != 4:
@@ -690,6 +734,7 @@ def finalize_payload(payload):
     * ``weld``: the tile's vertices one per position and its faces on them, UVs, normals and
       materials per corner and face (``weld``), on this worker thread.
     * ``corner_normals``: (F*3, 3) normals of a triangle mesh that has none (``seam_normals``).
+    * ``mesh_arrays``: the arrays of a pooled mesh tile (``mesh_arrays``).
     """
     V = np.asarray(payload["verts"], dtype=np.float64)
     offset = V.mean(axis=0) if len(V) else np.zeros(3)
@@ -706,7 +751,9 @@ def finalize_payload(payload):
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
-    from . import seam_normals, weld
+    from . import mesh_arrays, seam_normals, weld
     weld.prepare(payload)                    # one vertex per position in the tile
     seam_normals.prepare(payload)            # corner normals of a mesh without normals
+    # pooled mesh tiles: arrays written straight into a mesh
+    mesh_arrays.prepare(payload)
     return payload

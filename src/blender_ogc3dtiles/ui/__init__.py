@@ -941,10 +941,9 @@ class OGC3D_OT_StartStream(Operator):
         for st in list(_state["streams"].values()):
             _teardown_stream(st, remove_objects=True)
         _state = _fresh_state()
-        from ..tileset import seam_normals, weld
-        # worker-side topology and normals of direct mesh tiles
-        for mod in (weld, seam_normals):
-            mod.configure(bool(addon_pref("direct_mesh", True)))
+        from ..io import tile_pool
+        # pooled mesh tiles (direct mesh), read once per Start
+        tile_pool.configure()
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
@@ -1448,7 +1447,9 @@ class OGC3D_OT_StopStream(Operator):
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
-        from ..io import flush_render_visibility
+        from ..io import flush_render_visibility, tile_pool
+        # objects made ahead for tiles that will not come now
+        tile_pool.pool_clear()
         flush_render_visibility()                    # the tiles left on screen render as shown
         return {"FINISHED"}
 
@@ -1471,10 +1472,13 @@ def _teardown_stream(st, remove_objects: bool):
     except Exception:                                # noqa: BLE001
         pass
     if remove_objects:
+        from ..io import tile_pool
+        tile_pool.pool_clear()
         root = bpy.data.objects.get(st.get("root_obj") or "")
         if root is not None:                         # clipping objects outlive the root
             for o in [o for o in root.children
-                      if "tile_url" not in o and not o.get("tile_bbox") and dataset_empties.PROP not in o]:
+                      if "tile_url" not in o and not o.get("tile_bbox")
+                      and dataset_empties.PROP not in o and tile_pool.POOL_PROP not in o]:
                 _unparent_clip_object(o)
         dataset_empties.save(bpy.context.scene, st)
         remove_tiles([(rec.holder, rec.data) for rec in st["tiles"].values()],
@@ -1590,6 +1594,8 @@ class OGC3D_OT_ClearTiles(Operator):
                     if m.node_tree is not None:
                         data += [nd.image.name for nd in m.node_tree.nodes
                                  if nd.type == "TEX_IMAGE" and nd.image is not None]
+        from ..io import tile_pool
+        tile_pool.pool_clear()
         n += remove_tiles([(o.name, []) for o in left] + [("", data)])
         context.scene.ogc3dtiles.tiles_loaded = 0
         _forget_tiles_data(context.scene)
@@ -1770,6 +1776,7 @@ def stream_tick(context) -> bool:
     full = tile_ms > 0.5 * REST_FRAME_MS and now - _state.get("upkeep_t", 0.0) < UPKEEP_WAIT_S
     if not full:
         _state["upkeep_t"] = now
+    _pool_upkeep(now, pending, moving, full)
     _visibility_upkeep(now, pending, moving=moving, full=full)
     # kept in _state, not in scene properties: a scene property write tags the
     # scene for update and restarts the Cycles viewport render every tick
@@ -1784,7 +1791,69 @@ def stream_tick(context) -> bool:
     return changed
 
 
-UPKEEP_WAIT_S = 0.5         # parking skips ticks busy with tiles, at most this long
+UPKEEP_WAIT_S = 0.5         # pool batches and parking skip ticks busy with tiles, at most this long
+POOL_REST_S = 0.5           # at rest: a batch every this often until the pool is full
+# while the view moves: a batch at most this often, and only when running low
+POOL_MOVING_S = 0.5
+POOL_MAX_BATCH = 64         # after misses (~0.3 ms per object made)
+# the ready pool holds what the streams took in this long (_pool_target) ...
+POOL_LEAD_S = 1.5
+POOL_TARGET_MAX = 128       # ... up to this many per key
+
+
+def _pool_upkeep(now, pending, moving=False, full=False) -> None:
+    """Pooled mesh tiles (io.tile_pool). A tile taken from the pool costs no relations rebuild,
+    one built new a rebuild of the whole depsgraph (~40 ms at 700 tiles), so the pool is kept
+    full: at rest a batch of POOL_BATCH every POOL_REST_S until _pool_target, while the view
+    moves a batch only when it runs low. Each batch is one rebuild. Tiles that found the pool
+    empty get a bigger batch at once: two objects per miss, up to POOL_MAX_BATCH."""
+    from ..io import tile_pool
+    if not tile_pool.pooling():
+        return
+    misses = tile_pool.POOL_STATS["miss"] - _state.get("pool_miss_seen", 0)
+    wait = POOL_MOVING_S if moving else POOL_REST_S
+    if not misses and (full or now - _state.get("pool_t", 0.0) < wait):
+        return
+    _state["pool_miss_seen"] = tile_pool.POOL_STATS["miss"]
+    target = _pool_target(now)
+    batch = min(POOL_MAX_BATCH, tile_pool.POOL_BATCH + 2 * max(0, misses))
+    for root, coll, unlit in tile_pool.pool_wanted():
+        key = tile_pool.pool_key(root, coll, unlit)
+        have = tile_pool.pool_size(key)
+        if have < (target // 2 if moving and not misses else target):
+            _state["pool_t"] = now
+            want = min(target, have + batch)
+            # recycled tiles parked: back in, nothing made
+            if tile_pool.reserve_size(key):
+                if tile_pool.pool_activate(key, want - have) >= want - have:
+                    return
+                have = tile_pool.pool_size(key)
+            tile_pool.pool_fill(bpy.context.scene, root, coll, unlit, n=want)
+            return                                   # one batch per tick
+    if not moving and not pending and not full:
+        # over POOL_CAP per key: deleted while nothing happens
+        extra = tile_pool.pool_trim()
+        if extra:
+            tile_pool.delete_pool_objects(extra)
+
+
+def _pool_target(now) -> int:
+    """Ready pool objects per key: what the streams took in the last POOL_LEAD_S (an average of
+    the take rate), at least tile_pool.POOL_TARGET, at most POOL_TARGET_MAX, so the pool grows
+    ahead of churn at rest instead of missing (a new object, a relations rebuild, in the tick
+    that needs it)."""
+    from ..io import tile_pool
+    taken = tile_pool.POOL_STATS["taken"]
+    t0, n0 = _state.get("pool_rate_t", now), _state.get("pool_rate_n", taken)
+    if now - t0 >= 1.0:
+        rate = (taken - n0) / (now - t0)
+        # rises at once, falls slowly
+        _state["pool_rate"] = max(rate, 0.8 * _state.get("pool_rate", 0.0))
+        _state["pool_rate_t"], _state["pool_rate_n"] = now, taken
+    elif "pool_rate_t" not in _state:
+        _state["pool_rate_t"], _state["pool_rate_n"] = now, taken
+    rate = _state.get("pool_rate", 0.0)
+    return int(min(POOL_TARGET_MAX, max(tile_pool.POOL_TARGET, rate * POOL_LEAD_S)))
 
 
 def _visibility_upkeep(now, pending, moving=False, full=False) -> None:
@@ -2566,6 +2635,8 @@ def _tick_native(scene, props, st, now) -> bool:
                 fit_clip_range(r)
 
     batch = []
+    from ..io import tile_pool
+    pooled = tile_pool.pooling()
     live = st.setdefault("live", {})
     for key in backend.pop_freed():
         # a tile freed and loaded again in the same update is rebuilt (inside
@@ -2578,7 +2649,11 @@ def _tick_native(scene, props, st, now) -> bool:
         live.pop(key, None)
         rec = tiles.pop(key, None)
         if rec is not None:
-            batch.append((rec.holder, rec.data))
+            o = bpy.data.objects.get(rec.holder) if pooled else None
+            if o is not None and tile_pool.recycle(o):
+                changed = True                       # back into the pool: no deletion, no rebuild
+            else:
+                batch.append((rec.holder, rec.data))
             if st.get("octree") is not None:
                 st["octree"].unlink(key)
                 st.setdefault("vis_changed", set()).add(key)
