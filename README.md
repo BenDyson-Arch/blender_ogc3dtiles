@@ -1,5 +1,12 @@
 # OGC 3D Tiles Streaming — Blender Plugin
 
+> **Experimental fork.** This is a speed, UI and scene georeference rework of
+> [jo-chemla/blender_ogc3dtiles](https://github.com/jo-chemla/blender_ogc3dtiles), offered back upstream
+> (see [issue #6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)). It branched from upstream
+> `10d713d` and is being merged with the latest main. It keeps the same extension id, so it replaces the
+> upstream add-on when installed: uninstall one before installing the other. Only the cesium-native
+> backend was worked on. Use upstream for anything you rely on.
+
 **Documentation and slides**: [iconem.github.io/blender_ogc3dtiles](https://iconem.github.io/blender_ogc3dtiles/) ·
 **[Releases](../../releases)**
 
