@@ -148,6 +148,20 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="Trimmed to this size, least recently used first, when the first stream of a "
                     "session starts. 0 = no cap. cesium-native also keeps at most 4096 responses",
         default=10.0, min=0.0, soft_max=200.0)
+    memory_cap: BoolProperty(
+        name="Memory Cap",
+        description="While Blender uses more memory than the Memory Budget, stream every "
+                    "tileset coarser (its Max SSE multiplied by a growing factor, shown in the "
+                    "status) until it fits; detail comes back once the view has loaded well "
+                    "under it. Counts Blender's own memory (on a Mac with Apple silicon its whole "
+                    "footprint, GPU included; elsewhere plus an estimate of the tiles' GPU "
+                    "memory). Live",
+        default=True)
+    memory_budget_gb: FloatProperty(
+        name="Memory Budget (GB)",
+        description="The Memory Cap's budget. 0 = automatic: 60 % of this machine's memory "
+                    "(9.6 GB on a 16 GB Mac). Live",
+        default=0.0, min=0.0, soft_max=128.0)
     mapped_drives_as_unc: BoolProperty(
         name="Mapped drives as UNC",
         description="A tileset path on a mapped network drive (Z:), browsed to, typed or pasted: store its "
@@ -276,6 +290,15 @@ class OGC3DTilesPreferences(AddonPreferences):
             sub = row.row()
             sub.alignment = "RIGHT"
             sub.operator("ogc3dtiles.library_edit", text="Edit", icon="GREASEPENCIL").path = p
+
+        # ── Memory ─────────────────────────────────────────────────────────────
+        boxm = layout.box()
+        boxm.label(text="Memory", icon="MEMORY")
+        row = boxm.row(align=True)
+        row.prop(self, "memory_cap")
+        sub = row.row(align=True)
+        sub.active = self.memory_cap
+        sub.prop(self, "memory_budget_gb", text="Budget (GB)")
 
         # ── Place search ───────────────────────────────────────────────────────
         boxp = layout.box()

@@ -118,6 +118,16 @@ coarser until the view fits, and the panel shows by how much (*SSE x1.50*). Deta
 is room. 0, the default, means no ceiling. The coarsest tiles of a tileset are always shown, so a
 ceiling below their size cannot be met.
 
+## Memory cap
+
+In the add-on preferences, *Memory*. While Blender uses more memory than the budget, every tileset is
+streamed coarser, its Max SSE multiplied by a factor that grows by 1.1 four times a second (up to 8),
+until it fits; the status shows it (*Memory cap: detail ÷2.14 (9.8 of 9.6 GB)*). Detail comes back
+once the view has loaded and memory is under 85 % of the budget. The budget is 60 % of the machine's
+memory unless set. On a Mac with Apple silicon the figure is Blender's whole footprint, GPU memory
+included; elsewhere it is Blender's resident memory plus an estimate of what the tiles shown hold on
+the GPU. Tiles already loaded stay loaded, so memory does not fall at once: the cap stops it growing.
+
 ## Tile materials: Lighter tiles or Instant switches
 
 In *Viewport Performance*. Blender goes through a material again each time nodes are added to it or taken

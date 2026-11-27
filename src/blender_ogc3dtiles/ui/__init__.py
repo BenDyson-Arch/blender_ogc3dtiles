@@ -1704,6 +1704,9 @@ def stream_tick(context) -> bool:
     # scene for update and restarts the Cycles viewport render every tick
     _tick_cap(props, now, pending)
     _state["status"] = f"Visible {visible}  Loaded {loaded}  Queue {pending}  |  " + "  ".join(parts)
+    mem = memory_status()
+    if mem:
+        _state["status"] += "  |  " + mem
     _state["counts"] = (loaded, pending)
     _state["pending_total"] = pending
     _state["last_tick_t"] = now
@@ -1730,14 +1733,25 @@ def _elements(holder_name) -> int:
 
 
 def _tick_cap(props, now, pending) -> None:
+    """The two caps that coarsen every stream (their SSE multipliers multiply into ``cap_factor``):
+    Max points / vertices (_tick_elements_cap) and the memory cap (_tick_memory_cap)."""
+    new = _tick_elements_cap(props, now, pending) * _tick_memory_cap(now, pending)
+    if abs(new - _state.get("cap_factor", 1.0)) > 1e-9:
+        _state["cap_factor"] = new
+        for st in _state["streams"].values():
+            _push_sse(st, st["max_sse"])
+
+
+def _tick_elements_cap(props, now, pending) -> float:
     """Max points / vertices: coarsen every stream while the visible tiles hold
-    more than the cap, give detail back once the view is loaded and under it."""
+    more than the cap, give detail back once the view is loaded and under it. Returns the
+    multiplier."""
     cap = float(getattr(props, "max_elements_m", 0.0)) * 1e6
-    factor = _state.get("cap_factor", 1.0)
+    factor = _state.get("elem_factor", 1.0)
     if cap <= 0 and factor == 1.0:
-        return
+        return factor
     if now - _state.get("cap_t", 0.0) < CAP_PERIOD_S:
-        return
+        return factor
     _state["cap_t"] = now
     total = 0
     for st in _state["streams"].values():
@@ -1755,10 +1769,72 @@ def _tick_cap(props, now, pending) -> None:
             new = factor
     else:
         _state.pop("cap_raised_at", None)
-    if new != factor:
-        _state["cap_factor"] = new
-        for st in _state["streams"].values():
-            _push_sse(st, st["max_sse"])
+    _state["elem_factor"] = new
+    return new
+
+
+# ── memory cap ───────────────────────────────────────────────────────────────
+MEM_PERIOD_S = 0.25         # a check (and at most one step of the multiplier) this often
+MEM_STUCK_STEPS = 12        # this many steps up without the memory going down: no further steps
+GPU_BYTES_PER_VERTEX = 400  # where the process's figure leaves the GPU out: per vertex shown
+GPU_BYTES_PER_TEXTURE = 0.35 * 1048576   # ... plus per textured tile (256 px and its mipmaps)
+
+
+def _gpu_estimate_mb() -> float:
+    """What the tiles shown hold on the GPU (measured ~2 MB for a 3,600-vertex, 256 px tile). Hidden
+    tiles are out of the depsgraph (hide_viewport), so they hold nothing there."""
+    total = 0.0
+    for st in _state["streams"].values():
+        for rec in st["tiles"].values():
+            if not rec.visible:
+                continue
+            if rec.count < 0:
+                rec.count = _elements(rec.holder)
+            total += rec.count * GPU_BYTES_PER_VERTEX + GPU_BYTES_PER_TEXTURE
+    return total / 1048576.0
+
+
+def _tick_memory_cap(now, pending) -> float:
+    """Memory cap (add-on preferences: Memory Cap, Memory Budget): while Blender uses more than the
+    budget (tileset.memory: the process's memory, plus an estimate of the tiles' GPU memory where
+    that is not in it), every stream's SSE grows by memory.STEP per MEM_PERIOD_S; once under
+    memory.RELAX_BELOW of it with nothing loading, it comes back. Returns the multiplier."""
+    from ..io import addon_pref
+    from ..tileset import memory
+    f = _state.get("mem_factor", 1.0)
+    if not addon_pref("memory_cap", True):
+        _state["mem_factor"] = 1.0
+        _state.pop("mem_used", None)
+        return 1.0
+    if now - _state.get("mem_t", 0.0) < MEM_PERIOD_S:
+        return f
+    _state["mem_t"] = now
+    budget = memory.budget_mb(float(addon_pref("memory_budget_gb", 0.0)))
+    used = memory.used_mb()
+    if used is None or not budget:
+        return f
+    if not memory.gpu_counted():
+        used += _gpu_estimate_mb()
+    _state["mem_used"], _state["mem_budget"] = used, budget
+    new = memory.mem_factor(f, used, budget, settled=pending == 0)
+    if new > f:                  # raising it does not free anything (memory not given back): hold
+        stuck = _state.get("mem_stuck", 0) + 1 if used >= _state.get("mem_raised_at", 0.0) else 0
+        _state["mem_stuck"], _state["mem_raised_at"] = stuck, used
+        if stuck >= MEM_STUCK_STEPS:
+            new = f
+    else:
+        _state["mem_stuck"] = 0
+    _state["mem_factor"] = new
+    return new
+
+
+def memory_status() -> str:
+    """For the status line while the memory cap coarsens the view, else ""."""
+    f = _state.get("mem_factor", 1.0)
+    if f <= 1.0 or "mem_used" not in _state:
+        return ""
+    return (f"Memory cap: detail ÷{f:.2f} ({_state['mem_used'] / 1024:.1f} of "
+            f"{_state['mem_budget'] / 1024:.1f} GB)")
 
 
 def _python_backend_in_use(context) -> bool:
