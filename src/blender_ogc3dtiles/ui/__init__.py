@@ -2027,6 +2027,8 @@ REST_FRAME_MS = 33.3        # at rest, while tiles fill: tick + draw at most thi
 MIN_BUDGET_MS = 2.0
 ACCUM_TILES = 24            # at rest: build when this many tiles are ready ...
 ACCUM_MAX_S = 0.1           # ... or the last update is this old
+BACKPRESSURE_QUEUE = 32     # main-thread queue above which loads in flight shrink (_loads_allowed)
+BACKPRESSURE_EMA = 0.2      # smoothing of that queue per tick
 UNPARK_MS = 0.4             # evaluation of one more parked tile shown again (measured on 5.3)
 UNPARK_MIN = 64             # parked tiles shown again per tick at least: every tick that shows one
                             # rebuilds the depsgraph relations (~17 us per object), so slices are
@@ -2139,6 +2141,22 @@ def _evaluate_new(context, st, built: int, build_ms: float) -> None:
 def _view_for(st):
     cam = _state["camera_adapter"]
     return cam.get_view_state(bpy.data.objects.get(st["root_obj"] or ""), frame=st.get("frame"))
+
+
+def _loads_allowed(st, backend) -> int:
+    """Backpressure: tile loads in flight allowed now. When cesium-native's main-thread queue holds
+    more than BACKPRESSURE_QUEUE tiles the loads shrink in proportion (down to a quarter of
+    Concurrent Requests): loads far ahead of the main thread were mostly freed before they were
+    built, or built for a view already gone (Mac capture: 39 % of the loads never reached the
+    main thread, 42 % were reloads). The queue is smoothed (BACKPRESSURE_EMA) so one long update
+    does not starve the network."""
+    full = int(getattr(backend, "_max_loads", 0) or 0)
+    q = float(st.get("stats", {}).get("main_queue", 0))
+    a = BACKPRESSURE_EMA
+    ema = st["bp_queue"] = q if "bp_queue" not in st else (1 - a) * st["bp_queue"] + a * q
+    if full <= 0 or ema <= BACKPRESSURE_QUEUE:
+        return full
+    return max(max(1, full // 4), int(full * BACKPRESSURE_QUEUE / ema))
 
 
 def _ready_to_batch(st, backend, now) -> bool:
@@ -2516,6 +2534,8 @@ def _tick_native(scene, props, st, now) -> bool:
     build_limit = max(0.5, budget * _build_share(st))
     if hasattr(backend, "set_main_thread_budget") and _state["origin_set"]:
         backend.set_main_thread_budget(build_limit)
+    if hasattr(backend, "throttle_loads"):
+        backend.throttle_loads(_loads_allowed(st, backend))
     t_work = time.perf_counter()
     import_s0, import_n0 = st.get("import_s", 0.0), st.get("import_n", 0)
     backend.tick()      # dispatches cesium-native main-thread work → builds tiles via callback

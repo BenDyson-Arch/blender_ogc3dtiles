@@ -1101,6 +1101,14 @@ class CesiumNativeBackend:
         self._max_loads = int(n)
         if self._tileset is not None:
             self._tileset.options.maximum_simultaneous_tile_loads = self._max_loads
+            self._loads_now = self._max_loads
+
+    def throttle_loads(self, n):
+        """Backpressure (ui._loads_allowed): loads in flight allowed now, at most the max loads."""
+        n = max(1, min(int(n), self._max_loads))
+        if self._tileset is not None and n != getattr(self, "_loads_now", None):
+            self._loads_now = n
+            self._tileset.options.maximum_simultaneous_tile_loads = n
 
     def set_max_sse(self, v):
         self._max_sse = v
