@@ -94,8 +94,9 @@ under it is fine enough and stays.
 
 - **Concurrent Requests** (20 by default, per tileset): how many tiles are requested at the same time.
   With cesium-native it counts tile loads in flight, download and decoding, and changes live; 20 is
-  cesium-native's own default. With the Python backend it is the number of parallel downloads, applied
-  at the next Start. Raise it on a fast connection, lower it if a server refuses requests.
+  cesium-native's own default; it goes up to 256. With the Python backend it is the number of parallel
+  downloads, 64 at most, applied at the next Start. Raise it on a fast connection or a long round trip,
+  lower it if a server refuses requests.
 
 What costs what, with figures, is on the [Performance](/dev/performance) page.
 
