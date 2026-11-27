@@ -24,6 +24,7 @@ import os
 import queue
 import struct
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -515,11 +516,9 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
                 obj.parent = holder
                 obj.matrix_parent_inverse = Matrix.Identity(4)
                 obj.matrix_basis = local
-            obj.hide_viewport = hidden
-            obj.hide_render = hidden
+            hide_new_tile(obj, hidden, coll)
             obj.select_set(False)
-        holder.hide_viewport = hidden
-        holder.hide_render = hidden
+        hide_new_tile(holder, hidden, coll)
     new_mats = sorted(set(bpy.data.materials.keys()) - before_ma)
     if getattr(scene.ogc3dtiles, "auto_relight", False):
         from ..materials import apply_relight
@@ -930,8 +929,7 @@ def build_voxel_lookup(payload: dict, key: str, scene: bpy.types.Scene,
     coll.objects.link(obj)
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden, coll)
     return obj.name, []
 
 
@@ -993,8 +991,7 @@ def build_voxel_volume(payload: dict, key: str, scene: bpy.types.Scene,
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
     obj.matrix_world = root.matrix_world @ Matrix(world.tolist())
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden, coll)
     obj.select_set(False)
     return obj.name, [vol.name]
 
@@ -1182,8 +1179,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     _new_tile_hooks(scene, [obj], list(me.materials))
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
+    hide_new_tile(obj, hidden, coll)
     obj.select_set(False)
     return obj.name, data_names
 
@@ -1315,7 +1311,7 @@ def point_tiles_distance(scene, eye) -> float:
     hi = -lo
     n = 0
     for o in scene.objects:
-        if o.type != "MESH" or o.hide_render or o.modifiers.get("Points") is None:
+        if o.type != "MESH" or o.hide_viewport or o.modifiers.get("Points") is None:
             continue
         for c in o.bound_box:
             p = o.matrix_world @ Vector(c)
@@ -1995,6 +1991,128 @@ def apply_point_scale(scale: float) -> None:
             node.outputs[0].default_value = float(scale)
 
 
+# ── tile visibility ────────────────────────────────────────────────────────── In the viewport a
+# tile is hidden with the view-layer hide (the eye, ``Object.hide_set``), not with
+# ``hide_viewport``: an object with hide_viewport leaves the depsgraph, which frees its evaluated
+# mesh and rebuilds the relations of every object, so showing it again costs milliseconds per tile;
+# an eye-hidden object stays evaluated, and hiding or showing it only flips a base flag.
+#   Which view layers: every view layer of every scene whose collections hold the tile (the tile's
+# collection is under the scene's master collection). A view layer added later, or Alt+H, gets the
+# hidden tiles hidden again by ``audit_hidden`` (from the streaming tick, every AUDIT_PERIOD_S).
+#   Points and splats keep hide_viewport: their Geometry Nodes depend on the view (eye proxy, view
+# direction), so evaluated while hidden they would re-evaluate on every view change.
+#   Parked tiles: the eye keeps a tile in the depsgraph, and every evaluation, even of one new tile,
+# walks every object of the depsgraph (~6 us per textured tile object on 5.3, so 10 ms per new tile
+# with 1500 loaded, where cesium keeps far more tiles loaded than shown). So a tile hidden for a
+# while (ui, PARK_AFTER_S) also gets hide_viewport (``park_tile``), in batches (one relations
+# rebuild each); shown again it gets it cleared, at the cost of a rebuild.
+#   Renders do not see the eye: ``hide_render`` still follows the tile, but each change of it
+# rebuilds the depsgraph relations (~25 ms for 1000 objects, and the viewport does not use it), so
+# changes are queued and written together by ``flush_render_visibility``: before a render on the
+# main thread (command line, scripts, the renders that wait for tiles), at Stop, and once the
+# streams have settled (nothing loading, no tile shown or hidden for RENDER_SETTLE_S, the view at
+# rest): one rebuild per settle, none while tiles stream in. Writing the flag without its RNA update
+# (``foreach_set``) would cost nothing, but a render then does not see the tiles shown that way
+# (their view-layer bases are only re-synced by the update; tested on 5.3), so it is not used. F12
+# starts on the render job's thread, where nothing may be written: it sees the flags of the last
+# settle (or of the wait for tiles).
+AUDIT_PERIOD_S = 2.0
+RENDER_SETTLE_S = 2.0
+_render_changed = [0.0]       # time.monotonic() of the last queued change
+_render_pending = {}          # object name -> hide_render it must get
+_layers = {"sig": None, "t": 0.0, "by_coll": {}}
+_tile_coll = {}               # tile object name -> name of the collection it was built into
+
+
+def _view_dependent(o) -> bool:
+    return o.type == "MESH" and (o.modifiers.get("Points") is not None
+                                 or o.modifiers.get("Splats") is not None or bool(o.get("splats")))
+
+
+def _layers_sig():
+    return tuple((s.name, tuple(vl.name for vl in s.view_layers)) for s in bpy.data.scenes)
+
+
+def _tile_collection(o):
+    """The collection a tile is linked to. ``Object.users_collection`` lists every object of every
+    collection (O(objects) per call, quadratic over the tiles), so the builders record it
+    (``hide_new_tile``)."""
+    name = _tile_coll.get(o.name)
+    if name is not None:
+        coll = bpy.data.collections.get(name)
+        if coll is not None:
+            return coll
+    colls = o.users_collection
+    coll = colls[0] if colls else None
+    if coll is not None and bpy.data.collections.get(coll.name) == coll:
+        _tile_coll[o.name] = coll.name
+    return coll
+
+
+def tile_view_layers(o) -> list:
+    """The view layers a tile is hidden on (see above). Only scene names are cached (per collection,
+    for AUDIT_PERIOD_S): view layer references are fetched each time, never kept across a file
+    load."""
+    now = time.monotonic()
+    sig = _layers_sig()
+    if sig != _layers["sig"] or now - _layers["t"] > AUDIT_PERIOD_S:
+        _layers.update(sig=sig, t=now, by_coll={})
+    coll = _tile_collection(o)
+    key = coll.name if coll is not None else ""
+    names = _layers["by_coll"].get(key)
+    if names is None:
+        names = [sc.name for sc in bpy.data.scenes if coll is None or coll == sc.collection
+                 or coll in sc.collection.children_recursive]
+        _layers["by_coll"][key] = names
+    scenes = bpy.data.scenes
+    return [vl for n in names if scenes.get(n) is not None for vl in scenes[n].view_layers]
+
+
+def _hide_viewport(o, hidden: bool, layers=None) -> None:
+    if _view_dependent(o):
+        if o.hide_viewport != hidden:
+            o.hide_viewport = hidden
+        return
+    if o.hide_viewport and not hidden:       # parked (or hidden by an earlier version)
+        o.hide_viewport = False
+    for vl in (layers if layers is not None else tile_view_layers(o)):
+        try:
+            o.hide_set(hidden, view_layer=vl)
+        except (RuntimeError, ReferenceError):   # not in that view layer (excluded collection)
+            pass
+
+
+def park_tile(holder_name: str) -> None:
+    """A tile hidden for a while leaves the depsgraph (see "parked tiles" above): its objects get
+    hide_viewport on top of the eye. Showing it (``set_tile_visible``) clears it again."""
+    holder = bpy.data.objects.get(holder_name)
+    if holder is None:
+        return
+    for o in tile_family(holder):
+        if not o.hide_viewport:
+            o.hide_viewport = True
+
+
+def hide_new_tile(o, hidden: bool, coll=None) -> None:
+    """A tile just built (linked to its collection ``coll``): hidden in the viewport and in renders
+    at once."""
+    if coll is not None and bpy.data.collections.get(coll.name) == coll:   # not a master collection
+        _tile_coll[o.name] = coll.name
+    _hide_viewport(o, hidden)
+    _render_pending.pop(o.name, None)
+    if o.hide_render != hidden:               # a new object rebuilds the relations anyway
+        o.hide_render = hidden
+
+
+def tile_shown(o) -> bool:
+    """Drawn in the viewport now (the eye, hide_viewport and the collections), for the context's
+    view layer."""
+    try:
+        return bool(o.visible_get())
+    except (RuntimeError, ReferenceError):
+        return False
+
+
 SINGLE_PROP = "ogc3d_single"            # on a tile made of one object: it has no children to look for
 
 
@@ -2011,12 +2129,69 @@ def set_tile_visible(holder_name: str, visible: bool) -> None:
     if holder is None:
         return
     hidden = not visible
-    if holder.hide_viewport != hidden:
-        holder.hide_viewport = hidden
-        holder.hide_render = hidden
-        for child in tile_family(holder)[1:]:
-            child.hide_viewport = hidden
-            child.hide_render = hidden
+    layers = tile_view_layers(holder)
+    for o in tile_family(holder):
+        _hide_viewport(o, hidden, layers)        # a parked tile shown goes back into the depsgraph
+        if o.hide_render != hidden:
+            _render_pending[o.name] = hidden
+            _render_changed[0] = time.monotonic()
+        else:
+            _render_pending.pop(o.name, None)
+
+
+def render_visibility_pending() -> int:
+    return len(_render_pending)
+
+
+def render_flush_due(now: float) -> bool:
+    """Queued hide_render changes and none for RENDER_SETTLE_S (``now``: time.monotonic())."""
+    return bool(_render_pending) and now - _render_changed[0] >= RENDER_SETTLE_S
+
+
+def flush_render_visibility() -> int:
+    """Apply the queued hide_render changes (one relations rebuild for all of them)."""
+    n = 0
+    objs = bpy.data.objects
+    for name, hidden in list(_render_pending.items()):
+        o = objs.get(name)
+        if o is not None and o.hide_render != hidden:
+            o.hide_render = hidden
+            n += 1
+    _render_pending.clear()
+    return n
+
+
+def audit_hidden(holder_names) -> int:
+    """Tiles that must be hidden but are not on one of their view layers (Alt+H, a new view layer):
+    hidden again. Returns how many."""
+    n = 0
+    objs = bpy.data.objects
+    for name in holder_names:
+        o = objs.get(name)
+        if o is None:
+            continue
+        for x in tile_family(o):
+            if _view_dependent(x):
+                continue
+            for vl in tile_view_layers(x):
+                try:
+                    if not x.hide_get(view_layer=vl):
+                        x.hide_set(True, view_layer=vl)
+                        n += 1
+                except (RuntimeError, ReferenceError):
+                    pass
+    return n
+
+
+def _render_init(*_args):
+    """A render starts: on the main thread (command line, scripts) the queued hide_render changes go
+    in first. F12 in the window starts on the render job's thread: there the wait for tiles flushes
+    them (ui)."""
+    if threading.current_thread() is threading.main_thread():
+        try:
+            flush_render_visibility()
+        except Exception as e:                       # noqa: BLE001
+            print(f"[3DTiles] render visibility: {e}")
 
 
 def remove_tiles(records, extra_objects=()) -> int:
@@ -2055,6 +2230,9 @@ def remove_tiles(records, extra_objects=()) -> int:
                 if d is not None:
                     add(d)
                     break
+    for o in ids:
+        if isinstance(o, bpy.types.Object):
+            _tile_coll.pop(o.name, None)
     if ids:
         bpy.data.batch_remove(ids)
     return len(roots)
@@ -2125,6 +2303,9 @@ def _render_pre(scene, _depsgraph=None, cam=None):
 
 def _upgrade_points_groups(_dummy=None):
     """Files saved with older point groups get the current nodes on load."""
+    _render_pending.clear()                          # names of the file that was open before
+    _layers.update(sig=None, by_coll={})
+    _tile_coll.clear()
     try:
         for display, name in _GROUP_FOR_MODE.items():
             if bpy.data.node_groups.get(name) is not None:
@@ -2148,6 +2329,8 @@ def register():
             handlers.render_pre.append(handlers.persistent(_render_pre))
         if not any(getattr(h, "__name__", "") == "_upgrade_points_groups" for h in handlers.load_post):
             handlers.load_post.append(handlers.persistent(_upgrade_points_groups))
+        if not any(getattr(h, "__name__", "") == "_render_init" for h in handlers.render_init):
+            handlers.render_init.append(handlers.persistent(_render_init))
     _register_rest()
 
 
@@ -2164,6 +2347,9 @@ def unregister():
         for h in list(handlers.load_post):
             if getattr(h, "__name__", "") == "_upgrade_points_groups":
                 handlers.load_post.remove(h)
+        for h in list(handlers.render_init):
+            if getattr(h, "__name__", "") == "_render_init":
+                handlers.render_init.remove(h)
     _unregister_rest()
 
 

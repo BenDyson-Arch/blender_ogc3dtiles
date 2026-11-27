@@ -75,6 +75,8 @@ def ensure_world_light(scene) -> bool:
 
 def _tiles_extent(scene) -> float:
     from mathutils import Vector
+
+    from .io import tile_shown
     coll = bpy.data.collections.get("3D Tiles")
     if coll is None:
         return 0.0
@@ -82,7 +84,7 @@ def _tiles_extent(scene) -> float:
     hi = -lo
     n = 0
     for o in coll.all_objects:
-        if o.type != "MESH" or o.hide_viewport:
+        if o.type != "MESH" or not tile_shown(o):
             continue
         for c in o.bound_box:
             p = o.matrix_world @ Vector(c)

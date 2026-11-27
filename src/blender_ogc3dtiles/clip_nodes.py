@@ -601,7 +601,8 @@ def apply_to_tileset(root, cfg) -> list:
                 build_group(cfg, True)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] clip group: {e}")
-    tiles = sorted((o for o in root.children if "tile_url" in o), key=lambda o: o.hide_viewport)
+    from .io import tile_shown
+    tiles = sorted((o for o in root.children if "tile_url" in o), key=lambda o: not tile_shown(o))
     left = apply_to_tiles([o.name for o in tiles])
     if not left:
         prune_groups(root)

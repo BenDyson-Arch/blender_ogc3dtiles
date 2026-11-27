@@ -75,7 +75,8 @@ def _refresh_cesium_status():
 
 # ── Stream state ──────────────────────────────────────────────────────────────
 class _Rec:
-    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef")
+    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef", "hidden_t",
+                 "parked")
 
     def __init__(self, holder, data, tile=None):
         self.count = -1         # points + vertices, counted when the cap first needs it
@@ -85,6 +86,8 @@ class _Rec:
         self.last_wanted = time.monotonic()
         self.visible = False
         self.tile = tile
+        self.hidden_t = self.last_wanted     # since when hidden (built hidden)
+        self.parked = False     # out of the depsgraph (io.park_tile)
 
 
 def _new_stream(key, name, url, token, max_sse) -> dict:
@@ -541,10 +544,14 @@ def _render_converged(props, t0, min_wait, frame):
     if (_state.get("pending_total", 1) == 0 and not clip_pending and quiet >= props.render_settle_s
             and now - t0 >= max(props.render_settle_s, min_wait)):
         print(f"[3DTiles] frame {frame}: tiles loaded in {now - t0:.1f} s")
+        from ..io import flush_render_visibility
+        flush_render_visibility()                     # the render sees exactly the tiles shown
         return True
     if now - t0 >= props.render_max_wait_s:
         print(f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) "
               f"reached with {_state.get('pending_total', '?')} tiles still loading, rendered as is")
+        from ..io import flush_render_visibility
+        flush_render_visibility()
         return True
     return False
 
@@ -1437,6 +1444,8 @@ class OGC3D_OT_StopStream(Operator):
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
+        from ..io import flush_render_visibility
+        flush_render_visibility()                    # the tiles left on screen render as shown
         return {"FINISHED"}
 
 
@@ -1700,6 +1709,9 @@ def stream_tick(context) -> bool:
             changed |= color_correct.tick(props, _state["streams"], now)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] color correction: {e}")
+    moving = any(_moving(st, now) for st in _state["streams"].values()
+                 if st.get("backend") is not None)
+    _visibility_upkeep(now, pending, moving=moving)
     # kept in _state, not in scene properties: a scene property write tags the
     # scene for update and restarts the Cycles viewport render every tick
     _tick_cap(props, now, pending)
@@ -1710,6 +1722,88 @@ def stream_tick(context) -> bool:
     if changed:
         _state["last_change_t"] = now
     return changed
+
+
+def _visibility_upkeep(now, pending, moving=False, full=False) -> None:
+    """Tiles are hidden with the view-layer hide (io, "tile visibility"): every AUDIT_PERIOD_S,
+    while the view rests, the hidden ones are hidden again where Alt+H or a new view layer showed
+    them. The queued hide_render changes go in once the streams have settled (nothing loading, no
+    change for io.RENDER_SETTLE_S, the view at rest): one relations rebuild per settle."""
+    from .. import io as _io
+    if not full:
+        _park_upkeep(now, pending, moving)
+    if moving:
+        return
+    if now - _state.get("vis_audit_t", 0.0) >= _io.AUDIT_PERIOD_S:
+        _state["vis_audit_t"] = now
+        hidden = [rec.holder for st in _state["streams"].values() if st.get("backend") is not None
+                  for rec in st["tiles"].values() if not rec.visible]
+        if _io.audit_hidden(hidden):
+            _state["last_change_t"] = now
+    if pending == 0 and _io.render_flush_due(now):
+        _io.flush_render_visibility()
+
+
+PARK_AFTER_S = 5.0          # hidden this long: out of the depsgraph (io.park_tile)
+# ... this long when replaced by its own ancestor or descendants (zooming)
+PARK_LOD_S = 1.0
+# ... or this long while more tiles wait hidden in the depsgraph than shown
+PARK_CHURN_S = 1.0
+PARK_PERIOD_S = 1.0         # a batch at most this often (one relations rebuild each)
+PARK_MIN = 64               # while tiles load or the view moves, only batches at least this big
+
+
+def _park_upkeep(now, pending, moving) -> None:
+    """Tiles hidden for PARK_AFTER_S leave the depsgraph (io, "parked tiles"): every evaluation,
+    even of one new tile, walks every object of the depsgraph, eye-hidden ones included (~6 us
+    per textured tile object, measured on 5.3), so with cesium keeping many more tiles loaded
+    than shown, each new tile cost more the longer one streamed. Parking costs one relations
+    rebuild per batch; showing a parked tile again costs one too. cesium-native streams only. A
+    tile hidden because its own ancestor or descendants replaced it (a change of detail: zooming)
+    leaves after PARK_LOD_S; one hidden for another reason (out of the view while orbiting,
+    likely back soon, where a parked tile would cost a rebuild in each tick that brings one back)
+    after PARK_AFTER_S. Under churn (more tiles hidden and waiting in the depsgraph than shown)
+    they leave after PARK_CHURN_S."""
+    if now - _state.get("park_t", 0.0) < PARK_PERIOD_S:
+        return
+    hidden, shown, lod = [], 0, set()
+    for st in _state["streams"].values():
+        if st.get("backend") is None or st["mode"] != "native":
+            continue
+        tiles = st["tiles"]
+        n0 = len(hidden)
+        for rec in tiles.values():
+            if rec.visible:
+                shown += 1
+            elif not rec.parked:
+                hidden.append(rec)
+        if len(hidden) > n0:
+            lod |= _lod_replaced(st)
+    after = PARK_CHURN_S if len(hidden) > max(PARK_MIN, shown) else PARK_AFTER_S
+    due = [rec for rec in hidden
+           if now - rec.hidden_t >= (min(after, PARK_LOD_S) if rec.holder in lod else after)]
+    if not due or (len(due) < PARK_MIN and (moving or pending)):
+        return
+    _state["park_t"] = now
+    from .. import io as _io
+    for rec in due:
+        _io.park_tile(rec.holder)
+        rec.parked = True
+
+
+def _lod_replaced(st) -> set:
+    """Holders of the stream's hidden tiles that an ancestor or descendants on screen replace
+    (backend.ancestor_keys): what a change of detail hid, not the view."""
+    anc = getattr(st.get("backend"), "ancestor_keys", None)
+    if anc is None:
+        return set()
+    tiles = st["tiles"]
+    shown = {k for k, rec in tiles.items() if rec.visible}
+    up = set()                                   # ancestors of shown tiles
+    for k in shown:
+        up.update(anc(k))
+    return {rec.holder for k, rec in tiles.items()
+            if not rec.visible and not rec.parked and (k in up or any(a in shown for a in anc(k)))}
 
 
 CAP_PERIOD_S = 0.5
@@ -1863,12 +1957,19 @@ def _build_budget_ms(props, navigating: bool) -> float:
     return min(full, nav) if navigating and nav > 0 else full
 
 
+def _moving(st, now) -> bool:
+    """The stream's view is being navigated (never in the background: no one navigates there)."""
+    return not bpy.app.background and _navigating(st, now)
+
+
 def _view_for(st):
     cam = _state["camera_adapter"]
     return cam.get_view_state(bpy.data.objects.get(st["root_obj"] or ""), frame=st.get("frame"))
 
 
 def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
+    """Show and hide the tiles as the selection asks (a parked tile shown goes back into the
+    depsgraph)."""
     changed = False
     for k, rec in st["tiles"].items():
         vis = k in render_keys
@@ -1877,6 +1978,8 @@ def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
         if vis != rec.visible:
             set_tile_visible(rec.holder, vis)
             rec.visible = vis
+            rec.hidden_t = now
+            rec.parked = False
             changed = True
             st.setdefault("vis_changed", set()).add(k)
     st["render_keys"] = render_keys

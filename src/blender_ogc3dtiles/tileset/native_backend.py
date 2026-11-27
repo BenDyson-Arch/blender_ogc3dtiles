@@ -279,6 +279,19 @@ class _GlbPreparer:
             if not self._owner._links_warned:
                 self._owner._links_warned = True
                 print("[3DTiles/native] parent of %s: %r" % (load_result.key, exc))
+        try:                                  # its ancestors, by tile id (the UI parks families)
+            tid = tile.tile_id_string
+            if tid:
+                self._owner.key_of_tid[tid] = load_result.key
+            chain, up, hops = [], tile.parent, 0
+            while up is not None and hops < 64:
+                t = up.tile_id_string
+                if t:
+                    chain.append(t)
+                up, hops = up.parent, hops + 1
+            self._owner.tile_ancestors[load_result.key] = tuple(chain)
+        except Exception:                     # noqa: BLE001
+            pass
         try:                                  # where the tile sits in the hierarchy
             level, up = 0, tile.parent
             while up is not None and level < 64:
@@ -724,6 +737,11 @@ class CesiumNativeBackend:
         self._max_sse = max_sse
         self.read_metadata = bool(read_metadata)
         self.tile_info = {}                     # tile key -> {column: value} (feature_meta.TILE_COLUMNS)
+        # the hierarchy, for the UI (ancestor_keys): tile key -> its ancestors' tile ids, nearest
+        # first, and tile id -> key; kept after a free (a tile's place never changes, so a chain
+        # through unloaded tiles stays whole)
+        self.tile_ancestors = {}
+        self.key_of_tid = {}
         self.tile_volumes = {}                  # tile key -> volume_shape(), in ECEF
         self.tile_dataset = {}                  # tile key -> (external tileset URL, its centre in ECEF)
         self.tile_boxes = {}                    # tile key -> (centre, half axes as rows), in ECEF
@@ -1045,6 +1063,11 @@ class CesiumNativeBackend:
             self.main_thread_ms = ms
             if self._tileset is not None:
                 self._tileset.options.main_thread_loading_time_limit = ms
+
+    def ancestor_keys(self, key):
+        """Keys of the loaded-at-some-point ancestors of a tile, nearest first."""
+        kt = self.key_of_tid
+        return [kt[t] for t in self.tile_ancestors.get(key, ()) if t in kt]
 
     def set_max_loads(self, n):
         """Tile loads in flight at once (requests and decoding); read by cesium-native on every update."""
