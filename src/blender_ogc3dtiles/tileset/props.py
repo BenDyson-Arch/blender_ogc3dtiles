@@ -359,7 +359,7 @@ def _on_use_scene_georef(self, context):
 
 
 def _on_origin_text(self, context):
-    from .origin import OriginTextError, read_origin_text, read_projected_text, set_origin
+    from .origin import OriginTextError, read_origin_text, read_projected_text
     if not self.origin_text:
         self.origin_text_status = ""
         return
@@ -379,16 +379,15 @@ def _on_origin_text(self, context):
     except OriginTextError as err:
         self.origin_text_status = f"Not set: {err}"
         return
-    set_origin(self, *lla)
-    self.origin_valid = True
-    self.origin_text_status = f"Set: {lla[0]:.8f}°, {lla[1]:.8f}°, {lla[2]:.3f} m"
+    from ..origin_change import enter_origin
+    self.origin_text_status = enter_origin(self, lla)
 
 
 # ── Location: one choice over origin_mode and use_scene_georef, and the CRS it is shown / entered in ──────────
 LOCATION_CHOICES = [
-    ("GEOREF", "Use Scene Georeference", "The georeference the scene already has (BlenderGIS's SRID, crs x and "
-     "crs y, or a GeoTools project): the origin follows it, and with a CRS each tileset is fitted to its map "
-     "projection. Read-only: nothing is written to it", 0),
+    ("GEOREF", "Use Scene Georeference", "The scene's georeference (its SRID, crs x and crs y, or a GeoTools "
+     "anchor): the origin follows it, and with a CRS each tileset is fitted to its map projection. Nothing is "
+     "written to it while it is followed", 0),
     ("AUTO", "Centre on First Tileset", "Centre on the first tileset; later starts keep the origin when the new "
      "tileset is within 'Keep Within' of it", 1),
     ("SEARCH", "Search for a Place", "Find a place by name (Photon, OpenStreetMap) and put the origin on the "
@@ -465,8 +464,8 @@ def _get_en(index):
         if proj is None:
             return ""
         from .. import scene_georef
-        from .origin import origin_lla
-        lat, lon, _h = origin_lla(self)
+        from ..origin_change import base_origin
+        lat, lon, _h = base_origin(self)
         try:
             return f"{scene_georef.to_crs(proj, lat, lon)[index]:.3f}"
         except Exception:                            # noqa: BLE001 — a point the CRS can't hold
@@ -478,11 +477,12 @@ def _set_en(index):
     def put(self, value):
         from .. import scene_georef
         from .georef import GeorefError
-        from .origin import OriginTextError, origin_lla, read_projected_text, set_origin
+        from ..origin_change import base_origin, enter_origin
+        from .origin import OriginTextError, read_projected_text
         proj, _crs = entry_projection(self)
         if proj is None:
             return
-        lat, lon, h = origin_lla(self)
+        lat, lon, h = base_origin(self)
         try:
             en = list(scene_georef.to_crs(proj, lat, lon))
             en[index] = read_projected_text(f"{value} 0")[0]
@@ -490,8 +490,38 @@ def _set_en(index):
         except (OriginTextError, GeorefError, ValueError) as err:
             self.origin_text_status = f"Not set: {err}"
             return
-        set_origin(self, lat, lon, h)
-        self.origin_valid = True
+        self.origin_text_status = enter_origin(self, (lat, lon, h))
+    return put
+
+
+_LLA_RANGE = ((-90.0, 90.0, "latitude"), (-180.0, 180.0, "longitude"), (None, None, "height"))
+
+
+def _get_lla(index):
+    def get(self):
+        from ..origin_change import base_origin
+        return f"{base_origin(self)[index]:.{3 if index == 2 else 8}f}"
+    return get
+
+
+def _set_lla(index):
+    """Exact Values: one of latitude, longitude, height typed at full precision (no float32 field), through
+    the same confirmation as the paste field."""
+    def put(self, value):
+        from ..origin_change import base_origin, enter_origin
+        from .origin import OriginTextError, read_projected_text
+        lo, hi, name = _LLA_RANGE[index]
+        try:
+            v = read_projected_text(f"{value} 0")[0]
+        except (OriginTextError, ValueError) as err:
+            self.origin_text_status = f"Not set: {err}"
+            return
+        if lo is not None and not lo <= v <= hi:
+            self.origin_text_status = f"Not set: {name} {v:g} is outside {lo:g} to {hi:g}"
+            return
+        lla = list(base_origin(self))
+        lla[index] = v
+        self.origin_text_status = enter_origin(self, tuple(lla))
     return put
 
 
@@ -866,6 +896,16 @@ class TilesSceneProps(PropertyGroup):
     origin_northing: StringProperty(
         name="Northing", description="The origin's northing in the CRS of Coordinates In, exact",
         get=_get_en(1), set=_set_en(1), options={'SKIP_SAVE'})
+    origin_lat_text: StringProperty(
+        name="Latitude", description="The origin's latitude in degrees, exact", get=_get_lla(0), set=_set_lla(0),
+        options={'SKIP_SAVE'})
+    origin_lon_text: StringProperty(
+        name="Longitude", description="The origin's longitude in degrees, exact", get=_get_lla(1),
+        set=_set_lla(1), options={'SKIP_SAVE'})
+    origin_height_text: StringProperty(
+        name="Height", description="The origin's height above the WGS84 ellipsoid in metres. With a scene "
+                                   "georeference the tiles are placed at their own height (Z is absolute) and "
+                                   "this is not used", get=_get_lla(2), set=_set_lla(2), options={'SKIP_SAVE'})
     origin_mode: EnumProperty(
         name="Origin",
         description="How the scene origin (ENU anchor) is chosen when streaming starts",

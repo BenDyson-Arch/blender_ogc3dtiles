@@ -48,6 +48,7 @@ from ..io import (
 from ..tileset.backend import PythonBackend, make_backend, probe_cesium
 from ..tileset.budget import cap_factor
 from ..tileset.native_backend import GLOBE_URL
+from .. import origin_change
 from ..tileset.origin import origin_lla, set_origin
 from ..tileset.traversal import (
     Tile,
@@ -969,10 +970,25 @@ class OGC3D_OT_StartStream(Operator):
     bl_label = "Start Streaming"
     bl_options = {"REGISTER"}
 
+    confirmed: bpy.props.BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        """Ask first when this Start would write the scene's georeference over keys or objects already there."""
+        from .. import scene_georef
+        scene = context.scene
+        conf = None if scene.ogc3dtiles.is_streaming else scene_georef.start_confirmation(scene, scene.ogc3dtiles)
+        return origin_change.ask(self, context, conf, "Start")
+
+    def draw(self, context):
+        origin_change.draw_dialog(self, self.layout)
+
     def execute(self, context):
         global _state
         scene = context.scene
         props = scene.ogc3dtiles
+        if self.confirmed:
+            from .. import scene_georef
+            scene_georef.allow_write(scene)
         if props.is_streaming:
             self.report({"WARNING"}, "Already streaming")
             return {"CANCELLED"}
@@ -1013,9 +1029,10 @@ class OGC3D_OT_StartStream(Operator):
         # behaves like Auto (centre on the tileset)
         _state["origin_set"] = props.origin_mode == "CUSTOM" or (
             props.origin_mode in ("KEEP", "SEARCH", "DATASET") and props.origin_valid)
-        # BlenderGIS's GeoScene keys: the origin goes to crs x / crs y, whatever the mode
+        # BlenderGIS's GeoScene keys: the origin goes to crs x / crs y, whatever the mode; an origin the choice
+        # has already set is written as the scene's reference (when it may be) and followed
         from .. import scene_georef
-        if scene_georef.start(scene, props):
+        if scene_georef.start(scene, props, decided=_state["origin_set"]):
             _state["origin_set"] = True
 
         started = 0
@@ -1254,6 +1271,7 @@ def _decide_origin(props, center_ecef, radius_m=None):
         if d_km <= props.origin_reuse_km:
             print(f"[3DTiles] Scene origin kept (tileset centre {d_km:.1f} km away)")
             _state["origin_set"] = True
+            _adopt_origin(props)
             for other in _state["streams"].values():
                 other["last_sig"] = None
             return None
@@ -1265,9 +1283,23 @@ def _decide_origin(props, center_ecef, radius_m=None):
         _set_origin_from_ecef(props, cx, cy, cz)
     props.origin_valid = True
     _state["origin_set"] = True
+    if not near_centre:
+        _adopt_origin(props)
     for other in _state["streams"].values():
         other["last_sig"] = None
     return None
+
+
+def _adopt_origin(props) -> None:
+    """The origin the add-on just chose becomes the scene's reference, when it may (``scene_georef.adopt``)."""
+    from .. import scene_georef
+    lat, lon, _h = origin_lla(props)
+    try:
+        scene_georef.adopt(props.id_data, props, lat, lon)
+    except Exception as e:                           # noqa: BLE001 — the tiles stream on in the add-on's own frame
+        import traceback
+        traceback.print_exc()
+        print(f"[3DTiles] Scene georeference not written: {e}")
 
 
 # ── Place search (Photon) ─────────────────────────────────────────────────────
@@ -1312,8 +1344,8 @@ def _start_stream_in_view():
         print(f"[3DTiles] restart after place pick failed: {e}")
 
 
-def _look_at_origin(context):
-    """Point the 3D views at the new origin from 1.5 km, 60° down."""
+def _look_at_origin(context, z: float = 0.0):
+    """Point the 3D views at the new origin (at height ``z``) from 1.5 km, 60° down."""
     import mathutils
     from .. import globe_nav
     globe_nav.sync_origin(context.scene)
@@ -1322,7 +1354,7 @@ def _look_at_origin(context):
             if area.type != "VIEW_3D":
                 continue
             r3d = area.spaces.active.region_3d
-            r3d.view_location = (0.0, 0.0, 0.0)
+            r3d.view_location = (0.0, 0.0, z)
             r3d.view_rotation = mathutils.Euler((math.radians(60), 0, 0), "XYZ").to_quaternion()
             r3d.view_distance = 1500.0
             area.tag_redraw()
@@ -1344,30 +1376,39 @@ def origin_to_dataset(context, props) -> None:
                                   else f"{len(hits)} datasets match '{name}'")
             return
         name = hits[0]
-    scene_name = context.scene.name
+    scene = context.scene
+    from .. import scene_georef
+    if scene_georef.confirmation(scene, props, lla) is not None:
+        origin_change.hold_dataset(scene, lla, name)          # Move Origin Here… asks first
+        props.place_status = f"{name}: Move Origin Here… moves the origin there"
+        return
+    scene_name = scene.name
+    bpy.app.timers.register(lambda: move_to_dataset(bpy.data.scenes.get(scene_name), lla, name), first_interval=0.05)
 
-    def _apply():
-        scene = bpy.data.scenes.get(scene_name)
-        if scene is None:
-            return None
-        pr = scene.ogc3dtiles
-        was_streaming = pr.is_streaming
-        if was_streaming:
-            bpy.ops.ogc3dtiles.stop_stream()
-        set_origin(pr, *lla)
-        pr.origin_valid = True
-        pr.origin_place = name
-        pr.place_status = f"Origin at {name}: {lla[0]:.5f}, {lla[1]:.5f}, {lla[2]:.0f} m"
-        print(f"[3DTiles] Scene origin: dataset {name} lat={lla[0]:.5f} lon={lla[1]:.5f} h={lla[2]:.1f} m")
-        _look_at_origin(bpy.context)
-        if was_streaming:
-            _start_stream_in_view()
-        for window in bpy.context.window_manager.windows:
-            for area in window.screen.areas:
-                area.tag_redraw()
+
+def move_to_dataset(scene, lla, name: str, confirmed: bool = False) -> None:
+    """The origin goes to the dataset's centre (and becomes the scene's reference when it may); a running
+    stream restarts there. Called from a timer or from Move Origin Here…"""
+    if scene is None:
         return None
-
-    bpy.app.timers.register(_apply, first_interval=0.05)
+    from .. import scene_georef
+    pr = scene.ogc3dtiles
+    was_streaming = pr.is_streaming
+    if was_streaming:
+        bpy.ops.ogc3dtiles.stop_stream()
+    set_origin(pr, *lla)
+    pr.origin_valid = True
+    pr.origin_place = name
+    following = scene_georef.adopt(scene, pr, lla[0], lla[1], confirmed=confirmed)
+    pr.place_status = f"Origin at {name}: {lla[0]:.5f}, {lla[1]:.5f}, {lla[2]:.0f} m"
+    print(f"[3DTiles] Scene origin: dataset {name} lat={lla[0]:.5f} lon={lla[1]:.5f} h={lla[2]:.1f} m")
+    _look_at_origin(bpy.context, lla[2] if following else 0.0)
+    if was_streaming:
+        _start_stream_in_view()
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            area.tag_redraw()
+    return None
 
 
 class OGC3D_OT_PlaceSearch(Operator):
@@ -1388,6 +1429,19 @@ class OGC3D_OT_PlacePick(Operator):
     bl_label = "Use Place"
 
     index: bpy.props.IntProperty(default=0)
+    confirmed: bpy.props.BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+
+    def invoke(self, context, event):
+        from .. import scene_georef
+        if not (0 <= self.index < len(_places)):
+            return {"CANCELLED"}
+        p = _places[self.index]
+        props = context.scene.ogc3dtiles
+        conf = scene_georef.confirmation(context.scene, props, (p["lat"], p["lon"], props.origin_height))
+        return origin_change.ask(self, context, conf, "Move Origin")
+
+    def draw(self, context):
+        origin_change.draw_dialog(self, self.layout)
 
     @classmethod
     def description(cls, context, properties):
@@ -1418,6 +1472,9 @@ class OGC3D_OT_PlacePick(Operator):
         set_origin(props, p["lat"], p["lon"], props.origin_height)
         props.origin_valid = True
         props.origin_place = p["label"]
+        origin_change.clear_pending(context.scene)
+        from .. import scene_georef
+        scene_georef.adopt(context.scene, props, p["lat"], p["lon"], confirmed=self.confirmed)
         props.place_status = "Fetching the ground height..."
         # the height lookup downloads a terrain tile (and the geoid grid the
         # first time): off the main thread, so Blender stays responsive
@@ -1435,13 +1492,18 @@ class OGC3D_OT_PlacePick(Operator):
                 return None
             pr = scene.ogc3dtiles
             h, msl, n, notes = box["r"]
-            set_origin(pr, p["lat"], p["lon"], h)
+            # following the scene's reference, Z is absolute height: the origin stays on the ellipsoid and the
+            # ground is at Z = h; otherwise the origin goes on the ground, as before
+            following = pr.location_choice == "GEOREF"
+            if not following:
+                set_origin(pr, p["lat"], p["lon"], h)
             pr.origin_valid = True
             pr.place_status = (f"Ground {msl:.0f} m + geoid {n:+.0f} m = {h:.0f} m (ellipsoid)"
+                               + (f", at Z {h:.0f} m" if following else "")
                                + ("; " + "; ".join(notes) if notes else ""))
             print(f"[3DTiles] Scene origin: {p['label']} lat={p['lat']:.5f} lon={p['lon']:.5f} "
                   f"h={h:.1f} m (ground {msl:.1f} + geoid {n:.1f})")
-            _look_at_origin(bpy.context)
+            _look_at_origin(bpy.context, h if following else 0.0)
             if pr.is_streaming:                    # started while the height was pending
                 bpy.ops.ogc3dtiles.stop_stream()
                 bpy.app.timers.register(lambda: _start_stream_in_view(), first_interval=0.3)
@@ -3329,16 +3391,18 @@ def location_details(scene, props) -> list:
     from ..tileset.props import show_projection
     if props.location_choice == "GEOREF":
         return scene_georef.details(scene, props)
+    why = scene_georef.note(scene)
+    tail = [f"Not written as the scene's georeference: {why}"] if why else []
     if not props.origin_valid:
-        return ["The origin is set at the next Start"]
+        return ["The origin is set at the next Start"] + tail
     lat, lon, h = origin_lla(props)
     lines = [f"Origin: {lat:.7f}°, {lon:.7f}°, {h:.2f} m (ellipsoid)"]
-    proj, crs, why = show_projection(props)
+    proj, crs, why_crs = show_projection(props)
     if proj is not None:
         lines.append(_origin_line(props, proj, crs))
     elif crs:
-        lines.append(f"Not shown in {crs}: {why}")
-    return lines
+        lines.append(f"Not shown in {crs}: {why_crs}")
+    return lines + tail
 
 
 def _draw_wrapped(layout, context, text: str, icon: str = "NONE", active: bool = True) -> None:
@@ -3447,7 +3511,7 @@ def _draw_location_choice(layout, context, props) -> None:
     if choice not in shown:                          # Keep / Dataset, chosen under More
         shown += (choice,)
     for ident in shown:
-        col.prop_enum(props, "location_choice", ident)
+        _choice_button(col, props, ident)
     body = layout.column()
     if choice == "GEOREF":
         what, problem = scene_georef.status(context.scene, props)
@@ -3480,14 +3544,18 @@ def _draw_location_choice(layout, context, props) -> None:
         body.prop(props, "origin_dataset", text="", icon="EMPTY_SINGLE_ARROW")
         if props.place_status:
             hint(body, props.place_status)
+        _draw_pending(body, context.scene, dataset=True)
     elif choice == "CUSTOM":
         _draw_enter_coordinates(body, context, props)
+    if choice != "GEOREF" and scene_georef.note(context.scene):
+        _draw_wrapped(body, context, "Not written as the scene's georeference: " + scene_georef.note(context.scene),
+                      active=False)
     head, more = layout.panel("ogc3d_location_more", default_closed=True)
     head.label(text="More")
     if more is not None:
         c = more.column(align=True)
         for ident in ("KEEP", "DATASET"):
-            c.prop_enum(props, "location_choice", ident)
+            _choice_button(c, props, ident)
         more.prop(props, "origin_show_as", text="Show As")
         if props.origin_show_as == "EPSG" or props.origin_entry_in == "EPSG":
             more.prop(props, "origin_epsg", text="EPSG")
@@ -3522,6 +3590,7 @@ def _draw_enter_coordinates(layout, context, props) -> None:
             _draw_wrapped(err, context, props.origin_text_status, "ERROR")
         else:
             _draw_wrapped(layout, context, props.origin_text_status, active=False)
+    _draw_pending(layout, context.scene, dataset=False)
     head, body = layout.panel("ogc3d_location_exact", default_closed=True)
     head.label(text="Exact Values")
     if body is not None:
@@ -3530,9 +3599,27 @@ def _draw_enter_coordinates(layout, context, props) -> None:
             col.prop(props, "origin_easting", text="Easting")
             col.prop(props, "origin_northing", text="Northing")
         else:
-            col.prop(props, "origin_lat", text="Latitude °")
-            col.prop(props, "origin_lon", text="Longitude °")
-        col.prop(props, "origin_height", text="Height (Ellipsoid) m")
+            col.prop(props, "origin_lat_text", text="Latitude °")
+            col.prop(props, "origin_lon_text", text="Longitude °")
+        col.prop(props, "origin_height_text", text="Height (Ellipsoid) m")
+
+
+def _choice_button(layout, props, ident: str) -> None:
+    """One Location choice, as a button that asks first when the choice moves the origin (origin_change)."""
+    from ..tileset.props import LOCATION_CHOICES
+    name = next(n for k, n, _d, _v in LOCATION_CHOICES if k == ident)
+    op = layout.operator("ogc3dtiles.location_choose", text=name, depress=props.location_choice == ident)
+    op.choice = ident
+
+
+def _draw_pending(layout, scene, dataset: bool) -> None:
+    """Move Origin Here… for coordinates or a dataset held until the move is confirmed."""
+    p = origin_change.pending(scene)
+    if p is None or bool(p.get("dataset")) != dataset:
+        return
+    row = layout.row(align=True)
+    row.operator("ogc3dtiles.origin_apply", text="Move Origin Here…", icon="CHECKMARK")
+    row.operator("ogc3dtiles.origin_cancel", text="", icon="X")
 
 
 def _draw_cursor(layout, context, props) -> None:
@@ -4095,6 +4182,7 @@ _classes = [
     OGC3D_UL_Tilesets,
     # Location (first: where the scene is)
     OGC3D_OT_LocationInfo,
+    *origin_change.classes,
     OGC3D_PT_OriginPanel,
     # Tilesets and its sections (the selected tileset's, then Advanced)
     OGC3D_PT_MainPanel,

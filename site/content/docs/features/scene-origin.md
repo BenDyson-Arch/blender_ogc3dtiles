@@ -5,18 +5,24 @@ description: "Where the Blender origin sits on the globe, and how to move it to 
 
 3D Tiles are positioned on the globe; Blender works best near its own origin. The **Location**
 panel, first in the 3D Tiles tab, says in one line which point of the globe the Blender origin stands on:
-*EPSG:7856 · BlenderGIS*, *Centred on the first tileset*, a place name, or the origin itself (in the
-scene's CRS when it has one, else latitude and longitude). Hover it for the details. Every tileset shares the
-origin, with X to the east, Y to the north, Z up, in metres.
+*EPSG:7856 · BlenderGIS*, *EPSG:32633 · from this add-on*, *Centred on the first tileset*, a place name, or
+the origin itself (in the scene's CRS when it has one, else latitude and longitude). Hover it for the details.
+Every tileset shares the origin, with X to the east, Y to the north, Z up, in metres.
+
+The scene has [one georeference](#one-scene-georeference), shared with other tools: when it has one, the
+add-on follows it; when it has none, the origin the add-on picks becomes it.
 
 **Change…** opens one choice:
 
 | Choice | The origin is |
 |---|---|
-| **Use Scene Georeference** | The georeference the scene already has: [BlenderGIS's keys](#blendergis-georeference), a GeoTools CRS project (the same keys), or a [GeoTools anchor](#geotools-anchor). Shown, and chosen by default, only when one is found. Read-only: a *Details* fold says where it comes from. |
+| **Use Scene Georeference** | The georeference the scene has: [BlenderGIS's keys](#blendergis-georeference), a GeoTools CRS project (the same keys), one this add-on wrote, or a [GeoTools anchor](#geotools-anchor). Shown, and chosen by default, whenever one is found. Nothing is written to it while it is followed; a *Details* fold says where it comes from. |
 | **Centre on First Tileset** | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Keep Within (km)* of it (10 km by default); otherwise the scene is re-centred. |
 | **Search for a Place** | A place found by name; until one is picked, the first tileset centres it. |
 | **Enter Coordinates** | What you paste or type, in latitude / longitude or in a projected CRS (below). |
+
+Centre on First Tileset, Search for a Place, Enter Coordinates and Origin at a Dataset set the add-on's own
+origin; it then becomes the scene's georeference (see below), and Location shows *Use Scene Georeference*.
 
 Under *More*: **Keep Current Origin** (never moved once set), **Origin at a Dataset** (the centre of a
 dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name),
@@ -42,10 +48,11 @@ the whole origin at once, at full precision:
   own maths for WGS84 UTM and Web Mercator when pyproj is missing (never its web service). Without either,
   only latitude / longitude can be entered, and a line says a CRS needs pyproj.
 
-*Exact Values* has the fields one by one: latitude and longitude, or easting and northing, and the height.
-Heights are metres above the WGS84 ellipsoid; the vertical datum is a later step. The origin is always kept as
-latitude, longitude and height: a CRS is only a way to show and enter it, and it never changes `crs x` /
-`crs y` or GeoTools' properties.
+*Exact Values* has the fields one by one, at full precision: latitude and longitude, or easting and northing,
+and the height. Heights are metres above the WGS84 ellipsoid; the vertical datum is a later step. The CRS of
+*In* is only a way to enter the origin: the scene's georeference is written in the scene's CRS or a UTM zone
+(below), never in the one typed here. When something is at stake, what you enter waits under **Move Origin
+Here…**, which asks first (below).
 
 The origin is saved in the .blend. *Reset Origin* forgets it.
 
@@ -63,7 +70,8 @@ A GeoTools project in *Anchor* placement keeps its place as an anchor latitude, 
 height (`scene.geotools`), and writes no GeoScene keys. When the scene has no keys and such an anchor, Location
 offers it as **Use Scene Georeference** (*GeoTools anchor · lat, lon*): the scene origin goes to the anchor.
 Its heading and scene offset are not applied (the Details say so when they are not zero), and nothing is
-written to the scene, not even `latitude` / `longitude`.
+written to the scene. This is a stopgap while GeoTools still has Anchor projects; it counts as a georeference
+already there, so another choice asks before writing one.
 
 ## Precision
 
@@ -127,10 +135,64 @@ The projection maths needs a library:
 proj4 string. Compound codes such as `EPSG:7856+5711` are refused, as BlenderGIS refuses them, and so are
 projections in degrees.
 
-The other way round, when the scene has no `SRID`, `crs x` or `crs y`, every origin the add-on sets is
-also written as `latitude` and `longitude`, so other tools know where the scene is. BlenderGIS shows such a
-scene as georeferenced in part (no projection yet); choosing a projection in its GeoScene panel computes
-`crs x` and `crs y` from them.
+## One scene georeference
+
+The scene has one georeference: BlenderGIS's keys `SRID`, `crs x`, `crs y`, with `latitude` / `longitude`.
+GeoTools, BlenderGIS and this add-on all follow it when it is there.
+
+**When the scene has one**, Location follows it: *Use Scene Georeference* is chosen by default, nothing to
+tick.
+
+**When it has none and the add-on sets its own origin** (Centre on First Tileset, Search for a Place, Enter
+Coordinates, Origin at a Dataset), the add-on writes a full one, all five keys at once:
+
+- `SRID`: the WGS 84 UTM zone holding the origin, `EPSG:326xx` north of the equator, `EPSG:327xx` south,
+  with the grid's exceptions (zone 32 widened over south-west Norway, zones 31, 33, 35 and 37 over
+  Svalbard). There is no UTM zone beyond 84° N or 80° S: nothing is written there;
+- `crs x` / `crs y`: the origin in that zone;
+- `latitude` / `longitude`: the origin.
+
+The summary then reads *EPSG:32633 · from this add-on*, the scene origin goes to `crs x` / `crs y` on the
+ellipsoid, and each tileset gets its fitted transform into the zone, as for a BlenderGIS georeference. When a
+georeference is replaced, its `SRID` is kept when the new origin lies in that CRS's area of use, else the new
+origin's UTM zone is used.
+
+Heights: in this frame Z is the absolute height, taken as the height above the WGS84 ellipsoid until the
+vertical datum step. So once the scene has a georeference, tiles sit at their own height (the ground at Z =
+its ellipsoidal height, a few hundred metres up in many places), not around Z = 0 as without one, and a height
+typed in *Enter Coordinates* or found by a place search is shown but not used for the origin.
+
+The add-on never writes `latitude` / `longitude` without `SRID`, `crs x` and `crs y`: that half reference
+makes BlenderGIS mark the scene broken. Versions up to 0.6.9-preview.10 wrote it; such a scene counts as
+having keys already, so the add-on asks before completing them. The computation needs pyproj, or BlenderGIS
+enabled (its own maths covers WGS 84 UTM). With neither, nothing is written, and Location's details say why.
+
+### Asked first
+
+Moving the origin, or writing over a georeference, moves things relative to the Earth. So when streamed
+tiles are on screen, other objects are in the scene (a camera, a light and Blender's untouched startup cube
+do not count), or the scene already has a georeference, these ask first:
+
+- **Use Scene Georeference** and **Centre on First Tileset** in Location;
+- a place picked in **Search for a Place**;
+- **Enter Coordinates** and **Origin at a Dataset**: what you enter waits under **Move Origin Here…** (the ×
+  next to it forgets it);
+- **Start**, when it would write a georeference.
+
+Search for a Place, Enter Coordinates, Keep Current Origin and Origin at a Dataset move nothing by
+themselves, so choosing them does not ask; the place, coordinates or dataset does. The dialog says how far
+the origin moves on the Earth, for example:
+
+> The scene origin moves 43 km on the Earth.
+> Objects keep their Blender coordinates, so existing models move by the same distance relative to the Earth.
+> Streamed tiles reload at the new origin.
+> The scene's georeference is written in EPSG:32632.
+> Other tools that use the scene's georeference will follow it, so data they placed before, and tilesets
+> published from this scene, may no longer line up.
+
+In an empty scene with no georeference nothing is at stake, and nothing asks. A script calling the operators
+gets no dialog: there, a georeference already in the scene, or one in a scene with other objects, is not
+written (Location's details say so), unless the operator is called with `confirmed=True`.
 
 ## Search a place
 
@@ -140,7 +202,9 @@ Set the mode to *Search place*, type a place, press Enter and pick one of the re
 moves there and a running stream restarts around it. It is the quickest way to look at a spot of a
 worldwide tileset: Google Photorealistic 3D Tiles, or the WGS84 globe with imagery.
 
-The origin is put on the ground, so the ground sits near z = 0.
+Without a scene georeference the origin is put on the ground, so the ground sits near z = 0. When the add-on
+writes the place as the scene's georeference (above), Z is the ellipsoidal height and the ground sits at its
+own height; the view is pointed there.
 
 ## Dataset
 

@@ -79,30 +79,24 @@ def test_parse_origin_text():
     assert parse_origin_text("95, 10") is None
 
 
-def test_lat_lon_written_without_a_georeference():
+def test_never_a_half_reference():
+    """set_origin and edited fields write no GeoScene key: latitude / longitude alone (no SRID) are half a
+    reference, which BlenderGIS marks broken. The full reference is written by scene_georef.adopt."""
     p = Props()
     set_origin(p, LAT, LON, H)
-    assert (p.id_data["latitude"], p.id_data["longitude"]) == (LAT, LON)   # exact, not the float32 fields
     p.origin_lat = 12.5                                   # typed in the sidebar
-    assert p.id_data["latitude"] == f32(12.5)
-
-
-def test_lat_lon_left_to_blendergis():
-    p = Props()
-    p.id_data.update({"SRID": "EPSG:7856", "latitude": 1.0, "longitude": 2.0})
-    set_origin(p, LAT, LON, H)
-    assert (p.id_data["latitude"], p.id_data["longitude"]) == (1.0, 2.0)
-    q = Props()
-    q.id_data["crs x"] = 216381.0                         # a partial georeference is someone else's too
-    set_origin(q, LAT, LON, H)
-    assert "latitude" not in q.id_data
-
-
-def test_local_origin_removes_lat_lon():
-    p = Props()
-    set_origin(p, LAT, LON, H)
     set_origin(p, 90.0, -90.0, -6356752.314245 + 17.25)   # a tileset that is not georeferenced
-    assert "latitude" not in p.id_data and "longitude" not in p.id_data
+    assert not {"latitude", "longitude", "SRID", "crs x", "crs y"} & set(p.id_data)
+    q = Props()
+    q.id_data.update({"SRID": "EPSG:7856", "crs x": 1.0, "crs y": 2.0, "latitude": 1.0, "longitude": 2.0})
+    set_origin(q, LAT, LON, H)
+    assert (q.id_data["latitude"], q.id_data["longitude"], q.id_data["crs x"]) == (1.0, 2.0, 1.0)
+
+
+def test_is_local():
+    from blender_ogc3dtiles.tileset.origin import is_local
+    assert is_local((90.0, -90.0, -6356752.314245 + 17.25))
+    assert not is_local((LAT, LON, H))
 
 
 def test_parse_origin_text_signs():

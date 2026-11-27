@@ -8,6 +8,18 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **One scene georeference, and a question before it moves.** The scene's georeference (BlenderGIS's
+  `SRID`, `crs x`, `crs y`, with `latitude` / `longitude`) is the one every tool follows. When the scene has
+  one, Location follows it. When it has none and the add-on sets its own origin (Centre on First Tileset,
+  Search for a Place, Enter Coordinates, a dataset), it writes a full one in the origin's WGS 84 UTM zone
+  (Norway and Svalbard exceptions included), places the tilesets through the fitted transform into it, and
+  the summary reads *EPSG:32633 · from this add-on*. With a georeference, Z is the ellipsoidal height, so
+  tiles sit at their own height rather than around Z = 0. `latitude` / `longitude` are no longer written on
+  their own (BlenderGIS marked such scenes broken). When tiles are on screen, other objects are in the scene
+  or a georeference exists, choosing Use Scene Georeference or Centre on First Tileset, picking a place,
+  entering coordinates (now under **Move Origin Here…**), a dataset, and a Start that would write a
+  georeference first ask, saying how far the origin moves on the Earth. *Exact Values* takes latitude,
+  longitude and height at full precision.
 - **Detail defaults to 16,** as in CesiumJS, instead of 8: about a quarter of the tiles for a view, so
   scenes load much faster. Scenes that set their own Detail keep it.
 - **A sidebar of four panels, in plain words.** The 3D Tiles tab now asks four questions: **Location** (where
@@ -24,7 +36,7 @@ main branch and not in a release zip yet.
   control went is listed in [The sidebar](/guide/sidebar#where-things-moved-from-069).
 - **Location finds the scene's own georeference.** BlenderGIS's keys, a GeoTools CRS project (the same keys) or
   a GeoTools Anchor project (its anchor point, when there are no keys) is offered as *Use Scene Georeference*,
-  chosen by default, and named in the summary. Nothing is written to them.
+  chosen by default, and named in the summary. Nothing is written to them while they are followed.
 - **The origin in a projected CRS.** Location shows the origin in the scene's CRS when it has one (*Show As*
   changes it), and *Enter Coordinates* takes easting, northing[, height] in the scene's CRS or an EPSG code,
   through pyproj, or BlenderGIS's own maths for WGS84 UTM and Web Mercator. The origin is still kept as
@@ -40,7 +52,8 @@ main branch and not in a release zip yet.
   rotation and scale, the library used, or why nothing is applied. pyproj does the maths, else
   BlenderGIS's own reprojection when it can work offline. On a synthetic MGA zone 56 site at 1.47° of grid
   convergence: 0.12 mm median and 0.43 mm max at 100 m, 8 and 23 mm at 1 km, against 1 m and 10 m without.
-  The add-on also writes `latitude` / `longitude` when it sets the origin of a scene with no georeference.
+  (Writing `latitude` / `longitude` alone on a scene with no georeference, as this step first did, is
+  replaced by a full georeference: see above.)
   A transform per tile and heights above sea level are later steps.
 - **Release workflow**: the platform zips wait for the release to exist before they are attached. On 0.6.9
   one repository built them before its release was made and failed there; a rerun attached them.

@@ -10,11 +10,10 @@ update callback when the user edits them. The ID property only counts while it
 rounds to the fields' values, so a .blend from an older version, or a field
 changed by a driver, falls back to the fields.
 
-Other tools read the origin from BlenderGIS's GeoScene keys: when the scene
-has no georeference of its own (no ``SRID``, ``crs x`` or ``crs y``), every
-origin the add-on sets is also written as ``latitude`` / ``longitude``
-(``sync_lat_lon``). A scene that has one is BlenderGIS's: its keys are left
-alone, and the origin follows them (see ``georef``).
+Nothing here writes the scene's georeference (BlenderGIS's GeoScene keys). Earlier versions wrote the origin
+as ``latitude`` / ``longitude`` alone when the scene had no ``SRID``, ``crs x`` or ``crs y``: half a
+reference, which BlenderGIS marks broken. The add-on now writes all five keys or none, through
+``scene_georef.adopt`` (rules in ``scene_ref``).
 """
 from __future__ import annotations
 
@@ -22,8 +21,6 @@ import re
 import struct
 
 ORIGIN_KEY = "ogc3dtiles_origin"
-LAT_KEY, LON_KEY = "latitude", "longitude"          # BlenderGIS GeoScene keys
-_GEOREF_KEYS = ("SRID", "crs x", "crs y")
 
 
 def _f32(x: float) -> float:
@@ -48,44 +45,27 @@ def origin_lla(props) -> tuple[float, float, float]:
     return fields
 
 
-def set_origin(props, lat: float, lon: float, height: float, sync: bool = True) -> None:
+def is_local(lla) -> bool:
+    """The origin of a tileset that is not georeferenced (``ui._local_frame``): no place on the Earth."""
+    return float(lla[0]) >= 89.999 and float(lla[2]) < -6.0e6
+
+
+def set_origin(props, lat: float, lon: float, height: float) -> None:
     """Set the three fields and the exact store (the fields' update callback
-    runs first and is then overwritten with the exact values). ``sync``: also
-    write ``latitude`` / ``longitude`` (``sync_lat_lon``)."""
+    runs first and is then overwritten with the exact values). The scene's
+    georeference keys are left alone."""
     lat, lon, height = float(lat), float(lon), float(height)
     props.origin_lat, props.origin_lon, props.origin_height = lat, lon, height
     owner = _owner(props)
     if owner is not None:
         owner[ORIGIN_KEY] = [lat, lon, height]
-        if sync:
-            sync_lat_lon(owner, lat, lon, height)
 
 
 def on_origin_edit(props, _context=None) -> None:
     """Update callback of the three fields: an edited field replaces the exact value."""
     owner = _owner(props)
     if owner is not None:
-        lla = [float(props.origin_lat), float(props.origin_lon), float(props.origin_height)]
-        owner[ORIGIN_KEY] = lla
-        sync_lat_lon(owner, *lla)
-
-
-def sync_lat_lon(owner, lat: float, lon: float, height: float) -> None:
-    """Write the origin as the GeoScene ``latitude`` / ``longitude`` keys, for other tools, unless the scene has
-    a georeference (``SRID``, ``crs x`` or ``crs y``): those keys, lat/lon included, are then BlenderGIS's.
-    A local origin (a tileset that is not georeferenced) is no place on the Earth: it removes them instead, as
-    BlenderGIS removes geographic coordinates it can no longer keep in step."""
-    try:
-        if any(k in owner for k in _GEOREF_KEYS):
-            return
-        if lat >= 89.999 and height < -6.0e6:               # ui._local_frame
-            for k in (LAT_KEY, LON_KEY):
-                if k in owner:
-                    del owner[k]
-        else:
-            owner[LAT_KEY], owner[LON_KEY] = float(lat), float(lon)
-    except (TypeError, KeyError, AttributeError):          # an owner that holds no ID properties
-        pass
+        owner[ORIGIN_KEY] = [float(props.origin_lat), float(props.origin_lon), float(props.origin_height)]
 
 
 class OriginTextError(ValueError):
