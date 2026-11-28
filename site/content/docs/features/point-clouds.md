@@ -33,6 +33,9 @@ size under finer tiles* on, Max SSE 2. A render computes the pixel limits for th
 height (1080 px there), not for the viewport. At that density the points close up into a surface. Lowering
 *Point scale* alone does not open gaps, since *Min px* holds every point at 4 px or more on screen.
 
+![The Trinité 11 m from the façade, 1:1 crops of 1920 x 1080 Cycles frames: at Max SSE 2 the finest tiles have
+more points than pixels; at Max SSE 16, with Point scale 0.3 and Min px 0.5, the coarser tiles show their points](/img/trinite_points_sse2_sse16.jpg)
+
 ### Adaptive size under finer tiles (beta)
 
 Many point clouds add detail instead of replacing it (ADD refinement: Potree octrees streamed by 3dtiled,

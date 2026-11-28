@@ -1,8 +1,8 @@
 {
   "release": "media-videos",
-  "asset": "videos-2058447a12cd.tar",
-  "sha256": "2058447a12cd8bedc578f97dad0adaa78c0217443576043b720c3ffc8638a1dd",
-  "size": 66334720,
-  "files": 38,
+  "asset": "videos-eb1df12b2ecc.tar",
+  "sha256": "eb1df12b2ecca2b50461ef146319a86c43f35eaa05600c5febc67ee0e06cb486",
+  "size": 68188160,
+  "files": 42,
   "pushed": "2026-11-28"
 }

@@ -38,7 +38,9 @@ The button does not guess the time zone.
 
 ![World Properties > Sun Position open beside the Église de la Trinité, Paris: location from the scene origin, date and time below](/img/sun_position_trinite.jpg)
 
-![The same façade at 9:00 and at 17:00 on 21 June, Cycles with a clay material](/img/sun_trinite_morning_afternoon.jpg)
+![The same façade at 9:00 and at 17:00 on 21 June, Cycles in the scan's own colours](/img/sun_trinite_morning_afternoon_color.jpg)
+
+![The same, with a clay material](/img/sun_trinite_morning_afternoon.jpg)
 
 A day of it, frame by frame, is on the [Videos](/guide/videos) page.
 
