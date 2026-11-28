@@ -8,6 +8,15 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **F12 with the stream stopped no longer crashes Blender.** While no stream ran, a timer kept the point sizes
+  of the viewport up to date, also during a render: it wrote them into the point node groups while Cycles read
+  them, and replaced the camera's point sizes with the viewport's. Blender 5.3 crashed on it. Nothing
+  view-dependent is written while a render runs now.
+- **Scatter on a colour** (beta): an overlay can be a mask, and every tile it reaches gets objects where it
+  shows one colour, as trees on the forest of a land-cover map. Tiles streamed later get them too. See
+  [Raster overlays](/features/raster-overlays#scatter-on-a-colour).
+- **Raster detail px for the whole tileset**, above the overlay list. An overlay can keep its own with *Own
+  detail px*; library entries saved with another value than 4 keep theirs.
 - **KTX2 textures with mipmaps show again.** cesium-native hands every mip level over in one buffer, which
   the add-on refused, so such tiles (the Vestibolo of St Peter's, meshopt and KTX2) showed without texture.
   The full-size level is now taken.

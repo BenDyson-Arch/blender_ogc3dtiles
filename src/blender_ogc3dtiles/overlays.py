@@ -510,6 +510,9 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
         points = obj.type == "MESH" and not obj.data.polygons
         for m in obj.data.materials:
             attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
+        from . import scatter
+        if scatter.active():
+            scatter.on_attach(obj, uid)
     elif ev[0] == "detach":
         uid = ev[3] if len(ev) > 3 else ""
         if is_clip_uid(uid):
@@ -523,3 +526,5 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
             return
         for m in obj.data.materials:
             detach(m, uid)
+        from . import scatter
+        scatter.on_detach(obj, uid)

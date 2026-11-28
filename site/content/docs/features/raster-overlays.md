@@ -35,8 +35,9 @@ template can also hold `{q}` (or `{quadkey}`), the Bing quadkey of the tile, and
 - **Opacity** is live.
 - Ticking or unticking an overlay is live. To apply an edited URL, untick it, then tick it again.
 - Several overlays stack in the order of the list.
-- **Raster detail px** (4 by default) sets how sharp the imagery is: higher is coarser, with far fewer
-  downloads. See below.
+- **Raster detail px**, above the list (4 by default), sets how sharp the imagery of the tileset's overlays is:
+  higher is coarser, with far fewer downloads. See below. An overlay can keep its own with **Own detail px**:
+  a land-cover mask at 1 under an aerial image at 4, for instance.
 - The images are saved in the .blend, so a saved scene keeps its drape.
 
 ## How the imagery level is chosen
@@ -56,8 +57,40 @@ look from:
   tiles and the imagery requests that go with them.
 - **Max level** caps it: past the finest level the server has, the imagery stops getting sharper.
 
+Each image is cut to the rectangle of its geometry tile, so its size in pixels says little: a 10 m land-cover
+map at level 14 gives a terrain tile 200 m wide an image of about 32 x 47 pixels, which is all the data has.
+
 (cesium-native v0.59: `RasterOverlayUtilities::computeDesiredScreenPixels`,
 `QuadtreeRasterOverlayTileProvider::computeLevelFromTargetScreenPixels`.)
+
+## Scatter on a colour
+
+An overlay can serve as a mask: tick **Scatter on a colour** in its box, and every tile that gets the overlay
+also gets objects on the faces where the overlay shows that colour. Trees on the forest class of a land-cover
+map, for instance. Tiles streamed later are scattered too, and a finer image of the overlay replaces the
+coarser one on each tile.
+
+| Setting | What it does |
+|---|---|
+| Colour | The mask colour. Pick it with the eyedropper over the overlay in the viewport. The default is the trees class of Esri's 10 m land cover (53, 130, 33). |
+| Tolerance | How far from the colour a pixel may be (distance in RGB, 0 to 1.7). |
+| Density | Objects per square metre: 0.004 is one per 250 m². |
+| Max per tile | At most this many on one tile, whatever its area, so far and coarse tiles get no more than near ones. |
+| Object, Size | The object to scatter (a cone 12 m tall when empty), and its scale. Each copy varies from 0.6 to 1.4 times the size and turns at random. |
+
+Set the mask's *Opacity* to 0 to hide it and keep the objects. Each tile gets a Geometry Nodes modifier,
+*Scatter* followed by the overlay's id, which uses the shared group *OGC3D Scatter*: edit it to change what is
+instanced or how. With no overlay set to scatter, streaming does nothing more.
+
+A land-cover overlay to try, Esri's 10 m map from Sentinel-2 (a URL template overlay, *Max level* 14):
+
+```
+https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/exportImage?bbox={westDegrees},{southDegrees},{eastDegrees},{northDegrees}&bboxSR=4326&imageSR=3857&size={width},{height}&format=png&f=image
+```
+
+Vector data (OpenStreetMap or Overture buildings, water outlines) can't come through an overlay as geometry:
+cesium-native draws GeoJSON into imagery (since v0.50) and has no vector tiles yet
+([issue 1377](https://github.com/CesiumGS/cesium-native/issues/1377)).
 
 ## On point clouds and splats
 

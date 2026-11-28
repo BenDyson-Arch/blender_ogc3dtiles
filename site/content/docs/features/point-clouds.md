@@ -28,6 +28,11 @@ the **Nodes: Geometry** panel: how each point is drawn, and how large.
 If points look too sparse or too fat, change *Point scale* first. *Min px* and *Max px* are 4 and 12 by
 default.
 
+The [Trinité clips](/guide/videos) use these defaults: *Attenuated*, *Point scale* 1, 4 to 12 px, *Adaptive
+size under finer tiles* on, Max SSE 2. A render computes the pixel limits for the camera and the render
+height (1080 px there), not for the viewport. At that density the points close up into a surface. Lowering
+*Point scale* alone does not open gaps, since *Min px* holds every point at 4 px or more on screen.
+
 ### Adaptive size under finer tiles (beta)
 
 Many point clouds add detail instead of replacing it (ADD refinement: Potree octrees streamed by 3dtiled,

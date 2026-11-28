@@ -5,7 +5,7 @@ Stored on bpy.types.Scene so they persist with the .blend file.
 import bpy
 from bpy.props import (
     StringProperty, FloatProperty, IntProperty,
-    BoolProperty, EnumProperty, CollectionProperty, FloatVectorProperty,
+    BoolProperty, EnumProperty, CollectionProperty, FloatVectorProperty, PointerProperty,
 )
 from bpy.types import PropertyGroup
 
@@ -302,6 +302,19 @@ def _on_overlay_edit(self, context):
     overlay_live_refresh(context.scene, self)
 
 
+def _on_item_overlay_detail(self, context):
+    """The tileset's Raster detail px: re-create its overlays that follow it."""
+    from ..ui import overlay_live_refresh
+    for ov in self.overlays:
+        if not ov.use_own_detail:
+            overlay_live_refresh(context.scene, ov)
+
+
+def _on_scatter(self, context):
+    from .. import scatter
+    scatter.refresh(context.scene)
+
+
 def _on_overlay_enabled(self, context):
     """Ticking an overlay while its tileset streams adds it to the running
     cesium-native tileset (loaded tiles are reloaded with the new texture
@@ -366,12 +379,41 @@ class OverlayItem(PropertyGroup):
                                  default="image/png", update=_on_overlay_edit)
     min_level: IntProperty(name="Min level", default=0, min=0, max=30, update=_on_overlay_edit)
     max_level: IntProperty(name="Max level", default=19, min=0, max=30, update=_on_overlay_edit)
+    use_own_detail: BoolProperty(
+        name="Own detail", description="Use this overlay's own Raster detail px instead of the tileset's: "
+                                       "a finer land-cover mask under a coarser aerial image, for instance. Live",
+        default=False, update=_on_overlay_edit)
     detail_px: FloatProperty(
         name="Raster detail (px)",
-        description="Imagery resolution target: one raster pixel covers at most this many screen "
-                    "pixels (cesium-native's raster screen-space error; Cesium's default is 2). "
-                    "Higher = coarser imagery, far fewer downloads, tiles show sooner. Live",
+        description="This overlay's own imagery resolution target, when Own detail is ticked: one raster pixel "
+                    "covers about this many screen pixels. Live",
         default=4.0, min=1.0, max=64.0, update=_on_overlay_edit)
+    scatter: BoolProperty(
+        name="Scatter", description="Use this overlay as a mask: scatter objects on the tiles where it shows "
+                                    "the colour below (trees on the forest of a land-cover map). Tiles streamed "
+                                    "later are scattered too. Set Opacity to 0 to hide the mask. Live",
+        default=False, update=_on_scatter)
+    scatter_color: FloatVectorProperty(
+        name="Colour", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,
+        default=(53 / 255, 130 / 255, 33 / 255),
+        description="The mask colour to scatter on. Pick it with the eyedropper over the overlay in the "
+                    "viewport. Default: the trees class of Esri's 10 m land cover", update=_on_scatter)
+    scatter_tolerance: FloatProperty(
+        name="Tolerance", description="How far from the colour a pixel may be (distance in RGB, 0 to 1.7)",
+        default=0.12, min=0.0, max=1.8, update=_on_scatter)
+    scatter_density: FloatProperty(
+        name="Density", description="Objects per square metre (0.004: one per 250 m²)",
+        default=0.004, min=0.0, soft_max=0.1, precision=4, update=_on_scatter)
+    scatter_max: IntProperty(
+        name="Max per tile", description="At most this many objects on one tile, whatever its area: far, "
+                                         "coarse tiles get no more than near ones",
+        default=6000, min=0, soft_max=50000, update=_on_scatter)
+    scatter_size: FloatProperty(
+        name="Size", description="Scale of the objects (each varies from 0.6 to 1.4 times this)",
+        default=1.0, min=0.01, soft_max=10.0, update=_on_scatter)
+    scatter_object: PointerProperty(
+        name="Object", type=bpy.types.Object,
+        description="Object to scatter. Empty: a cone 12 m tall", update=_on_scatter)
     enabled: BoolProperty(name="Use", description="Drape this overlay (live: loaded tiles are "
                           "reloaded with the overlay)", default=True, update=_on_overlay_enabled)
     alpha: FloatProperty(name="Opacity", description="Blend over the tile textures (live)",
@@ -603,6 +645,12 @@ class TilesetItem(PropertyGroup):
         default=5.0, min=0.0, max=64.0, soft_max=20.0, update=_on_dataset_marker_size)
     overlays: CollectionProperty(type=OverlayItem)
     active_overlay: IntProperty(default=0)
+    overlay_detail_px: FloatProperty(
+        name="Raster detail (px)",
+        description="Imagery resolution of this tileset's overlays: one raster pixel covers about this many "
+                    "screen pixels (cesium-native's raster screen-space error; Cesium's default is 2). Higher: "
+                    "coarser imagery, far fewer downloads, tiles show sooner. An overlay can keep its own. Live",
+        default=4.0, min=1.0, max=64.0, update=_on_item_overlay_detail)
     use_clipping: BoolProperty(
         name="Clipping",
         description="Cut this tileset with Blender objects: vertical polygons from their "

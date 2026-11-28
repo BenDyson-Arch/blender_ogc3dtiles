@@ -124,6 +124,34 @@ textures are, and only packed on the main thread. Same pixels:
 | 256 px | 7.5 ms | 0.06 ms | 0.1 then 0.5 ms |
 | 512 px | 31 ms | 0.17 ms | 0.2 then 1.0 ms |
 
+## What has to run on the main thread
+
+Blender's data (meshes, objects, materials, images) can only be created and changed from its main thread:
+its Python API is not thread-safe and has no worker threads of its own. Web viewers are in the same position
+for the scene: 3DTilesRendererJS parses tiles in workers, but adds them to the scene and uploads them to the GPU
+on the page's main thread.
+
+| Where | What |
+|---|---|
+| cesium-native's worker threads | Requests, glTF parsing, Draco and meshopt, KTX2 transcoding |
+| The add-on's load thread | Mesh arrays ready to copy, TIFF wrapping of decoded textures and overlay images |
+| Main thread, the add-on | Tile selection (cesium-native's view update), then for each tile: mesh, object, material from the template, image packed (7 ms in all) |
+| Main thread, Blender | Updating the scene for the new objects, and at a tile's first draw reading its texture (6.7 ms for a 1024 px JPEG) and uploading it |
+
+What would take more off the main thread, roughly from the cheapest:
+
+- **Recycling instead of creating.** Ben Dyson's fork keeps meshes, materials and images in a pool, hides
+  and reuses tiles, and updates the scene once per step. Its own build goes under 1 ms per tile, but it
+  finds the total main-thread time per tile only 0 to 30 % lower: Blender's update and draw of each tile
+  remain ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)).
+- **JPEG decoded in the load thread.** Handing Blender raw pixels in a TIFF costs it 1.8 ms at the first draw
+  instead of 6.7 ms, but takes four times the memory of the JPEG in RAM and in the .blend.
+- **Fewer, larger objects.** Merging sibling tiles into one object cuts the per-object cost of Blender's
+  update and draw, at the price of rebuilding the merged mesh when one tile changes.
+- **Drawing tiles with the `gpu` module** instead of making objects: a batch and a texture per tile, made
+  from the arrays directly. It skips the scene update entirely, but such tiles exist only in the viewport:
+  renders, modifiers and node settings would need real objects, made on demand.
+
 ## Tile materials from a template
 
 The first textured tile of a tileset gets its material built node by node and dressed by every setting

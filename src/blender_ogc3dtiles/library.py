@@ -35,9 +35,10 @@ import tempfile
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
-               "max_sse", "use_overlays", "agg_params")
+               "max_sse", "use_overlays", "agg_params", "overlay_detail_px")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
-                  "image_format", "min_level", "max_level", "detail_px", "enabled", "alpha")
+                  "image_format", "min_level", "max_level", "detail_px", "use_own_detail", "enabled", "alpha",
+                  "scatter", "scatter_color", "scatter_tolerance", "scatter_density", "scatter_max", "scatter_size")
 
 
 BUILTIN_OVERLAYS = (
@@ -135,6 +136,8 @@ def apply_overlay(ov, entry: dict) -> None:
     for f in OVERLAY_FIELDS:
         if f in entry:
             setattr(ov, f, entry[f])
+    if "use_own_detail" not in entry and "detail_px" in entry and float(entry["detail_px"]) != 4.0:
+        ov.use_own_detail = True            # saved before the tileset had its own Raster detail px
 
 
 def read_all(paths) -> list:
@@ -156,7 +159,9 @@ def builtin_rows() -> list:
 
 def entry_from_item(item) -> dict:
     e = {f: getattr(item, f) for f in ITEM_FIELDS if hasattr(item, f)}
-    e["overlays"] = [{f: getattr(o, f) for f in OVERLAY_FIELDS if hasattr(o, f)}
+    def plain(v):                           # colours are bpy arrays: lists for JSON
+        return v if isinstance(v, (str, int, float, bool)) or v is None else [float(x) for x in v]
+    e["overlays"] = [{f: plain(getattr(o, f)) for f in OVERLAY_FIELDS if hasattr(o, f)}
                      for o in getattr(item, "overlays", [])]
     return e
 
@@ -170,10 +175,7 @@ def apply_entry(item, entry: dict, add_overlay=None) -> None:
     if add_overlay is None:
         return
     for oe in entry.get("overlays", []):
-        ov = add_overlay(item)
-        for f in OVERLAY_FIELDS:
-            if f in oe:
-                setattr(ov, f, oe[f])
+        apply_overlay(add_overlay(item), oe)
 
 
 def save_entry(path: str, entry: dict) -> bool:

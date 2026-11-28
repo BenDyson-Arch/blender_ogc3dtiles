@@ -335,10 +335,13 @@ def _overlay_specs(item, only=None) -> list:
             continue
         if not ov.uid:
             ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
+            from .. import scatter
+            scatter.reset()                         # its scatter settings are keyed by this id
         specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url, "key": ov.key,
                       "layer": ov.layer, "style": ov.style, "matrix_set": ov.matrix_set,
                       "image_format": ov.image_format, "min_level": ov.min_level,
-                      "max_level": ov.max_level, "detail_px": ov.detail_px})
+                      "max_level": ov.max_level,
+                      "detail_px": ov.detail_px if ov.use_own_detail else item.overlay_detail_px})
     return specs
 
 
@@ -1836,6 +1839,10 @@ def _update_view(scene, props):
     Disc splats → towards-eye direction for normal-less points."""
     from ..camera import viewport_focus
     from ..io import update_view_proxy, update_adaptive, update_view_dir
+    if bpy.app.is_job_running("RENDER"):
+        # F12 / Ctrl+F12: the sizes are the render camera's (io._render_pre). Writing the viewport's into the
+        # node groups while Cycles reads them crashed Blender (stopped stream, 5.3) and slowed frames 2x
+        return
     if props.clip_materials:
         from .. import materials as _materials
         _materials.update_clip_planes()
@@ -2680,6 +2687,7 @@ def _draw_color(b, it, st, props) -> None:
 
 def _draw_overlays(b, it, st) -> None:
     """Overlay list + the selected overlay's fields, inside the tileset box."""
+    b.prop(it, "overlay_detail_px", text="Raster detail px")
     row = b.row()
     row.template_list("OGC3D_UL_Overlays", "", it, "overlays", it, "active_overlay", rows=2)
     col = row.column(align=True)
@@ -2708,8 +2716,25 @@ def _draw_overlays(b, it, st) -> None:
             r = ob.row(align=True)
             r.prop(ov, "min_level", text="Min level")
             r.prop(ov, "max_level", text="Max level")
-        ob.prop(ov, "detail_px", text="Raster detail px")
+        r = ob.row(align=True)
+        r.prop(ov, "use_own_detail", text="Own detail px")
+        sub = r.row(align=True)
+        sub.active = ov.use_own_detail
+        sub.prop(ov, "detail_px", text="")
         ob.prop(ov, "alpha", text="Opacity", slider=True)
+        sb = ob.box()
+        sb.prop(ov, "scatter", text="Scatter on a colour (mask)")
+        if ov.scatter:
+            col = sb.column(align=True)
+            r = col.row(align=True)
+            r.prop(ov, "scatter_color", text="")
+            r.prop(ov, "scatter_tolerance")
+            r = col.row(align=True)
+            r.prop(ov, "scatter_density")
+            r.prop(ov, "scatter_max")
+            r = col.row(align=True)
+            r.prop(ov, "scatter_object", text="")
+            r.prop(ov, "scatter_size")
         if st is not None and st.get("mode") == "python":
             ob.label(text="Overlays need the cesium-native backend", icon="INFO")
         elif st is not None:
