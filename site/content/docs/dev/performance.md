@@ -13,6 +13,7 @@ measuring is done is on the [Architecture](/dev/architecture#measuring-it) page.
 |---|---|
 | **Solid** shading while tiles load | 460 redraws per 30 s instead of 160, no gap over 0.3 s, 60 % more tiles built. Textures are what Material Preview waits for. |
 | Lower **Imports / tick** (LOD / Streaming > Viewport Performance) | At 1 instead of 4: 30 % more redraws, 40 % fewer tiles per second. |
+| **Solid**, *Color: Texture*, to orbit | The tiles keep their textures. Drawing one frame of Rome over Google 3D Tiles, 899 tiles shown, 2.31 M faces, 1,959 materials, 233 Mpx of textures: 3.5 ms (13 ms while orbiting) against 377 ms (393 ms) in Material Preview. Switch back to Material Preview to look. A smaller texture limit (Preferences > Viewport, 512 px: 354 ms; 256 px: 283 ms) changes Material Preview much less: most of its cost is not the texels. |
 | Navigate | While the view moves the build budget is already the small one (*Build ms while navigating*, 8 ms). |
 | Higher **Max SSE** | Fewer and coarser tiles: everything above scales with the number of tiles. |
 | *Tile materials*: **Lighter tiles** | 3 ms less per tile; ticking Color correction or Terrain blending later then freezes the view for seconds. |
@@ -186,7 +187,8 @@ What that says about the ways out:
   reads them in 1.8 ms at the first draw against 6.7 ms for a JPEG, for four times the memory.
 - **The `gpu` module** builds a tile in a third of the time, but each tile is then drawn by Python at every
   redraw: with a thousand tiles that is seconds per frame. Such tiles would also exist only in the viewport:
-  renders, modifiers and node settings would need real objects.
+  renders, modifiers and node settings would need real objects. Not pursued: it stays a possible viewport
+  mode for point clouds, on the [roadmap](/dev/roadmap).
 - **Fewer, larger objects** (merging sibling tiles) was not tried: it would cut the per-object cost of the
   update and draw, at the price of rebuilding a merged mesh whenever one of its tiles changes.
 

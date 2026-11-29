@@ -15,7 +15,9 @@ main branch and not in a release zip yet.
 - **Temporary texture folders are cleared.** Each stream keeps its tiles' textures in a folder of the system
   temporary directory; a crash or a forced quit left it there, 1.2 GB over a week of tests. A folder now carries
   its Blender's process id, and the first stream of a session removes those of sessions that have ended.
-- **Sidebar:** the point cloud rows of *Nodes: Geometry* are in a folded *Point Clouds* section.
+- **Sidebar:** the point cloud rows of *Nodes: Geometry* are in a folded *Point Clouds* section. A folded
+  *Statistics* section of *LOD / Streaming* counts, per tileset, the tiles shown and loaded and their faces,
+  vertices and points; it counts only while open. A dataset that blends into a terrain says so under its entry.
 - **F12 with the stream stopped no longer crashes Blender.** While no stream ran, a timer kept the point sizes
   of the viewport up to date, also during a render: it wrote them into the point node groups while Cycles read
   them, and replaced the camera's point sizes with the viewport's. Blender 5.3 crashed on it. Nothing

@@ -13,8 +13,8 @@ header. Blender remembers the order and which ones are folded.
 | **OGC 3D Tiles** | Status line, Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. |
 | **Tilesets** | The tileset list and the selected tileset's fields. Below: its **Raster overlays** and its **Clipping**, each in a box with the checkbox that switches it on. **Clip to viewport region (Alt+B)** is the first row of the Clipping box and applies to all tilesets. |
 | **Scene Origin** | Where the Blender origin sits on the globe. |
-| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, the *Cache* section, and *Viewport Performance*, folded, after it, with the points / vertices cap. |
-| **Nodes: Geometry** | Shared geometry nodes, point display and radius, relation lines. |
+| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Statistics*, the tiles shown and loaded, faces, vertices and points per tileset (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it); *Viewport Performance*, with the points / vertices cap. |
+| **Nodes: Geometry** | Shared geometry nodes, demo graphs, relation lines, and a folded *Point Clouds* section: point display, radius, adaptive size. |
 | **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |
 | **Nodes: Metadata** | Read feature metadata, colour tiles by a property, elevation, tile or tileset, voxel display. |
 | **Nodes: Compositing** | Beauty compositor nodes with their sliders. |

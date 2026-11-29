@@ -14,6 +14,9 @@ description: "Done and planned"
 - [ ] Point clouds drawn by the add-on's own GPU calls in the viewport, outside EEVEE and Cycles, as the
   Point Cloud Visualizer add-on does: far more points on screen. Such points exist only in the viewport: no
   render, no material nodes, no clipping or blending through them. An optional viewport mode, not started.
+  Measured for any tile drawn this way with Blender's `gpu` module (a batch and a texture per tile, no Blender
+  data): 2.8 ms to build instead of 8.7 ms, then 1.5 to 2.7 ms per tile at every redraw from Python, so it
+  would only pay off with few, large batches. See [Performance](/dev/performance).
 - [x] Feature tables → vertex attributes and per-class colors
 - [x] Per-point metadata on point clouds
 - [x] Tileset, group, tile and content metadata from `tileset.json`

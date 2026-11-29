@@ -2616,6 +2616,10 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
                 body = _fold_header(layout.box(), it, "use_blend", "show_blend", "Terrain blending (beta)", "MOD_OCEAN")
                 if body is not None:
                     _draw_blend(body, it, st, props)
+            elif blend.enabled():                    # a dataset: the box is on the terrain it blends into
+                host = next((t for t in props.tilesets if t.use_blend and t != it), None)
+                if host is not None:
+                    layout.label(text=f"Blends into {host.name[:32]}", icon="MOD_OCEAN")
         else:
             layout.prop(props, "tileset_url", text="URL")
             layout.prop(props, "cesium_ion_token", text="Ion Token")
@@ -2931,6 +2935,11 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             row = sub.row(align=True)
             row.prop(props, "use_disk_cache", text="Disk cache")
             row.operator("ogc3dtiles.clear_cache", icon="TRASH", text="")
+        # counted only while this section is open, at most once a second
+        st_h, st_b = layout.panel("ogc3d_lod_stats", default_closed=True)
+        st_h.label(text="Statistics")
+        if st_b:
+            _draw_stats(st_b)
         # how much tile building the viewport loop does per tick: viewport only, renders wait for every tile
         perf_h, perf = layout.panel("ogc3d_lod_viewport_perf", default_closed=True)
         perf_h.label(text="Viewport Performance")
@@ -2946,6 +2955,65 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             if props.max_elements_m > 0 and props.is_streaming:
                 perf.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
                                 f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
+
+
+STATS_PERIOD_S = 1.0
+
+
+def _fmt_count(n: int) -> str:
+    return f"{n / 1e6:.2f} M" if n >= 1e6 else (f"{n / 1e3:.1f} k" if n >= 1e4 else str(n))
+
+
+def tile_stats() -> list:
+    """[(name, shown tiles, loaded tiles, faces, vertices, points)] per running stream, then the total, over the
+    tiles shown. The tiles' own meshes: what Geometry Nodes make of them (discs, splats, scatter) is not counted."""
+    import time
+    now = time.monotonic()
+    memo = _state.get("stats")
+    if memo is not None and now - memo[0] < STATS_PERIOD_S:
+        return memo[1]
+    objs = bpy.data.objects
+    rows, tot = [], [0, 0, 0, 0, 0]
+    for st in list(_state["streams"].values()):
+        shown = faces = verts = pts = 0
+        for rec in list(st.get("tiles", {}).values()):
+            if not getattr(rec, "visible", False):
+                continue
+            o = objs.get(getattr(rec, "holder", "") or "")
+            if o is None:
+                continue
+            shown += 1
+            for m in ([o] if o.type == "MESH" else [c for c in o.children if c.type == "MESH"]):
+                me = m.data
+                if me is None:
+                    continue
+                if m.modifiers.get("Points") is not None or not len(me.polygons):
+                    pts += len(me.vertices)
+                else:
+                    faces += len(me.polygons)
+                    verts += len(me.vertices)
+        row = (st.get("name", "?"), shown, len(st.get("tiles", {})), faces, verts, pts)
+        rows.append(row)
+        for i in range(5):
+            tot[i] += row[i + 1]
+    if len(rows) > 1:
+        rows.append(("Total", *tot))
+    _state["stats"] = (now, rows)
+    return rows
+
+
+def _draw_stats(layout) -> None:
+    rows = tile_stats()
+    if not rows:
+        layout.label(text="Start streaming to count the tiles", icon="INFO")
+        return
+    for name, shown, loaded, faces, verts, pts in rows:
+        col = layout.column(align=True)
+        col.label(text=f"{name[:28]}: {shown} shown / {loaded} loaded", icon="OUTLINER_OB_GROUP_INSTANCE")
+        if faces or verts:
+            col.label(text=f"    Faces {_fmt_count(faces)}   Vertices {_fmt_count(verts)}")
+        if pts:
+            col.label(text=f"    Points {_fmt_count(pts)}")
 
 
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):

@@ -60,7 +60,8 @@ fade into the terrain.
    volume is more than 1000 km in radius once it streams (Google, Bing, Cesium World Terrain). A Cesium
    ion entry shows it before the first Start too, since it may be a terrain. A tileset of tilesets is never
    a background, however far apart its datasets are.
-3. Start. Every other tileset that is shown blends into it. A tileset whose eye is closed does not.
+3. Start. Every other tileset that is shown blends into it, meshes and point clouds alike. A tileset whose eye
+   is closed does not. A dataset's entry has no box of its own: a line under it names the terrain it blends into.
 
 ![The settings on a cut across a dataset's border. Seen from above: the dataset fades in over Dataset fade, the terrain is whole over Terrain inset and fades out over Terrain fade. Then the two opacities against the distance inside the border, and a cut seen from the side with Keep terrain below](/img/terrain_blend_settings.png)
 
