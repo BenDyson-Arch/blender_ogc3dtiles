@@ -12,6 +12,15 @@ main branch and not in a release zip yet.
   of the viewport up to date, also during a render: it wrote them into the point node groups while Cycles read
   them, and replaced the camera's point sizes with the viewport's. Blender 5.3 crashed on it. Nothing
   view-dependent is written while a render runs now.
+- **F12 with the stream stopped no longer starts it again.** *Stop* keeps its streams for a later *Start*;
+  the render's wait for tiles took them for running ones, started them and waited for their tiles before each
+  frame (10 s on the Trinité). A stopped scene now renders as it is, at once. Note that "as it is" means the
+  tiles chosen for the viewport: on the Trinité from a 2,066 px high viewport, 761 tiles and 8 M points, 20 s
+  a frame at 720p, where a running stream picks 143 tiles and 1.6 M points for the camera, 6 s a frame.
+- **Nothing redrawn while nothing changes.** A running stream asked for a sidebar redraw 20 times a second even
+  with nothing new to show; it now asks only when the status line changes. Point sizes, the beauty compositor
+  sliders and point materials loaded from a file are written only when their value changes: each write made
+  Blender evaluate the tiles again.
 - **Scatter on a colour** (beta): an overlay can be a mask, and every tile it reaches gets objects where it
   shows one colour, as trees on the forest of a land-cover map. Tiles streamed later get them too. See
   [Raster overlays](/features/raster-overlays#scatter-on-a-colour).

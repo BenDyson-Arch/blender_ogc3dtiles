@@ -129,7 +129,9 @@ def apply_settings(scene, **kw) -> bool:
         return False
     for name, val in _settings(scene, **kw).items():
         node = nt.nodes.get(name)
-        if node is not None:
+        # only what changed: render_pre / render_post call this on the render thread (F12), and every write
+        # tags the tree for the viewport compositor the main thread may be evaluating
+        if node is not None and abs(node.outputs[0].default_value - val) > 1e-7:
             node.outputs[0].default_value = val
     return True
 

@@ -724,11 +724,11 @@ def set_point_lit(mat, lit: bool = True) -> bool:
     if link.to_socket != want:
         nt.links.remove(link)
         nt.links.new(src, want)
-    if lit:
-        bsdf.inputs["Emission Strength"].default_value = 0.0
-        bsdf.inputs["Roughness"].default_value = 1.0
-        if "Specular IOR Level" in bsdf.inputs:
-            bsdf.inputs["Specular IOR Level"].default_value = 0.0
+    if lit:                     # only what differs: this runs on every point material at each file load
+        for name, val in (("Emission Strength", 0.0), ("Roughness", 1.0), ("Specular IOR Level", 0.0)):
+            sock = bsdf.inputs.get(name)
+            if sock is not None and sock.default_value != val:
+                sock.default_value = val
     else:
         base.default_value = (0.0, 0.0, 0.0, 1.0)
         bsdf.inputs["Emission Strength"].default_value = 1.0
@@ -1282,7 +1282,7 @@ def update_adaptive(scene, dist=None, p11=None, height_px=None, force=False):
             continue
         for node_name, val in ((ADAPT_MIN_NODE, lo), (ADAPT_MAX_NODE, hi)):
             node = ng.nodes.get(node_name)
-            if node is not None:
+            if node is not None and abs(node.outputs[0].default_value - val) > 1e-6 * max(abs(val), 1e-9):  # unchanged writes re-evaluate too
                 node.outputs[0].default_value = val
     return True
 
@@ -1796,12 +1796,10 @@ def update_view_proxy(scene, eye_world, p11, height_px, is_persp):
         ng = bpy.data.node_groups.get(name)
         if ng is None:
             continue
-        n = ng.nodes.get(VIEW_SCALE_NODE)
-        if n is not None:
-            n.outputs[0].default_value = vscale
-        n = ng.nodes.get(VIEW_PERSP_NODE)
-        if n is not None:
-            n.outputs[0].default_value = 1.0 if is_persp else 0.0
+        for node_name, val in ((VIEW_SCALE_NODE, vscale), (VIEW_PERSP_NODE, 1.0 if is_persp else 0.0)):
+            n = ng.nodes.get(node_name)
+            if n is not None and abs(n.outputs[0].default_value - val) > 1e-6 * max(abs(val), 1e-9):
+                n.outputs[0].default_value = val
 
 
 def _mod_input_get(mod, identifier):

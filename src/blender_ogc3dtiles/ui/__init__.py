@@ -572,7 +572,9 @@ def _render_converge(scene, depsgraph):
     from ..io import _render_pre
     cam = scene.camera.evaluated_get(depsgraph)
     if threading.current_thread() is not threading.main_thread():
-        if bpy.app.background or not _state["streams"]:
+        # Stop leaves its streams in _state without a backend: ticking them would start them again
+        if bpy.app.background or not props.is_streaming or not any(
+                st.get("backend") is not None for st in _state["streams"].values()):
             return                      # no stream to wait for
         _camera.RENDER_CAMERA[0] = (cam, depsgraph)
         try:                            # the view as plain matrices: the main thread must not read this depsgraph
@@ -644,7 +646,7 @@ def _render_handoff_tick():
             if props.view_source != "CAMERA":
                 props.view_source = "CAMERA"
             req["t0"] = _state["last_change_t"] = time.monotonic()
-        if not _state["streams"]:                   # the stream is driven by its own modal timer; none left
+        if not _state["streams"] or not props.is_streaming:   # none left, or stopped: never start one here
             req["done"].set(); _state["render_req"] = None
             return 0.1
         stream_tick(bpy.context)
@@ -1623,6 +1625,7 @@ class OGC3D_OT_ModalStream(Operator):
     _timer = None
     _drawn = 0.0
     _owed = False
+    _status = None
 
     def modal(self, context, event):
         props = context.scene.ogc3dtiles
@@ -1643,6 +1646,11 @@ class OGC3D_OT_ModalStream(Operator):
                 changed = not self._owed
                 if changed:
                     self._drawn = now
+            status = (props.status_text, _state.get("status"))
+            status_moved = status != self._status
+            self._status = status
+            if not changed and not status_moved:
+                return {"PASS_THROUGH"}           # nothing new: no redraw at all (the sidebar was redrawn 20x a second)
             for area in context.screen.areas:
                 if area.type != "VIEW_3D":
                     continue

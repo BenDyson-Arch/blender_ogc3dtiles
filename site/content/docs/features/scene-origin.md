@@ -36,7 +36,7 @@ The date and the time are then set in *World Properties > Sun Position*. The tim
 place, with the *UTC Zone* field beside it (and *Daylight Savings*): for a time in UTC, leave UTC Zone at 0.
 The button does not guess the time zone.
 
-![World Properties > Sun Position open beside the Église de la Trinité, Paris: location from the scene origin, date and time below](/img/sun_position_trinite.jpg)
+![World Properties > Sun Position open beside the Église de la Trinité, Paris, above the rose window (EEVEE, the sky lights the scene but is not seen): location from the scene origin, date and time below](/img/sun_position_trinite.jpg)
 
 ![The same façade at 9:00 and at 17:00 on 21 June, Cycles in the scan's own colours](/img/sun_trinite_morning_afternoon_color.jpg)
 
