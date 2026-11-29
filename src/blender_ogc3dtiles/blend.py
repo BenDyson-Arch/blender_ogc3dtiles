@@ -665,7 +665,7 @@ def tick(scene, props, streams, now) -> bool:
         _upload(*cov, max_m)
         set_params(props)
         _state["build_ms"] = (time.perf_counter() - t0) * 1000.0
-        _state["info"] = (f"{len(tiles)} tiles, {cov[0].shape[1]} x {cov[0].shape[0]} cells of "
+        _state["info"] = (f"{cov[0].shape[1]}x{cov[0].shape[0]} at "
                           f"{cov[4]:g} m, {_state['build_ms']:.0f} ms")
     for k in [k for k in cells if k not in sig[0]]:
         del cells[k]

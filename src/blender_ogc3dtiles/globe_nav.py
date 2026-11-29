@@ -1117,7 +1117,6 @@ class OGC3D_PT_GlobeNav(Panel):
             layout.prop(props, "origin_reuse_km")
         g = globe()
         if g is None:
-            layout.label(text="Makes an Empty that carries every tileset", icon="INFO")
             return
         col = layout.column(align=True)
         col.label(text="Wheel: zoom about the cursor")

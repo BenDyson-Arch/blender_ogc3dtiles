@@ -12,9 +12,9 @@ the **Point Clouds** section of the **Nodes: Geometry** panel (folded by default
 
 | Mode | What you get |
 |---|---|
-| **Point cloud** | Blender points. The cheapest. Colours show in Material Preview and Rendered; Solid shows the material colour. |
-| **Tiny tetrahedra** | Four vertices per point, as a real mesh. Colours also show in Solid, with *Color > Attribute* in the viewport shading popover. |
-| **Disc splats** | A small disc on every point, turned along the point's normal when the tile has normals, otherwise toward the view. |
+| **Spheres** | A Blender point cloud: each point is a small sphere in Cycles and EEVEE. The cheapest. Colours show in Material Preview and Rendered; Solid shows the material colour. |
+| **Tetrahedra** | Four vertices per point, as a real mesh. Colours also show in Solid, with *Color > Attribute* in the viewport shading popover. |
+| **Discs** | A small disc on every point, turned along the point's normal when the tile has normals, otherwise toward the view. |
 
 ## Radius
 
@@ -62,7 +62,7 @@ on the left, adaptive on the right, coloured per tile (top) and per octree level
 Points are shaded by the scene's lights, like mesh tiles: their colour is the surface colour of a
 matte material, and the sun, the lamps and the world act on the cloud, which casts and receives
 shadows. A point has no surface of its own, so each one is shaded as the small sphere, tetrahedron
-or disc it is drawn as. *Disc splats* gives the smoothest result on tiles that carry normals, since
+or disc it is drawn as. *Discs* gives the smoothest result on tiles that carry normals, since
 the discs then follow the scanned surface. Files saved with an older version, where points showed
 their colours without any light, are shaded the same way when opened.
 

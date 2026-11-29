@@ -52,11 +52,7 @@ const matchAfter = shot('site_match_after.jpg');
 const blendGiza = shot('site_blend.jpg');
 const markersGlobe = shot('markers_globe.jpg');
 const sunPanel = shot('sun_position_trinite.jpg');
-const dayWide = shot('sun_trinite_day_wide.jpg');
 const dayRose = shot('sun_trinite_day_rose.jpg');
-const pointsSse = shot('trinite_points_sse2_sse16.jpg');
-const scatter = shot('scatter_classes.jpg');
-const water = shot('water_annecy.jpg');
 
 export const design: DesignSystem = {
   palette: { bg: '#ffffff', text: '#0a0a0a', accent: '#C2570A' },
@@ -442,7 +438,7 @@ const P05Content: Page = () => (
 const P06Sidebar: Page = () => (
   <Frame eyebrow="In Blender" title="One sidebar tab: add a URL, press Start">
     <TwoCol
-      leftWidth={760}
+      leftWidth={600}
       left={
         <Bullets>
           <Li k="Tilesets">a list of entries, each with its overlays and its clipping; several stream at once.</Li>
@@ -452,7 +448,7 @@ const P06Sidebar: Page = () => (
           <Li k="Render">wait for the tiles of each frame before rendering it.</Li>
         </Bullets>
       }
-      right={<Shot src={sidebar} width={710} height={730} fit="contain" />}
+      right={<Shot src={sidebar} width={980} height={694} fit="contain" />}
     />
   </Frame>
 );
@@ -566,24 +562,13 @@ const P09aSun: Page = () => (
   </Frame>
 );
 
-const P09bDayWide: Page = () => (
-  <Frame eyebrow="Georeference" title="21 June on the Trinité, from afar">
-    <DayGrid
-      src={dayWide}
-      width={1400}
-      ratio={1096 / 2400}
-      caption="The Iconem scan, a point cloud, in Cycles, lit by Sun Position: frames of a clip with one frame every 20 minutes from 6:00 to 22:00. 48 samples, 1280 x 720, 5 to 12 s per frame."
-    />
-  </Frame>
-);
-
 const P09cDayRose: Page = () => (
-  <Frame eyebrow="Georeference" title="The same day, close on the rose window">
+  <Frame eyebrow="Georeference" title="21 June on the Trinité, close on the rose window">
     <DayGrid
       src={dayRose}
       width={1560}
       ratio={796 / 2400}
-      caption="765 point tiles in view. Clay is the shared shader with its albedo off: the light and the shadows alone. 17 to 18 s per frame at 1280 x 720, on a laptop."
+      caption="The Iconem scan, a point cloud, in Cycles, lit by Sun Position, 8:00 to 18:00. 765 point tiles in view. Clay is the shared shader with its albedo off: the light and the shadows alone. 17 to 18 s per frame at 1280 x 720, on a laptop."
     />
   </Frame>
 );
@@ -694,12 +679,6 @@ const P16PointNodes: Page = () => (
       }
       right={<Shot src={points} width={820} height={525} caption="OGC3D Points, the shared point display group" />}
     />
-  </Frame>
-);
-
-const P16aPointsSse: Page = () => (
-  <Frame eyebrow="Point clouds" title="Max SSE 2: more points than pixels">
-    <Shot src={pointsSse} width={1680} height={553} caption="The Trinité 11 m from the façade, 1:1 crops of 1920 x 1080 Cycles frames. Left: Max SSE 2, the default point size. Right: Max SSE 16, Point scale 0.3 and Min px 0.5, the coarser tiles show their points." />
   </Frame>
 );
 
@@ -961,15 +940,6 @@ const P24dAggregate: Page = () => (
   </Frame>
 );
 
-const P24eBeta: Page = () => (
-  <Frame eyebrow="Beta" title="Masks from a hidden overlay: scatter and water">
-    <div style={{ display: 'flex', gap: 40 }}>
-      <Shot src={scatter} width={860} height={503} caption="Above Lake Annecy: Esri 10 m land cover hidden at Opacity 0 as the mask. Trees on the forest class, small cones on the meadows" />
-      <Shot src={water} width={694} height={503} fit="cover" caption="The OSM lake as a water mask (top), the aerial image alone (bottom). EEVEE with ray tracing" />
-    </div>
-  </Frame>
-);
-
 const P25Metadata: Page = () => (
   <Frame eyebrow="Feature metadata" title="Colour by class or by number">
     <div style={{ display: 'flex', gap: 40 }}>
@@ -1076,8 +1046,7 @@ export const notes: (string | undefined)[] = [
   `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `The scene origin anchors Blender's local frame on the globe, in double precision: by place search, or typed in. Paris, Tokyo, Rome and the Grand Canyon here.`,
   `Origin to Sun Position hands the place to Blender's Sun Position extension. Set a date and a time: the sun is where it was.`,
-  `A day on the Trinité in Paris, every two hours, in its own colours and in clay.`,
-  `The same day close on the rose window: 765 point tiles in view.`,
+  `A day on the Trinité in Paris, close on the rose window, every two hours, in its own colours and in clay.`,
   `The shared shader, first: the photo as captured, or clay under real lights.`,
   `Then relit by the scene's own lamps, or X-ray to read an interior through its walls.`,
   `All of it is one node group in every tile material. Edit it once.`,
@@ -1085,7 +1054,6 @@ export const notes: (string | undefined)[] = [
   `The cut happens in three places: selection, geometry, shader.`,
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
   `The point display group, and the colour sources.`,
-  `At Max SSE 2 the finest point tiles have more points than pixels. At 16 with smaller points, the coarser tiles show.`,
   `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
@@ -1098,7 +1066,6 @@ export const notes: (string | undefined)[] = [
   `Everything about one entry: the five types, then the six things its boxes do.`,
   `St Peter's in Rome: as loaded, after Match Colors, and with terrain blending.`,
   `A whole server as one entry. The dots are Empties you can select, hide or fly to.`,
-  `In beta: an overlay hidden at opacity 0 is a mask. Land cover classes scatter trees and meadows; a lake polygon becomes water.`,
   `Metadata as colours: classes with a palette, numbers with a ramp.`,
   `Voxels as blocks, volumes, or as colours on other tilesets. Phases, in beta, build on the same voxel grid.`,
   `What it was tested on, kept generic.`,
@@ -1122,7 +1089,6 @@ export default [
   P08SeeLod,
   P09Origin,
   P09aSun,
-  P09bDayWide,
   P09cDayRose,
   P10Shader,
   P11Relight,
@@ -1131,7 +1097,6 @@ export default [
   P14ClipNodes,
   P15Points,
   P16PointNodes,
-  P16aPointsSse,
   P17Splats,
   P18Beauty,
   P19Render,
@@ -1144,7 +1109,6 @@ export default [
   P24bEntry,
   P24cSetIn,
   P24dAggregate,
-  P24eBeta,
   P25Metadata,
   P26Voxels,
   P27Tested,

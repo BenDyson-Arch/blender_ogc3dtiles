@@ -16,10 +16,12 @@ main branch and not in a release zip yet.
   temporary directory; a crash or a forced quit left it there, 1.2 GB over a week of tests. A folder now carries
   its Blender's process id, and the first stream of a session removes those of sessions that have ended.
 - **Sidebar:** the point cloud rows of *Nodes: Geometry* are in a folded *Point Clouds* section. A folded
-  *Statistics* section of *LOD / Streaming* counts the tiles shown, loaded and queued, their faces, vertices and
-  points, and the textures they sample (count and megapixels): the total first, then each tileset; it counts only
-  while open. The status line shows the totals only; each entry of the tileset list shows its own
-  visible/loaded/queued. A dataset that blends into a terrain says so under its entry, and an unticked
+  *Statistics* section, last in *LOD / Streaming*, is a table of the tiles shown, loaded and queued, then their
+  vertices (points included), triangles and textures (count and megapixels): the total first, then each tileset;
+  it counts only while open. The status line shows the totals only; each entry of the tileset list shows its own
+  visible/loaded/queued. *Save to library* is a bookmark button at the end of the URL row; the "Root:" line and
+  two hints (the Globe's Empty, point colours in Material Preview) are gone. The point displays are named after
+  what they draw: *Spheres*, *Tetrahedra*, *Discs*. A dataset that blends into a terrain says so under its entry, and an unticked
   *Terrain blending* box no longer says "No other tileset shown to blend".
 - **F12 with the stream stopped no longer crashes Blender.** While no stream ran, a timer kept the point sizes
   of the viewport up to date, also during a render: it wrote them into the point node groups while Cycles read

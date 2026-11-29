@@ -490,7 +490,7 @@ def draw_panel(layout, props):
     col.prop(props, "comp_ao", text="AO")
     col.prop(props, "comp_haze", text="Haze")
     layout.prop(props, "comp_stable_viewport", text="Stable viewport (1 sample, no shimmer)")
-    layout.label(text="Shown in Rendered shading (viewport compositor: Always)", icon="INFO")
+    layout.label(text="Shows in Rendered shading", icon="INFO")
     if passes_missing(bpy.context.scene):
         col = layout.column(align=True)
         col.label(text="Cycles viewport: grade and glare only", icon="ERROR")

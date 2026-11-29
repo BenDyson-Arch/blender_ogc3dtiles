@@ -596,12 +596,10 @@ class OGC3D_OT_TilesetCopyCancel(Operator):
 
 
 def draw_entry_tools(layout, it) -> None:
-    """Row under an entry's URL: library save. Copy Tileset into Project (the whole tileset, or a crop, as
-    files) is no longer a button: Freeze keeps what is on screen; the operator stays in the F3 search, and
-    its progress shows here while it runs."""
-    row = layout.row(align=True)
-    row.operator("ogc3dtiles.library_save", text="Save to library", icon="BOOKMARKS")
+    """Progress of Copy Tileset into Project while it runs (the operator is in the F3 search). Save to
+    Library is an icon button at the end of the entry's URL row (``_draw_properties``)."""
     if _export["thread"] is not None:
+        row = layout.row(align=True)
         row.label(text=export_status())
         row.operator("ogc3dtiles.tileset_copy_cancel", text="", icon="X")
 

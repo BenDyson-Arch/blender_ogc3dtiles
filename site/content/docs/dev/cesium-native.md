@@ -192,9 +192,14 @@ The binding needs no change to lift this. Python can subclass `IAssetAccessor` a
   tileset's promise. The binding's continuations cannot call Python.
 
 He measured, with a 300 ms round trip: 32 requests/s on 10 threads and 165 on 64 (38 KB responses); in a
-second run, 191 on 64 and 634 on 256. Not ported yet:
-it needs a test at equal settings here, and a pool of waiting threads rather than one new thread per
-request.
+second run, 191 on 64 and 634 on 256.
+
+Not ported: on the views measured here Blender's main thread is the limit, not the requests. Over Rome, nothing
+waits for the network after about 50 s while 400 to 1,300 loaded tiles wait for Blender to build them, at about
+20 tiles a second, and 64 load threads did not fill the view faster ([Performance](/dev/performance)). Even at a
+300 ms round trip, 16 requests in flight make about 50 a second, more than Blender builds. A larger pool would
+help with a slower server, overlays that fetch many raster tiles, or once Blender's side gets faster. Ben plans
+a pull request for it; it will come in under his name.
 
 ## Tiled formats cesium-native reads, and what needs a converter
 

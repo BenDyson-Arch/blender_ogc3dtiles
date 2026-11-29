@@ -1734,6 +1734,7 @@ def stream_tick(context) -> bool:
     # scene for update and restarts the Cycles viewport render every tick
     _tick_cap(props, now, pending)
     _state["status"] = f"Visible {visible}  Loaded {loaded}  Queue {pending}"   # per tileset: on its entry
+    _state["status_counts"] = (visible, loaded, pending)
     _state["counts"] = (loaded, pending)
     _state["pending_total"] = pending
     _state["last_tick_t"] = now
@@ -2525,8 +2526,16 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
 
         box = layout.box()
         icon = "RADIOBUT_ON" if props.is_streaming else "RADIOBUT_OFF"
-        box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
-                        else props.status_text), icon=icon)
+        counts = _state.get("status_counts") if props.is_streaming and _state.get("status") else None
+        if counts:                  # three cells, no icon: four-digit counts fit the sidebar's width
+            sp = box.split(factor=0.32)
+            sp.label(text=f"Visible {counts[0]}")
+            sp = sp.split(factor=0.53)
+            sp.label(text=f"Loaded {counts[1]}")
+            sp.label(text=f"Queue {counts[2]}")
+        else:
+            box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
+                            else props.status_text), icon=icon)
         col = layout.column(align=True)
         big = col.row(align=True)
         big.scale_y = 2.0           # the main action, on its own line, twice as tall
@@ -2633,6 +2642,7 @@ def _draw_properties(b, it, st) -> None:
         row = b.row(align=True)
         row.prop(it, "url", text="Set")
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
+        row.operator("ogc3dtiles.library_save", text="", icon="BOOKMARKS")
         b.prop(it, "agg_params")
         from .. import aggregate
         value = it.url.strip()
@@ -2643,10 +2653,12 @@ def _draw_properties(b, it, st) -> None:
     elif it.kind == "ION":
         b.prop(it, "ion_asset_id", text="Asset id")
         b.prop(it, "ion_token", text="Ion Token")
+        b.operator("ogc3dtiles.library_save", icon="BOOKMARKS")
     else:
         row = b.row(align=True)
         row.prop(it, "url", text="URL")
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
+        row.operator("ogc3dtiles.library_save", text="", icon="BOOKMARKS")
         if _is_ion_url(it.url.strip()):          # entries from older versions
             b.prop(it, "ion_token", text="Ion Token")
         if it.kind == "TERRAIN":
@@ -2659,9 +2671,6 @@ def _draw_properties(b, it, st) -> None:
     sub.enabled = it.use_own_sse
     sub.prop(it, "max_sse", text="Tileset Max SSE")
     if st is not None:
-        root = bpy.data.objects.get(st["root_obj"] or "")
-        if root is not None:
-            b.label(text=f"Root: {root.name}", icon="EMPTY_AXIS")
         if st.get("error"):
             b.label(text=st["error"][:60], icon="ERROR")
     from .. import blend
@@ -2815,7 +2824,7 @@ def _draw_blend(b, it, st, props) -> None:
     elif st is None:
         b.label(text="Applies while streaming", icon="INFO")
     elif blend._state["info"]:
-        b.label(text="Coverage: " + blend._state["info"], icon="IMAGE_DATA")
+        b.label(text="Coverage " + blend._state["info"], icon="IMAGE_DATA")
     else:
         b.label(text="No other tileset shown to blend", icon="INFO")
 
@@ -2936,11 +2945,6 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             row = sub.row(align=True)
             row.prop(props, "use_disk_cache", text="Disk cache")
             row.operator("ogc3dtiles.clear_cache", icon="TRASH", text="")
-        # counted only while this section is open, at most once a second
-        st_h, st_b = layout.panel("ogc3d_lod_stats", default_closed=True)
-        st_h.label(text="Statistics")
-        if st_b:
-            _draw_stats(st_b)
         # how much tile building the viewport loop does per tick: viewport only, renders wait for every tile
         perf_h, perf = layout.panel("ogc3d_lod_viewport_perf", default_closed=True)
         perf_h.label(text="Viewport Performance")
@@ -2956,6 +2960,11 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             if props.max_elements_m > 0 and props.is_streaming:
                 perf.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
                                 f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
+        # counted only while this section is open, at most once a second
+        st_h, st_b = layout.panel("ogc3d_lod_stats", default_closed=True)
+        st_h.label(text="Statistics")
+        if st_b:
+            _draw_stats(st_b)
 
 
 STATS_PERIOD_S = 1.0
@@ -3019,25 +3028,44 @@ def tile_stats() -> list:
     return rows
 
 
-def _stats_lines(col, r) -> None:
-    if r["faces"] or r["verts"]:
-        col.label(text=f"    Faces {_fmt_count(r['faces'])}   Vertices {_fmt_count(r['verts'])}")
-    if r["pts"]:
-        col.label(text=f"    Points {_fmt_count(r['pts'])}")
-    if r["tex"]:
-        col.label(text=f"    Textures {r['tex']}   {r['px'] / 1e6:.1f} Mpx")
+def _fmt_short(n: float) -> str:
+    """A table cell: 987, 12k, 3.4M."""
+    return f"{n / 1e6:.1f}M" if n >= 1e6 else (f"{n / 1e3:.0f}k" if n >= 1e4 else str(int(n)))
+
+
+# one line per count, one column per tileset (the total first); None: a rule between the tile counts and what
+# the shown tiles hold
+STATS_ROWS = (("Shown", lambda r: str(r["shown"])), ("Loaded", lambda r: str(r["loaded"])),
+              ("Queued", lambda r: str(r["queued"])), None,
+              ("Vertices", lambda r: _fmt_short(r["verts"] + r["pts"])), ("Triangles", lambda r: _fmt_short(r["faces"])),
+              ("Textures", lambda r: str(r["tex"])), ("Megapixels", lambda r: f"{r['px'] / 1e6:.1f}"))
+
+
+def _stats_line(col, head: str, cells) -> None:
+    sp = col.split(factor=0.3, align=True)
+    sp.label(text=head)
+    grid = sp.grid_flow(row_major=True, columns=len(cells), even_columns=True, align=True)
+    for c in cells:                         # columns of one width, the numbers to their right
+        cell = grid.row()
+        cell.alignment = "RIGHT"
+        cell.label(text=c)
 
 
 def _draw_stats(layout) -> None:
+    """A table: the total first, then a column per tileset when there are several. Tiles shown / loaded /
+    queued, then the vertices (points included), triangles, textures and megapixels of the tiles shown."""
     rows = tile_stats()
     if not rows:
         layout.label(text="Start streaming to count the tiles", icon="INFO")
         return
-    for i, r in enumerate(rows if len(rows) > 2 else rows[:1]):     # one stream: its row is the total
-        col = layout.column(align=True)
-        col.label(text=r["name"][:34] if i else "Total", icon="DOT" if i else "OUTLINER_OB_GROUP_INSTANCE")
-        col.label(text=f"    Shown {r['shown']}   Loaded {r['loaded']}   Queued {r['queued']}")
-        _stats_lines(col, r)
+    cols = rows if len(rows) > 2 else rows[:1]                      # one stream: its column is the total
+    col = layout.column(align=True)
+    _stats_line(col, "", ["Total"] + [r["name"] for r in cols[1:]])
+    for line in STATS_ROWS:
+        if line is None:
+            col.separator(factor=0.6, type="LINE")
+            continue
+        _stats_line(col, line[0], [line[1](r) for r in cols])
 
 
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
@@ -3085,8 +3113,6 @@ class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
                 pl.label(text="Solid mode: Shading → Color → Attribute", icon="INFO")
             elif props.point_display == "DISCS":
                 pl.label(text="Discs follow glTF normals, else face the view", icon="INFO")
-            else:
-                pl.label(text="Colours in Material Preview / Rendered", icon="INFO")
         if any(o.get("splats") for o in bpy.data.objects):
             from ..io import SPLATS_NODEGROUP, splats_supported
             row = layout.row(align=True)
@@ -3181,7 +3207,7 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
         prog = _state.get("render_progress")
         if prog:
             layout.label(text=prog, icon="INFO")
-        layout.label(text="Output: scene Output path, one file per frame", icon="FILE_FOLDER")
+        layout.label(text="Output: scene Output path, per frame", icon="FILE_FOLDER")
 
 
 class OGC3D_OT_RenderConverged(Operator):
@@ -3508,7 +3534,7 @@ class OGC3D_PT_CoordPanel(_OGC3DSidebar, Panel):
         box = layout.box()
         col = box.column(align=True)
         col.label(text="ENU ↔ Blender XYZ:  E→X  N→Y  U→Z")
-        col.label(text="Tile Empty = ENU·T_tile·RTC; importer handles Y-up")
+        col.label(text="Tile Empty = ENU·T_tile·RTC (Y-up)")
         scene = context.scene
         if not hasattr(scene, "ogc3dtiles"):
             return
@@ -3522,7 +3548,7 @@ class OGC3D_PT_CoordPanel(_OGC3DSidebar, Panel):
             layout.separator()
             layout.label(text=f"Origin: {lat:.5f}°, {lon:.5f}°, {h:.1f}m")
             layout.label(text=f"Cursor: {clat:.6f}°, {clon:.6f}°, {ch:.1f}m")
-            layout.label(text=f"Cursor ECEF: ({x:.0f}, {y:.0f}, {z:.0f})")
+            layout.label(text=f"ECEF: {x:.0f}  {y:.0f}  {z:.0f}")
         except Exception:
             pass
 

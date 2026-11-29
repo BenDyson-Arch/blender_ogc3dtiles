@@ -925,13 +925,13 @@ class TilesSceneProps(PropertyGroup):
         name="Point display",
         description="How vertex-only (pnts / glTF POINTS) tiles are shown",
         items=[
-            ("POINTS", "Point cloud",
-             "Mesh → Points (cheapest). Coloured in Material Preview / Rendered; "
+            ("POINTS", "Spheres",
+             "Blender point cloud: each point a sphere in Cycles and EEVEE (cheapest). Coloured in Material Preview / Rendered; "
              "Solid mode draws them with the material colour only"),
-            ("MESH", "Tiny tetrahedra",
+            ("MESH", "Tetrahedra",
              "Each point becomes a 4-vertex tetrahedron. Also coloured in Solid mode "
              "(set Viewport Shading → Color → Attribute); ~4x the geometry"),
-            ("DISCS", "Disc splats",
+            ("DISCS", "Discs",
              "Each point becomes an 8-gon disc instance, oriented along the point's "
              "glTF normal when the tile has one, otherwise facing the view. Coloured "
              "in Material Preview / Rendered"),
