@@ -38,7 +38,7 @@ ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse"
                "max_sse", "use_overlays", "agg_params", "overlay_detail_px")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
                   "image_format", "min_level", "max_level", "enabled", "alpha", "water")
-SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size")
+SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size", "align")
 # entries saved with one scatter colour per overlay (before classes): their keys, as class fields
 _OLD_SCATTER = {"scatter_color": "color", "scatter_tolerance": "tolerance", "scatter_density": "density",
                 "scatter_max": "max_per_tile", "scatter_size": "size"}

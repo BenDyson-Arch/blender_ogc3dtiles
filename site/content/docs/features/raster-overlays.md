@@ -64,8 +64,8 @@ map at level 14 gives a terrain tile 200 m wide an image of about 32 x 47 pixels
 
 ## Scatter on colours
 
-An overlay can serve as a mask: tick **Scatter on colours (mask)** in its box, and every tile that gets the
-overlay also gets objects where the overlay shows the colour of a class. Trees on the forest class of a
+An overlay can serve as a mask: tick **Scatter on colours (mask)**, the folded section at the bottom of its box
+(unticked by default), and every tile that gets the overlay also gets objects where the overlay shows the colour of a class. Trees on the forest class of a
 land-cover map, low shrubs on its rangeland, for instance. Tiles streamed later are scattered too, and a finer
 image of the overlay replaces the coarser one on each tile.
 
@@ -85,6 +85,7 @@ one. Each class has its own settings:
 | Density | Objects per square metre: 0.004 is one per 250 m². |
 | Max | At most this many on one tile, whatever its area, so far and coarse tiles get no more than near ones. |
 | Object, Size | The object to scatter (a cone 12 m tall, in a darker shade of the class colour, when empty), and its scale. Each copy varies from 0.6 to 1.4 times the size and turns at random. |
+| Stand | **Up** (the default): the objects stand along the scene's +Z, as trees do on a slope. **Along Normal**: perpendicular to the surface under them. |
 
 Each tile gets one Geometry Nodes modifier per class, *Scatter* followed by the overlay's id and the class
 number, all using the shared group *OGC3D Scatter*: edit it to change what is instanced or how. The classes
@@ -109,7 +110,7 @@ An overlay of type **GeoJSON** takes a GeoJSON file or URL and has cesium-native
 (`GeoJsonDocumentRasterOverlay`): polygons filled white, lines 4 m wide, transparent elsewhere. Its alpha is
 then a clean mask, sharp at any distance, for:
 
-- **Water**: tick **Water surface where it shows (mask)**. Every tile the overlay reaches gets the shared group
+- **Water** (an experiment, with no control in the sidebar yet: set `overlay.water = True` from Python). Every tile the overlay reaches gets the shared group
   *OGC3D Water* between its surface and the material output: a glossy surface with waves (noise as a bump,
   IOR 1.33) where the mask is 1. It works at Opacity 0, so the lake can keep the aerial image's colour below
   its reflections. Edit the group to change the water of every tile at once (colour, wave scale and height).
@@ -120,7 +121,7 @@ then a clean mask, sharp at any distance, for:
 For OpenStreetMap water, export the polygons from [Overpass Turbo](https://overpass-turbo.eu) (Export >
 GeoJSON), or fetch one lake as a polygon from Nominatim (`format=geojson&polygon_geojson=1`). Tested on Lake
 Annecy (the lake's OSM polygon, 64 KB) over Cesium World Terrain with the Esri aerial: 2,318 tile materials got
-the group, and unticking the box removed it from all of them.
+the group, and setting it back to False removed it from all of them.
 
 The file is read once, when the overlay starts, so it suits a lake, a river or a district, not a country.
 Vector tiles (MVT, PMTiles, MLT) can't come through cesium-native yet

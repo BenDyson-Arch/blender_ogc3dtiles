@@ -4,7 +4,7 @@ description: "How points are drawn and how large they are"
 ---
 
 Point cloud tiles (`pnts`, or glTF tiles made of points) stream like meshes. Their settings are in
-the **Nodes: Geometry** panel: how each point is drawn, and how large.
+the **Point Clouds** section of the **Nodes: Geometry** panel (folded by default): how each point is drawn, and how large.
 
 ![Sacré-Cœur, Paris, as a point cloud in EEVEE](/img/points_sacre_colour.jpg)
 
@@ -40,7 +40,7 @@ more points than pixels; at Max SSE 16, with Point scale 0.3 and Min px 0.5, the
 
 Many point clouds add detail instead of replacing it (ADD refinement: Potree octrees streamed by 3dtiled,
 most LiDAR tilesets). A coarse tile then stays on screen under its finer tiles, and its large points speckle
-the dense areas. With **Adaptive size under finer tiles** (*Nodes: Geometry*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
+the dense areas. With **Adaptive size under finer tiles** (*Nodes: Geometry > Point Clouds*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
 of a coarse tile takes half its radius for every finer level shown over it, and keeps its size where none is
 shown, so nothing opens up at the edge of the detail. This is Potree's adaptive point size.
 

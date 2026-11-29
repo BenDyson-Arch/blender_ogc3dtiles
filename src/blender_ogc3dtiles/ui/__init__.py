@@ -2749,7 +2749,7 @@ def _draw_overlays(b, it, st) -> None:
             r.prop(ov, "min_level", text="Min level")
             r.prop(ov, "max_level", text="Max level")
         ob.prop(ov, "alpha", text="Opacity", slider=True)
-        ob.prop(ov, "water", text="Water surface where it shows (mask)")
+        # ov.water (a water surface where the overlay shows) works but has no control here yet: see water.py
         from .. import scatter as _scatter
         _scatter.draw(ob, ov)
         if st is not None and st.get("mode") == "python":
@@ -2963,27 +2963,38 @@ class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
         node_rows.draw(layout, props, "tile_geometry", "Shared geometry nodes", "GEOMETRY")
         layout.operator_menu_enum("ogc3dtiles.geometry_demo", "demo", text="Demo graphs",
                                   icon="GEOMETRY_NODES")
-        row = layout.row(align=True)
-        row.prop(props, "point_display", text="Points")
-        op = row.operator("ogc3dtiles.open_nodes", text="", icon="NODETREE")
-        op.kind = "POINTS"
-        layout.prop(props, "point_radius_mode", text="Radius")
-        if props.point_radius_mode == "UNIFORM":
-            layout.prop(props, "point_radius", text="Radius m")
-        elif props.point_radius_mode == "ADAPTIVE":
-            layout.prop(props, "point_scale", text="Point scale")
-            row = layout.row(align=True)
-            row.prop(props, "point_adapt_min_px", text="Min px")
-            row.prop(props, "point_adapt_max_px", text="Max px")
-        elif props.point_radius_mode == "SCREEN":
-            row = layout.row(align=True)
-            row.prop(props, "point_px", text="Pixels")
-            row.prop(props, "point_px_min_m", text="Min m")
-            row.prop(props, "point_px_max_m", text="Max m")
-        else:
-            layout.prop(props, "point_scale", text="Point scale")
-        if props.point_radius_mode in {"ADAPTIVE", "AUTO"}:
-            layout.prop(props, "point_adaptive")
+        layout.prop(props, "hide_relation_lines", text="Hide relation lines")
+        # point clouds: display type, sizing, adaptive size; folded, these rows are the longest of the panel
+        ph, pl = layout.panel("ogc3d_points", default_closed=True)
+        ph.label(text="Point Clouds", icon="OUTLINER_OB_POINTCLOUD")
+        if pl is not None:
+            row = pl.row(align=True)
+            row.prop(props, "point_display", text="Points")
+            op = row.operator("ogc3dtiles.open_nodes", text="", icon="NODETREE")
+            op.kind = "POINTS"
+            pl.prop(props, "point_radius_mode", text="Radius")
+            if props.point_radius_mode == "UNIFORM":
+                pl.prop(props, "point_radius", text="Radius m")
+            elif props.point_radius_mode == "ADAPTIVE":
+                pl.prop(props, "point_scale", text="Point scale")
+                row = pl.row(align=True)
+                row.prop(props, "point_adapt_min_px", text="Min px")
+                row.prop(props, "point_adapt_max_px", text="Max px")
+            elif props.point_radius_mode == "SCREEN":
+                row = pl.row(align=True)
+                row.prop(props, "point_px", text="Pixels")
+                row.prop(props, "point_px_min_m", text="Min m")
+                row.prop(props, "point_px_max_m", text="Max m")
+            else:
+                pl.prop(props, "point_scale", text="Point scale")
+            if props.point_radius_mode in {"ADAPTIVE", "AUTO"}:
+                pl.prop(props, "point_adaptive")
+            if props.point_display == "MESH":
+                pl.label(text="Solid mode: Shading → Color → Attribute", icon="INFO")
+            elif props.point_display == "DISCS":
+                pl.label(text="Discs follow glTF normals, else face the view", icon="INFO")
+            else:
+                pl.label(text="Colours in Material Preview / Rendered", icon="INFO")
         if any(o.get("splats") for o in bpy.data.objects):
             from ..io import SPLATS_NODEGROUP, splats_supported
             row = layout.row(align=True)
@@ -2991,13 +3002,6 @@ class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
                             else "Splat tiles shown as points (Blender 5.3+ renders splats)"),
                       icon="OUTLINER_OB_POINTCLOUD" if splats_supported() else "INFO")
             _group_button(row, SPLATS_NODEGROUP)
-        if props.point_display == "MESH":
-            layout.label(text="Solid mode: Shading → Color → Attribute", icon="INFO")
-        elif props.point_display == "DISCS":
-            layout.label(text="Discs follow glTF normals, else face the view", icon="INFO")
-        else:
-            layout.label(text="Colours in Material Preview / Rendered", icon="INFO")
-        layout.prop(props, "hide_relation_lines", text="Hide relation lines")
 
 
 class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):

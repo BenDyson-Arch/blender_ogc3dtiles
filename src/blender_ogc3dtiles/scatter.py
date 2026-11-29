@@ -24,7 +24,8 @@ _ACTIVE: dict | None = None          # overlay uid -> {class index: settings}; N
 
 def _settings(c) -> dict:
     return {"color": tuple(c.color), "tolerance": float(c.tolerance), "density": float(c.density),
-            "max": float(c.max_per_tile), "object": c.object, "size": float(c.size)}
+            "max": float(c.max_per_tile), "object": c.object, "size": float(c.size),
+            "normal": getattr(c, "align", "UP") == "NORMAL"}
 
 
 def mod_name(uid, index) -> str:
@@ -102,9 +103,9 @@ def _random_float(N, lo, hi, seed=0):
 def group():
     """The shared node group. Its inputs are set per tile on the modifier."""
     ng = bpy.data.node_groups.get(GROUP)
-    if ng is not None and any(k.item_type == "SOCKET" and k.name == "Seed" for k in ng.interface.items_tree):
+    if ng is not None and any(k.item_type == "SOCKET" and k.name == "Align to Normal" for k in ng.interface.items_tree):
         return ng
-    if ng is not None:                               # made by a version without classes: rebuilt in place
+    if ng is not None:                               # made by an older version: rebuilt in place
         ng.interface.clear()
         ng.nodes.clear()
         _build(ng)
@@ -134,6 +135,7 @@ def _build(ng):
     _socket(ng, "Object", "NodeSocketObject")
     _socket(ng, "Material", "NodeSocketMaterial")
     _socket(ng, "Seed", "NodeSocketInt", 0)
+    _socket(ng, "Align to Normal", "NodeSocketBool", False)
     N, L = ng.nodes, ng.links
     gi = N.new("NodeGroupInput"); go = N.new("NodeGroupOutput")
     gi.location = (-1400, 0); go.location = (900, 0)
@@ -182,9 +184,23 @@ def _build(ng):
     _rz, rz_out = _random_float(N, 0.0, 6.2832, seed=7)
     rot = N.new("ShaderNodeCombineXYZ")
     L.new(rz_out, rot.inputs["Z"])
+    # standing up: the scene's +Z, brought into the tile's own space (a tile object is rotated: glTF is Y-up and
+    # each tile has its transform), or the face normal at the point when Align to Normal is ticked
+    me = N.new("GeometryNodeSelfObject")
+    oi = N.new("GeometryNodeObjectInfo"); oi.transform_space = "ORIGINAL"
+    L.new(me.outputs[0], oi.inputs["Object"])
+    inv = N.new("FunctionNodeInvertMatrix")
+    L.new(oi.outputs["Transform"], inv.inputs[0])
+    td = N.new("FunctionNodeTransformDirection"); td.inputs["Direction"].default_value = (0.0, 0.0, 1.0)
+    L.new(inv.outputs[0], td.inputs["Transform"])
+    up = N.new("GeometryNodeSwitch"); up.input_type = "VECTOR"
+    L.new(gi.outputs["Align to Normal"], up.inputs["Switch"])
+    L.new(td.outputs[0], up.inputs["False"]); L.new(pts.outputs["Normal"], up.inputs["True"])
+    align = N.new("FunctionNodeAlignRotationToVector"); align.axis = "Z"
+    L.new(rot.outputs[0], align.inputs["Rotation"]); L.new(up.outputs[0], align.inputs["Vector"])
     inst = N.new("GeometryNodeInstanceOnPoints")
     L.new(dele.outputs["Geometry"], inst.inputs["Points"]); L.new(sw.outputs[0], inst.inputs["Instance"])
-    L.new(size.outputs[0], inst.inputs["Scale"]); L.new(rot.outputs[0], inst.inputs["Rotation"])
+    L.new(size.outputs[0], inst.inputs["Scale"]); L.new(align.outputs["Rotation"], inst.inputs["Rotation"])
     join = N.new("GeometryNodeJoinGeometry")
     L.new(gi.outputs["Geometry"], join.inputs[0]); L.new(inst.outputs["Instances"], join.inputs[0])
     L.new(join.outputs[0], go.inputs["Geometry"])
@@ -249,6 +265,7 @@ def apply(obj, uid, index, s) -> bool:
     _set(mod, ng, "Object", s["object"])
     _set(mod, ng, "Material", _cone_material(s["color"]))
     _set(mod, ng, "Seed", 7919 * index)
+    _set(mod, ng, "Align to Normal", s.get("normal", False))
     obj.update_tag()
     return True
 
@@ -347,12 +364,13 @@ class OGC3D_OT_ScatterClassRemove(bpy.types.Operator):
 
 
 def draw(layout, ov) -> None:
-    """The scatter box of an overlay, in the tileset's overlay section."""
-    sb = layout.box()
-    sb.prop(ov, "scatter", text="Scatter on colours (mask)")
-    if not ov.scatter:
+    """The scatter section of an overlay, folded by default, in the tileset's overlay box."""
+    head, body = layout.panel("ogc3d_overlay_scatter", default_closed=True)
+    head.prop(ov, "scatter", text="Scatter on colours (mask)")
+    if body is None:
         return
-    row = sb.row()
+    body.active = ov.scatter
+    row = body.row()
     row.template_list("OGC3D_UL_ScatterClasses", "", ov, "scatter_classes", ov, "active_scatter_class", rows=2)
     col = row.column(align=True)
     col.operator("ogc3dtiles.scatter_class_add", icon="ADD", text="")
@@ -360,7 +378,7 @@ def draw(layout, ov) -> None:
     if not (0 <= ov.active_scatter_class < len(ov.scatter_classes)):
         return
     c = ov.scatter_classes[ov.active_scatter_class]
-    col = sb.column(align=True)
+    col = body.column(align=True)
     r = col.row(align=True)
     r.prop(c, "color", text="")
     r.prop(c, "tolerance")
@@ -370,8 +388,9 @@ def draw(layout, ov) -> None:
     r = col.row(align=True)
     r.prop(c, "object", text="")
     r.prop(c, "size")
-    if ov.alpha <= 0.0:
-        sb.label(text="Mask hidden (Opacity 0): it still drives the scatter", icon="INFO")
+    col.row(align=True).prop(c, "align", expand=True)
+    if ov.scatter and ov.alpha <= 0.0:
+        body.label(text="Mask hidden (Opacity 0): it still drives the scatter", icon="INFO")
 
 
 _classes = (OGC3D_UL_ScatterClasses, OGC3D_OT_ScatterClassAdd, OGC3D_OT_ScatterClassRemove)

@@ -402,6 +402,10 @@ class ScatterClassItem(PropertyGroup):
         name="Object", type=bpy.types.Object,
         description="Object to scatter (its collection's instancing is not used: one object). Empty: a cone "
                     "12 m tall in a darker shade of the class colour", update=_on_scatter)
+    align: EnumProperty(
+        name="Stand", items=(("UP", "Up", "Objects stand along the scene's +Z, whatever the slope"),
+                             ("NORMAL", "Along Normal", "Objects stand perpendicular to the surface under them")),
+        default="UP", update=_on_scatter)
 
 
 class OverlayItem(PropertyGroup):

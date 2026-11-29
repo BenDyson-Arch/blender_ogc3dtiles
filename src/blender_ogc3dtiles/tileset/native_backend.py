@@ -146,6 +146,58 @@ def _val(x):
 # the seconds those loads take.
 _RETIRED = deque(maxlen=8)
 
+TMP_PREFIX = "ogc3dtiles_native_"
+_swept = False
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether a process runs with this id (never signals it: os.kill(pid, 0) terminates it on Windows)."""
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.GetLastError() == 5           # access denied: it exists
+        code = ctypes.c_ulong()
+        ok = k32.GetExitCodeProcess(h, ctypes.byref(code))
+        k32.CloseHandle(h)
+        return not ok or code.value == 259              # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def _sweep_stale_tmpdirs() -> None:
+    """Once per Blender session: remove the texture folders of Blender sessions that have ended (a crash or a
+    forced quit leaves them behind). A folder is named after its process id; folders of older versions, without
+    one, go when untouched for a day."""
+    global _swept
+    if _swept:
+        return
+    _swept = True
+    import shutil, time
+    root = tempfile.gettempdir()
+    try:
+        names = [n for n in os.listdir(root) if n.startswith(TMP_PREFIX)]
+    except OSError:
+        return
+    for n in names:
+        path = os.path.join(root, n)
+        head = n[len(TMP_PREFIX):].split("_", 1)[0]
+        try:
+            if head.isdigit() and "_" in n[len(TMP_PREFIX):]:
+                if int(head) == os.getpid() or _pid_alive(int(head)):
+                    continue
+            elif time.time() - os.path.getmtime(path) < 86400:
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+        except Exception:                                # noqa: BLE001 - a folder in use stays
+            pass
+
 
 class _GlbPreparer:
     """IPrepareRendererResources implementation (mixed into the cesium base
@@ -792,7 +844,8 @@ class CesiumNativeBackend:
         self._globe = False                     # procedural ellipsoid tileset
         self._rendered = set()
         self._counter = 0
-        self._tmpdir = tempfile.mkdtemp(prefix="ogc3dtiles_native_")
+        _sweep_stale_tmpdirs()
+        self._tmpdir = tempfile.mkdtemp(prefix=f"{TMP_PREFIX}{os.getpid()}_")
         self.last_error = None
 
     def _next_id(self):

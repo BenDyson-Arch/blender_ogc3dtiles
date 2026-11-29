@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Scattered objects stand up.** They stood along each tile's own Z, which a tile's rotation (glTF is Y-up, and
+  each tile has its transform) tilted: every cone of a tile leaned the same way. They now stand along the scene's
+  +Z, or perpendicular to the surface with the new *Stand: Along Normal*. The scatter section of an overlay is
+  folded by default.
+- **Temporary texture folders are cleared.** Each stream keeps its tiles' textures in a folder of the system
+  temporary directory; a crash or a forced quit left it there, 1.2 GB over a week of tests. A folder now carries
+  its Blender's process id, and the first stream of a session removes those of sessions that have ended.
+- **Sidebar:** the point cloud rows of *Nodes: Geometry* are in a folded *Point Clouds* section.
 - **F12 with the stream stopped no longer crashes Blender.** While no stream ran, a timer kept the point sizes
   of the viewport up to date, also during a render: it wrote them into the point node groups while Cycles read
   them, and replaced the camera's point sizes with the viewport's. Blender 5.3 crashed on it. Nothing
@@ -25,8 +33,8 @@ main branch and not in a release zip yet.
   was off: a view looking down at an angle from Paris selected New York and Fort Ticonderoga in the Iconem
   tileset of tilesets, 5,600 km away on the other side of the globe. Fog culling (beyond about 135 km near the
   ground) is now on for perspective views; orthographic frames keep it off.
-- **Water surface from a mask** (beta): an overlay can mark water, and the tiles get the shared *OGC3D Water*
-  group (waves, IOR 1.33) where its alpha is 1, also at Opacity 0. See
+- **Water surface from a mask** (experiment, from Python only for now): an overlay can mark water, and the tiles
+  get the shared *OGC3D Water* group (waves, IOR 1.33) where its alpha is 1, also at Opacity 0. See
   [Raster overlays](/features/raster-overlays#water-from-vector-data).
 - **GeoJSON overlays**: a GeoJSON file or URL drawn into imagery by cesium-native, polygons filled, as a mask
   for water, scatter classes or buildings.
