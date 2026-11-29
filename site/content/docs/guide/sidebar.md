@@ -10,10 +10,10 @@ header. Blender remembers the order and which ones are folded.
 
 | Panel | What is in it |
 |---|---|
-| **OGC 3D Tiles** | Status line, Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. |
+| **OGC 3D Tiles** | Status line (tiles visible, loaded and queued, all tilesets together), Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. Each entry of the tileset list shows its own three counts, *visible/loaded/queued*. |
 | **Tilesets** | The tileset list and the selected tileset's fields. Below: its **Raster overlays** and its **Clipping**, each in a box with the checkbox that switches it on. **Clip to viewport region (Alt+B)** is the first row of the Clipping box and applies to all tilesets. |
 | **Scene Origin** | Where the Blender origin sits on the globe. |
-| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Statistics*, the tiles shown and loaded, faces, vertices and points per tileset (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it); *Viewport Performance*, with the points / vertices cap. |
+| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Statistics*, the total first, then each tileset: tiles shown, loaded and queued, faces, vertices, points, and the textures the shown tiles sample with their size in megapixels (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once); *Viewport Performance*, with the points / vertices cap. |
 | **Nodes: Geometry** | Shared geometry nodes, demo graphs, relation lines, and a folded *Point Clouds* section: point display, radius, adaptive size. |
 | **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |
 | **Nodes: Metadata** | Read feature metadata, colour tiles by a property, elevation, tile or tileset, voxel display. |

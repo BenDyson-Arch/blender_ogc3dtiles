@@ -1702,7 +1702,6 @@ def stream_tick(context) -> bool:
     changed = _sync_streams(scene, props, now)
     _update_view(scene, props)
     loaded = pending = visible = 0
-    parts = []
     for st in _state["streams"].values():
         if st.get("datasets"):
             from .. import dataset_empties
@@ -1710,7 +1709,6 @@ def stream_tick(context) -> bool:
         if st["backend"] is None:
             continue
         if st.get("paused"):
-            parts.append(f"{st['name'][:14]} paused {len(st['tiles'])}")
             loaded += len(st["tiles"])
             continue
         if st["mode"] == "native":
@@ -1721,7 +1719,6 @@ def stream_tick(context) -> bool:
         loaded += len(st["tiles"])
         pending += st.get("pending", 0)
         visible += len(st["render_keys"])
-        parts.append(f"{st['name'][:14]} {len(st['render_keys'])}/{len(st['tiles'])}")
     if _state["streams"]:
         try:
             from .. import blend
@@ -1736,7 +1733,7 @@ def stream_tick(context) -> bool:
     # kept in _state, not in scene properties: a scene property write tags the
     # scene for update and restarts the Cycles viewport render every tick
     _tick_cap(props, now, pending)
-    _state["status"] = f"Visible {visible}  Loaded {loaded}  Queue {pending}  |  " + "  ".join(parts)
+    _state["status"] = f"Visible {visible}  Loaded {loaded}  Queue {pending}"   # per tileset: on its entry
     _state["counts"] = (loaded, pending)
     _state["pending_total"] = pending
     _state["last_tick_t"] = now
@@ -2469,8 +2466,10 @@ class OGC3D_UL_Tilesets(UIList):
         if st is not None and st["backend"] is not None:
             if st.get("paused"):                     # the closed eye or the cleared checkbox already says paused
                 row.label(text=f"{len(st['tiles'])}")
-            else:
-                row.label(text=f"{len(st['render_keys'])}/{len(st['tiles'])}")
+            else:                                    # visible / loaded / queued, as wide as it needs
+                sub = row.row(align=True)
+                sub.alignment = "RIGHT"
+                sub.label(text=f"{len(st['render_keys'])}/{len(st['tiles'])}/{st.get('pending', 0)}")
         elif st is not None and st.get("error"):
             row.label(text="", icon="ERROR")
         lc = _layer_collection(context.view_layer.layer_collection, st["coll"])             if st and st.get("coll") else None
@@ -2811,7 +2810,9 @@ def _draw_blend(b, it, st, props) -> None:
     if root is not None:
         b.prop(root, "location", index=2, text="Height offset")
     b.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR", text="Match Dataset Heights to Terrain")
-    if st is None:
+    if not it.use_blend:
+        b.label(text="Tick it to fade datasets into it", icon="INFO")
+    elif st is None:
         b.label(text="Applies while streaming", icon="INFO")
     elif blend._state["info"]:
         b.label(text="Coverage: " + blend._state["info"], icon="IMAGE_DATA")
@@ -2965,41 +2966,66 @@ def _fmt_count(n: int) -> str:
 
 
 def tile_stats() -> list:
-    """[(name, shown tiles, loaded tiles, faces, vertices, points)] per running stream, then the total, over the
-    tiles shown. The tiles' own meshes: what Geometry Nodes make of them (discs, splats, scatter) is not counted."""
+    """[{name, shown, loaded, queued, faces, verts, pts, tex, px}]: the total first, then one per running
+    stream, over the tiles shown. The tiles' own meshes and the images their materials sample: what Geometry
+    Nodes make of them (discs, splats, scatter) is not counted. An image shared by tiles (an overlay) counts once."""
     import time
     now = time.monotonic()
     memo = _state.get("stats")
-    if memo is not None and now - memo[0] < STATS_PERIOD_S:
+    if isinstance(memo, tuple) and now - memo[0] < STATS_PERIOD_S:
         return memo[1]
     objs = bpy.data.objects
-    rows, tot = [], [0, 0, 0, 0, 0]
+    keys = ("shown", "loaded", "queued", "faces", "verts", "pts")
+    rows, all_imgs = [], {}
     for st in list(_state["streams"].values()):
-        shown = faces = verts = pts = 0
+        row = dict.fromkeys(keys, 0)
+        row["name"] = st.get("name", "?")
+        row["loaded"] = len(st.get("tiles", {}))
+        row["queued"] = 0 if st.get("paused") else int(st.get("pending", 0))
+        imgs, mats = {}, set()
         for rec in list(st.get("tiles", {}).values()):
             if not getattr(rec, "visible", False):
                 continue
             o = objs.get(getattr(rec, "holder", "") or "")
             if o is None:
                 continue
-            shown += 1
+            row["shown"] += 1
             for m in ([o] if o.type == "MESH" else [c for c in o.children if c.type == "MESH"]):
                 me = m.data
                 if me is None:
                     continue
                 if m.modifiers.get("Points") is not None or not len(me.polygons):
-                    pts += len(me.vertices)
+                    row["pts"] += len(me.vertices)
                 else:
-                    faces += len(me.polygons)
-                    verts += len(me.vertices)
-        row = (st.get("name", "?"), shown, len(st.get("tiles", {})), faces, verts, pts)
+                    row["faces"] += len(me.polygons)
+                    row["verts"] += len(me.vertices)
+                for mat in me.materials:
+                    if mat is None or mat.name in mats or mat.node_tree is None:
+                        continue
+                    mats.add(mat.name)
+                    for n in mat.node_tree.nodes:
+                        im = getattr(n, "image", None) if n.type == "TEX_IMAGE" else None
+                        if im is not None and im.name not in imgs:
+                            w, h = im.size
+                            imgs[im.name] = w * h
+        row["tex"], row["px"] = len(imgs), sum(imgs.values())
+        all_imgs.update(imgs)
         rows.append(row)
-        for i in range(5):
-            tot[i] += row[i + 1]
-    if len(rows) > 1:
-        rows.append(("Total", *tot))
+    if rows:
+        tot = {k: sum(r[k] for r in rows) for k in keys}
+        tot.update(name="Total", tex=len(all_imgs), px=sum(all_imgs.values()))
+        rows.insert(0, tot)
     _state["stats"] = (now, rows)
     return rows
+
+
+def _stats_lines(col, r) -> None:
+    if r["faces"] or r["verts"]:
+        col.label(text=f"    Faces {_fmt_count(r['faces'])}   Vertices {_fmt_count(r['verts'])}")
+    if r["pts"]:
+        col.label(text=f"    Points {_fmt_count(r['pts'])}")
+    if r["tex"]:
+        col.label(text=f"    Textures {r['tex']}   {r['px'] / 1e6:.1f} Mpx")
 
 
 def _draw_stats(layout) -> None:
@@ -3007,13 +3033,11 @@ def _draw_stats(layout) -> None:
     if not rows:
         layout.label(text="Start streaming to count the tiles", icon="INFO")
         return
-    for name, shown, loaded, faces, verts, pts in rows:
+    for i, r in enumerate(rows if len(rows) > 2 else rows[:1]):     # one stream: its row is the total
         col = layout.column(align=True)
-        col.label(text=f"{name[:28]}: {shown} shown / {loaded} loaded", icon="OUTLINER_OB_GROUP_INSTANCE")
-        if faces or verts:
-            col.label(text=f"    Faces {_fmt_count(faces)}   Vertices {_fmt_count(verts)}")
-        if pts:
-            col.label(text=f"    Points {_fmt_count(pts)}")
+        col.label(text=r["name"][:34] if i else "Total", icon="DOT" if i else "OUTLINER_OB_GROUP_INSTANCE")
+        col.label(text=f"    Shown {r['shown']}   Loaded {r['loaded']}   Queued {r['queued']}")
+        _stats_lines(col, r)
 
 
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):

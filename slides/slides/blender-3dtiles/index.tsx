@@ -51,6 +51,12 @@ const matchBefore = shot('site_match_before.jpg');
 const matchAfter = shot('site_match_after.jpg');
 const blendGiza = shot('site_blend.jpg');
 const markersGlobe = shot('markers_globe.jpg');
+const sunPanel = shot('sun_position_trinite.jpg');
+const dayWide = shot('sun_trinite_day_wide.jpg');
+const dayRose = shot('sun_trinite_day_rose.jpg');
+const pointsSse = shot('trinite_points_sse2_sse16.jpg');
+const scatter = shot('scatter_classes.jpg');
+const water = shot('water_annecy.jpg');
 
 export const design: DesignSystem = {
   palette: { bg: '#ffffff', text: '#0a0a0a', accent: '#C2570A' },
@@ -441,12 +447,12 @@ const P06Sidebar: Page = () => (
         <Bullets>
           <Li k="Tilesets">a list of entries, each with its overlays and its clipping; several stream at once.</Li>
           <Li k="Scene origin">automatic, typed in, pasted in double precision, or found by place name.</Li>
-          <Li k="LOD / Streaming">Max SSE, which camera decides, parallel downloads, tile bounds.</Li>
+          <Li k="LOD / Streaming">Max SSE, which camera decides, parallel downloads, tile bounds, statistics.</Li>
           <Li k="Nodes">material, geometry, compositing and metadata, each shared by every tile.</Li>
           <Li k="Render">wait for the tiles of each frame before rendering it.</Li>
         </Bullets>
       }
-      right={<Shot src={sidebar} width={654} height={730} position="50% 0%" />}
+      right={<Shot src={sidebar} width={710} height={730} fit="contain" />}
     />
   </Frame>
 );
@@ -514,6 +520,70 @@ const P09Origin: Page = () => (
           <Li k="Double precision">kept in a scene property: no 0.7 m drift at longitude 150, as with Blender's floats.</Li>
         </Bullets>
       }
+    />
+  </Frame>
+);
+
+
+// Six frames of a clip, 8:00 to 18:00, its own colours above and clay below: one image, labelled here.
+const HOURS = ['8:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+const DayGrid = ({ src, width, ratio, caption }: { src: string; width: number; ratio: number; caption: string }) => {
+  const label: CSSProperties = { fontSize: 20, color: ink.muted, fontWeight: 500 };
+  return (
+    <figure style={{ margin: 0 }}>
+      <div style={{ display: 'flex', gap: 18 }}>
+        <div style={{ width: 70, flex: 'none', display: 'flex', flexDirection: 'column', paddingTop: 34 }}>
+          <div style={{ ...label, flex: 1, display: 'flex', alignItems: 'center' }}>Colour</div>
+          <div style={{ ...label, flex: 1, display: 'flex', alignItems: 'center' }}>Clay</div>
+        </div>
+        <div style={{ width }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', height: 34 }}>
+            {HOURS.map((h) => (
+              <div key={h} style={{ ...label, textAlign: 'center' }}>{h}</div>
+            ))}
+          </div>
+          <img src={src} style={{ width, height: Math.round(width * ratio), display: 'block', borderRadius: 10, boxShadow: shadow.window }} />
+        </div>
+      </div>
+      <figcaption style={{ fontSize: 20, color: ink.muted, marginTop: 14, lineHeight: 1.35, paddingLeft: 88 }}>{caption}</figcaption>
+    </figure>
+  );
+};
+
+const P09aSun: Page = () => (
+  <Frame eyebrow="Georeference" title="Origin to Sun Position: the sun of a date and a time">
+    <TwoCol
+      leftWidth={1040}
+      left={<Shot src={sunPanel} width={1040} height={560} caption="World Properties > Sun Position beside the Église de la Trinité, Paris: the place from the scene origin" />}
+      right={
+        <Bullets size={24}>
+          <Li k="One button">gives Blender's Sun Position extension the scene origin: latitude, longitude, north along +Y.</Li>
+          <Li k="Set up">enables the extension when it is installed, adds a Sun light when the scene has none.</Li>
+          <Li k="Then">the date and the local time in World Properties, keyframed for a day.</Li>
+        </Bullets>
+      }
+    />
+  </Frame>
+);
+
+const P09bDayWide: Page = () => (
+  <Frame eyebrow="Georeference" title="21 June on the Trinité, from afar">
+    <DayGrid
+      src={dayWide}
+      width={1400}
+      ratio={1096 / 2400}
+      caption="The Iconem scan, a point cloud, in Cycles, lit by Sun Position: frames of a clip with one frame every 20 minutes from 6:00 to 22:00. 48 samples, 1280 x 720, 5 to 12 s per frame."
+    />
+  </Frame>
+);
+
+const P09cDayRose: Page = () => (
+  <Frame eyebrow="Georeference" title="The same day, close on the rose window">
+    <DayGrid
+      src={dayRose}
+      width={1560}
+      ratio={796 / 2400}
+      caption="765 point tiles in view. Clay is the shared shader with its albedo off: the light and the shadows alone. 17 to 18 s per frame at 1280 x 720, on a laptop."
     />
   </Frame>
 );
@@ -624,6 +694,12 @@ const P16PointNodes: Page = () => (
       }
       right={<Shot src={points} width={820} height={525} caption="OGC3D Points, the shared point display group" />}
     />
+  </Frame>
+);
+
+const P16aPointsSse: Page = () => (
+  <Frame eyebrow="Point clouds" title="Max SSE 2: more points than pixels">
+    <Shot src={pointsSse} width={1680} height={553} caption="The Trinité 11 m from the façade, 1:1 crops of 1920 x 1080 Cycles frames. Left: Max SSE 2, the default point size. Right: Max SSE 16, Point scale 0.3 and Min px 0.5, the coarser tiles show their points." />
   </Frame>
 );
 
@@ -885,6 +961,15 @@ const P24dAggregate: Page = () => (
   </Frame>
 );
 
+const P24eBeta: Page = () => (
+  <Frame eyebrow="Beta" title="Masks from a hidden overlay: scatter and water">
+    <div style={{ display: 'flex', gap: 40 }}>
+      <Shot src={scatter} width={860} height={503} caption="Above Lake Annecy: Esri 10 m land cover hidden at Opacity 0 as the mask. Trees on the forest class, small cones on the meadows" />
+      <Shot src={water} width={694} height={503} fit="cover" caption="The OSM lake as a water mask (top), the aerial image alone (bottom). EEVEE with ray tracing" />
+    </div>
+  </Frame>
+);
+
 const P25Metadata: Page = () => (
   <Frame eyebrow="Feature metadata" title="Colour by class or by number">
     <div style={{ display: 'flex', gap: 40 }}>
@@ -990,6 +1075,9 @@ export const notes: (string | undefined)[] = [
   `Max SSE is how fine: halving it brings the next level of detail. Stream for says which view decides.`,
   `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `The scene origin anchors Blender's local frame on the globe, in double precision: by place search, or typed in. Paris, Tokyo, Rome and the Grand Canyon here.`,
+  `Origin to Sun Position hands the place to Blender's Sun Position extension. Set a date and a time: the sun is where it was.`,
+  `A day on the Trinité in Paris, every two hours, in its own colours and in clay.`,
+  `The same day close on the rose window: 765 point tiles in view.`,
   `The shared shader, first: the photo as captured, or clay under real lights.`,
   `Then relit by the scene's own lamps, or X-ray to read an interior through its walls.`,
   `All of it is one node group in every tile material. Edit it once.`,
@@ -997,6 +1085,7 @@ export const notes: (string | undefined)[] = [
   `The cut happens in three places: selection, geometry, shader.`,
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
   `The point display group, and the colour sources.`,
+  `At Max SSE 2 the finest point tiles have more points than pixels. At 16 with smaller points, the coarser tiles show.`,
   `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
@@ -1009,6 +1098,7 @@ export const notes: (string | undefined)[] = [
   `Everything about one entry: the five types, then the six things its boxes do.`,
   `St Peter's in Rome: as loaded, after Match Colors, and with terrain blending.`,
   `A whole server as one entry. The dots are Empties you can select, hide or fly to.`,
+  `In beta: an overlay hidden at opacity 0 is a mask. Land cover classes scatter trees and meadows; a lake polygon becomes water.`,
   `Metadata as colours: classes with a palette, numbers with a ramp.`,
   `Voxels as blocks, volumes, or as colours on other tilesets. Phases, in beta, build on the same voxel grid.`,
   `What it was tested on, kept generic.`,
@@ -1031,6 +1121,9 @@ export default [
   P07Lod,
   P08SeeLod,
   P09Origin,
+  P09aSun,
+  P09bDayWide,
+  P09cDayRose,
   P10Shader,
   P11Relight,
   P12Graphs,
@@ -1038,6 +1131,7 @@ export default [
   P14ClipNodes,
   P15Points,
   P16PointNodes,
+  P16aPointsSse,
   P17Splats,
   P18Beauty,
   P19Render,
@@ -1050,6 +1144,7 @@ export default [
   P24bEntry,
   P24cSetIn,
   P24dAggregate,
+  P24eBeta,
   P25Metadata,
   P26Voxels,
   P27Tested,

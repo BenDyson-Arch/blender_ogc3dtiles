@@ -170,7 +170,31 @@ Other viewers order differently:
   error, nearer).
 
 The same in cesium-native would be a comparison function, or a choice between a few built-in orders,
-on `TilesetOptions`.
+on `TilesetOptions`. An issue asking for it is drafted, to be posted on cesium-native in early December 2026.
+
+## Requests in flight
+
+`CurlAssetAccessor` runs each request as one blocking `curl_easy_perform` inside
+`AsyncSystem.runInWorkerThread`. A request therefore holds a thread of the task processor for its whole
+round trip, and those threads also decode tiles. With the default `NativeTaskProcessor()` (one thread per
+core), no more requests are in flight than there are cores, whatever *Concurrent Requests* says. Ben Dyson
+measured at most 16 in flight on his machine
+([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)).
+
+The binding needs no change to lift this. Python can subclass `IAssetAccessor` and return a promise, as
+`tileset/asset_fixes.py` already does. Ben's fork
+([`experimental`](https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental),
+`asset_fixes.make_network_threads_accessor`) does the following:
+
+- It calls the curl accessor with an `AsyncSystem` on a `NativeTaskProcessor` of its own: 64 threads, more
+  when Concurrent Requests asks, up to 512. A new pool replaces the old one when the setting changes.
+- One Python thread per request waits on the curl future (`Future.wait` releases the GIL) and resolves the
+  tileset's promise. The binding's continuations cannot call Python.
+
+He measured, with a 300 ms round trip: 32 requests/s on 10 threads and 165 on 64 (38 KB responses); in a
+second run, 191 on 64 and 634 on 256. Not ported yet:
+it needs a test at equal settings here, and a pool of waiting threads rather than one new thread per
+request.
 
 ## Tiled formats cesium-native reads, and what needs a converter
 
