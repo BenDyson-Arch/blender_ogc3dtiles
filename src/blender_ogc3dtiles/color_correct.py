@@ -310,7 +310,7 @@ def _texture(mat):
         return None, ""
     from .overlays import NODE_TAG
     for n in mat.node_tree.nodes:
-        img = n.image if n.type == "TEX_IMAGE" and not n.name.startswith(NODE_TAG) else None
+        img = n.image if n.type == "TEX_IMAGE" and not n.name.startswith(NODE_TAG) and not n.name.startswith("OGC3D Tile Map") else None
         if img is None or img.colorspace_settings.name == "Non-Color" or img.channels < 3 or not n.outputs["Color"].links:
             continue
         uv = n.inputs["Vector"].links[0].from_node if n.inputs["Vector"].links else None

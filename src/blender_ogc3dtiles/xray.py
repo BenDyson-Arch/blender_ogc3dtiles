@@ -228,7 +228,7 @@ def _colour_source(nt):
         for name in ("Base Color", "Emission Color"):
             if bsdf.inputs[name].links:
                 return bsdf.inputs[name].links[0].from_socket
-    tex = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image is not None), None)
+    tex = next((n for n in nt.nodes if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith("OGC3D Tile Map")), None)
     if tex is not None:
         return tex.outputs["Color"]
     col = next((n for n in nt.nodes if n.type == "ATTRIBUTE" and n.attribute_name == "Col"), None)

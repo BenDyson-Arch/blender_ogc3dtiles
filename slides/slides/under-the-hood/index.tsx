@@ -357,6 +357,49 @@ const P04Busy: Page = () => (
   </Frame>
 );
 
+const P04bMainThread: Page = () => (
+  <Frame eyebrow="Main thread" title="Who does what, and when Blender redraws">
+    <TwoCol
+      leftWidth={860}
+      left={
+        <div style={{ borderBottom: `1px solid ${ink.rule}` }}>
+          <Row w={270} k="cesium-native workers" v="requests, glTF parsing, Draco and meshopt, KTX2 transcoding." />
+          <Row w={270} k="Add-on load thread" v="mesh arrays ready to copy, textures and overlay images wrapped as TIFF." />
+          <Row w={270} k="Main thread, add-on" v="selection, then per tile: mesh, object, material from the template, image." />
+          <Row w={270} k="Main thread, Blender" v="scene update for the new objects, texture read and upload at the first draw." />
+        </div>
+      }
+      right={
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <Card title="Tiles built or hidden">the 3D views are asked to redraw, at most every 0.5 s while the view is still.</Card>
+          <Card title="Only the counts changed" accent={ink.mint}>only the sidebar is redrawn.</Card>
+          <Card title="Nothing changed" accent={ink.violet}>nothing is asked. The sidebar used to redraw 20 times a second: 79 % of a core against 56 %.</Card>
+          <Card title="F12, Ctrl+F12">the loop pauses; the render's own wait streams for the frame.</Card>
+        </div>
+      }
+    />
+  </Frame>
+);
+
+const P04cOneTile: Page = () => (
+  <Frame eyebrow="One tile, four ways" title="20,000 triangles and a 1024 px JPEG, on the main thread">
+    <div style={{ display: 'flex', gap: 32 }}>
+      <Stat n="8.7 ms" label="today: new mesh, object, material copy, image" />
+      <Stat n="8.3 ms" label="pool: datablocks reused, tiles hidden" />
+      <Stat n="9.6 ms" label="pool with decoded pixels: slower, 4× memory" />
+      <Stat n="2.8 ms" label="gpu module build, then 1.5 to 2.7 ms per tile at every redraw" />
+    </div>
+    <div style={{ marginTop: 52 }}>
+      <Bullets size={25}>
+        <Li k="The mesh is 4.5 ms">60,000 face corners created and filled 2.6, faces 0.9, edges and update 0.6.</Li>
+        <Li k="A pool saves 5 %">unless a reused mesh already has the tile's exact number of corners and faces.</Li>
+        <Li k="The gpu module">is cheap to build and costly to draw, and its tiles exist only in the viewport.</Li>
+        <Li k="Measured">Blender 5.3, Material Preview, 40 tiles per batch, medians of two rounds.</Li>
+      </Bullets>
+    </div>
+  </Frame>
+);
+
 const P05Backends: Page = () => (
   <Frame eyebrow="Two backends" title="Same contract, two engines in the middle">
     <div style={{ display: 'flex', gap: 32 }}>
@@ -526,6 +569,8 @@ export const notes: (string | undefined)[] = [
   `Three layers. Blender gives the view and the settings, the add-on translates, cesium-native selects and loads.`,
   `One tick of the modal operator, every 50 ms. Only the main thread touches bpy.`,
   `Where the time goes. Measured on Google tiles over Rome with about 550 tiles on screen.`,
+  `Only the main thread may touch Blender's data. Workers do the network and decoding; redraws are asked for only when something changed.`,
+  `One tile, measured four ways. Filling the mesh is the cost; recycling datablocks saves little, the gpu module trades build time for draw time.`,
   `Two backends with the same contract. cesium-native is the one to install; the Python one keeps mesh tilesets working without it.`,
   `The tile preparer: decode in cesium-native's load threads, build meshes on the main thread.`,
   `Shared node groups are the design choice that makes thousands of tiles editable as one.`,
@@ -546,6 +591,8 @@ export default [
   P02Stack,
   P03Tick,
   P04Busy,
+  P04bMainThread,
+  P04cOneTile,
   P05Backends,
   P06Threads,
   P07Groups,

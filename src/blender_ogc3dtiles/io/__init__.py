@@ -563,6 +563,11 @@ MAT_TEMPLATES: dict = {}             # key -> name of the template material
 TEMPLATE_KEY = "ogc3d_template_key"  # on a tile material: the key it can be a template for
 TEMPLATE_MARK = "ogc3d_template"     # on a template only: its key
 TILE_TEX = "OGC3D Tile Texture"
+EXTRA_MAPS = ("normal", "mr", "emissive")
+MAP_NODE = {"normal": "OGC3D Tile Map Normal", "mr": "OGC3D Tile Map MR", "emissive": "OGC3D Tile Map Emission"}
+NORMAL_MAP = "OGC3D Tile Normal Map"         # the Normal Map node (Strength: the glTF normal scale)
+MR_ROUGH, MR_METAL = "OGC3D Tile Roughness Factor", "OGC3D Tile Metallic Factor"
+EMIT_FACTOR = "OGC3D Tile Emission Factor"
 _toggles = {"t": 0.0, "sig": None}
 
 
@@ -576,7 +581,9 @@ def _toggle_sig(scene):
         out = []
         for pg in [props, *props.tilesets]:
             for p in pg.bl_rna.properties:
-                if p.type in ("BOOLEAN", "ENUM") and p.identifier != "rna_type":
+                # the sidebar's fold toggles (show_*) change no material: opening a section kept new tiles
+                # off their template until the next one was made
+                if p.type in ("BOOLEAN", "ENUM") and p.identifier != "rna_type" and not p.identifier.startswith("show_"):
                     try:
                         v = getattr(pg, p.identifier)
                     except Exception:               # noqa: BLE001
@@ -604,10 +611,29 @@ def template_key(scene, root, mp: dict, img, payload: dict):
             or getattr(props, "xray", False) or getattr(props, "auto_relight", False)
             or getattr(props, "shadeless", False) or getattr(props, "voxel_display", "") == "PROJECT"):
         return None
-    return f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}"
+    maps = "".join(k[0] for k in EXTRA_MAPS if mp.get(k) is not None)     # the texture set: n, m, e
+    return f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}|{maps}"
 
 
-def _material_from_template(tkey: str, img, name: str):
+def _set_map_values(nt, mp: dict, maps: dict) -> None:
+    """A tile's own maps and factors, on a material built for its texture set (or copied from its template)."""
+    for kind, node_name in MAP_NODE.items():
+        n = nt.nodes.get(node_name)
+        if n is not None:
+            n.image = maps.get(kind)
+    n = nt.nodes.get(NORMAL_MAP)
+    if n is not None:
+        n.inputs["Strength"].default_value = float(mp.get("normal_scale", 1.0))
+    for node_name, k in ((MR_ROUGH, "roughness"), (MR_METAL, "metallic")):
+        n = nt.nodes.get(node_name)
+        if n is not None:
+            n.inputs[1].default_value = float(mp.get(k, 1.0))
+    n = nt.nodes.get(EMIT_FACTOR)
+    if n is not None:                                # Mix (colour): inputs 6 and 7 are A and B
+        n.inputs[7].default_value = (*mp.get("emissive_factor", (1.0, 1.0, 1.0)), 1.0)
+
+
+def _material_from_template(tkey: str, img, name: str, mp=None, maps=None):
     tmpl = bpy.data.materials.get(MAT_TEMPLATES.get(tkey, ""))
     if tmpl is None or tmpl.get(TEMPLATE_MARK) != tkey or tmpl.node_tree is None:
         MAT_TEMPLATES.pop(tkey, None)
@@ -621,6 +647,8 @@ def _material_from_template(tkey: str, img, name: str):
     mat.name = name
     del mat[TEMPLATE_MARK]
     tex.image = img
+    if maps or (mp and any(mp.get(k) is not None for k in EXTRA_MAPS)):
+        _set_map_values(mat.node_tree, mp or {}, maps or {})
     return mat
 
 
@@ -637,6 +665,10 @@ def keep_templates(mats) -> None:
         tmpl.name = "OGC3D Template"
         tmpl[TEMPLATE_MARK] = tkey
         tmpl.node_tree.nodes[TILE_TEX].image = None
+        for node_name in MAP_NODE.values():
+            n = tmpl.node_tree.nodes.get(node_name)
+            if n is not None:
+                n.image = None
         MAT_TEMPLATES[tkey] = tmpl.name
 
 
@@ -649,10 +681,11 @@ def clear_templates() -> None:
         bpy.data.batch_remove(doomed)
 
 
-def _material_from_payload(mp: dict, img, key: str, tkey=None):
+def _material_from_payload(mp: dict, img, key: str, tkey=None, maps=None):
     name = f"{mp.get('name') or 'mat'}_{abs(hash(key)) % 10_000_000}"[:60]
+    maps = maps or {}
     if tkey:
-        mat = _material_from_template(tkey, img, name)
+        mat = _material_from_template(tkey, img, name, mp, maps)
         if mat is not None:
             return mat
     mat = bpy.data.materials.new(name)
@@ -681,7 +714,52 @@ def _material_from_payload(mp: dict, img, key: str, tkey=None):
             bsdf.inputs["Emission Strength"].default_value = 1.0
     else:
         bsdf.inputs["Base Color"].default_value = bc
+    if maps:
+        _wire_extra_maps(nt, bsdf, mp, maps)
     return mat
+
+
+def _wire_extra_maps(nt, bsdf, mp: dict, maps: dict) -> None:
+    """Normal, metallic-roughness and emissive maps of a glTF material (models; scans are albedo only).
+    Named nodes, so that a copy of the material (its template) takes another tile's maps and factors."""
+    def tex(kind, y):
+        n = nt.nodes.new("ShaderNodeTexImage")
+        n.name = n.label = MAP_NODE[kind]
+        n.location = (-700, y)
+        return n
+    if "normal" in maps:
+        t = tex("normal", -150)
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nm.name = nm.label = NORMAL_MAP
+        nm.location = (-400, -150)
+        nt.links.new(t.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+    if "mr" in maps:                                 # glTF: roughness in G, metallic in B, times the factors
+        t = tex("mr", -450)
+        sep = nt.nodes.new("ShaderNodeSeparateColor")
+        sep.location = (-450, -450)
+        nt.links.new(t.outputs["Color"], sep.inputs["Color"])
+        for node_name, out, inp, y in ((MR_ROUGH, "Green", "Roughness", -400), (MR_METAL, "Blue", "Metallic", -520)):
+            mul = nt.nodes.new("ShaderNodeMath")
+            mul.operation = "MULTIPLY"
+            mul.name = mul.label = node_name
+            mul.location = (-250, y)
+            nt.links.new(sep.outputs[out], mul.inputs[0])
+            nt.links.new(mul.outputs[0], bsdf.inputs[inp])
+        if "Specular IOR Level" in bsdf.inputs:      # a real material: not the matte of a scan
+            bsdf.inputs["Specular IOR Level"].default_value = 0.5
+    if "emissive" in maps:
+        t = tex("emissive", -750)
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.name = mix.label = EMIT_FACTOR
+        mix.inputs["Factor"].default_value = 1.0
+        mix.location = (-400, -750)
+        nt.links.new(t.outputs["Color"], mix.inputs[6])
+        nt.links.new(mix.outputs[2], bsdf.inputs["Emission Color"])
+        bsdf.inputs["Emission Strength"].default_value = 1.0
+    _set_map_values(nt, mp, maps)
 
 
 def _wire_point_colors(mat):
@@ -817,8 +895,7 @@ def _set_texel_image(mat, texel, column):
         rgba = np.ones((height, width, 4), np.float32)
         rgba[..., :3] = grid[::-1, :, None]    # the first row is the image's top
         img.pixels.foreach_set(rgba.ravel())
-        img.update()
-        img.pack()
+        img.update()                          # packed when the file is saved (pack_generated): not per tile
         node.image = img
     if old is not None:
         bpy.data.images.remove(old)
@@ -1140,7 +1217,20 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                 img = _image_from_payload(images[ii], key)
                 image_cache[ck] = img
                 data_names.append(img.name)
-        mat = _material_from_payload(mp, img, key, template_key(scene, root, mp, img, payload))
+        maps = {}
+        for kind in EXTRA_MAPS:                     # normal, metallic-roughness, emissive: data, not colour
+            ji = mp.get(kind)
+            if ji is not None and images.get(ji) is not None:
+                ck = (key, ji)
+                im = image_cache.get(ck)
+                if im is None:
+                    im = _image_from_payload(images[ji], key)
+                    if kind != "emissive":
+                        im.colorspace_settings.name = "Non-Color"
+                    image_cache[ck] = im
+                    data_names.append(im.name)
+                maps[kind] = im
+        mat = _material_from_payload(mp, img, key, template_key(scene, root, mp, img, payload), maps)
         if (payload.get("points") or payload.get("voxel")) and (cols is not None or point_source):
             _wire_point_colors(mat)
         me.materials.append(mat)
@@ -2046,12 +2136,17 @@ def remove_tiles(records, extra_objects=()) -> int:
             o = stack.pop()
             add(o)
             stack.extend(children.get(o.as_pointer(), ()))
+    from ..materials import TEXEL_NODE
     for _h, data_names in records:
         for n in data_names:
             for store in (bpy.data.meshes, bpy.data.volumes, bpy.data.materials, bpy.data.images):
                 d = store.get(n)
                 if d is not None:
                     add(d)
+                    if store is bpy.data.materials and d.node_tree is not None:    # its property texture image
+                        tx = d.node_tree.nodes.get(TEXEL_NODE)
+                        if tx is not None and tx.image is not None:
+                            add(tx.image)
                     break
     if ids:
         bpy.data.batch_remove(ids)
@@ -2138,9 +2233,25 @@ def _upgrade_points_groups(_dummy=None):
         print(f"[3DTiles] points group upgrade failed: {e}")
 
 
+def pack_generated(_dummy=None):
+    """save_pre: the float images the add-on makes (property textures, the terrain blending coverage) are
+    packed now, so the .blend keeps them. Packing encodes the image: it was done at each tile build and
+    each coverage rebuild, on the main thread."""
+    from ..materials import TEXEL_NODE
+    for img in bpy.data.images:
+        if (img.source == "GENERATED" and not img.packed_file and img.users
+                and (img.name.startswith(TEXEL_NODE) or img.name.startswith("OGC3D Blend"))):
+            try:
+                img.pack()
+            except Exception as e:                   # noqa: BLE001
+                print(f"[3DTiles] pack {img.name}: {e}")
+
+
 def register():
     handlers = getattr(getattr(bpy, "app", None), "handlers", None)
     if handlers is not None:
+        if not any(getattr(h, "__name__", "") == "pack_generated" for h in handlers.save_pre):
+            handlers.save_pre.append(handlers.persistent(pack_generated))
         # @persistent: handlers without it are dropped when a .blend is loaded
         if not any(getattr(h, "__name__", "") == "_render_pre" for h in handlers.render_pre):
             handlers.render_pre.append(handlers.persistent(_render_pre))
@@ -2159,6 +2270,9 @@ def unregister():
         for h in list(handlers.render_pre):
             if getattr(h, "__name__", "") == "_render_pre":
                 handlers.render_pre.remove(h)
+        for h in list(handlers.save_pre):
+            if getattr(h, "__name__", "") == "pack_generated":
+                handlers.save_pre.remove(h)
         for h in list(handlers.load_post):
             if getattr(h, "__name__", "") == "_upgrade_points_groups":
                 handlers.load_post.remove(h)

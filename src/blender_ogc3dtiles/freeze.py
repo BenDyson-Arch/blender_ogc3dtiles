@@ -278,7 +278,7 @@ def obj_textures(mtl_path, objs) -> int:
     for o in objs:
         for m in o.data.materials:
             if m is not None and m.node_tree is not None:
-                img = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None), None)
+                img = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith("OGC3D Tile Map")), None)
                 if img is not None:
                     by_name[m.name] = by_name[m.name.replace(" ", "_")] = img
     folder = os.path.dirname(mtl_path)
@@ -315,7 +315,7 @@ def _plain_material(m):
     exporter then writes it again as an emissive texture, and once more for the alpha."""
     img = None
     if m is not None and m.node_tree is not None:
-        img = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None), None)
+        img = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith("OGC3D Tile Map")), None)
     pm = bpy.data.materials.new((m.name if m else "material")[:50] + " (export)")
     pm.use_nodes = True
     nt = pm.node_tree

@@ -1,9 +1,11 @@
 """Scatter objects where a raster overlay shows one colour: trees on the forest of a land-cover map, for instance.
 
-An overlay with Scatter ticked is a mask. Every tile that gets that overlay also gets a Geometry Nodes modifier,
-"Scatter <overlay uid>", which spreads points on the tile's faces, reads the overlay image at each point (through
-the overlay's own texture coordinates, offset and scale, as the tile material does) and keeps only the points whose
-colour is within Tolerance of the chosen one. A cone, or the chosen object, is instanced on each.
+An overlay with Scatter ticked is a mask with one or more classes (a colour, an object, a density). Every tile that
+gets that overlay also gets one Geometry Nodes modifier per class, "Scatter <overlay uid> #<class index>", which
+spreads points on the tile's faces, reads the overlay image at each point (through the overlay's own texture
+coordinates, offset and scale, as the tile material does) and keeps only the points whose colour is within the
+class's Tolerance of its colour. A cone, or the class's object, is instanced on each. The mask can be hidden
+(Opacity 0) under an aerial image of another overlay: the modifiers read its image, not the material's mix.
 
 It runs as tiles get their overlay images (overlays.apply_event), so tiles streamed later are scattered too, and a
 finer image of the same overlay replaces the coarser one. With no overlay set to scatter, the only cost is one
@@ -17,13 +19,16 @@ GROUP = "OGC3D Scatter"
 TREE_MAT = "OGC3D Scatter tree"
 MOD_PREFIX = "Scatter "
 
-_ACTIVE: dict | None = None          # overlay uid -> settings; None: not read from the scene yet
+_ACTIVE: dict | None = None          # overlay uid -> {class index: settings}; None: not read from the scene yet
 
 
-def _settings(ov) -> dict:
-    return {"color": tuple(ov.scatter_color), "tolerance": float(ov.scatter_tolerance),
-            "density": float(ov.scatter_density), "max": float(ov.scatter_max),
-            "object": ov.scatter_object, "size": float(ov.scatter_size)}
+def _settings(c) -> dict:
+    return {"color": tuple(c.color), "tolerance": float(c.tolerance), "density": float(c.density),
+            "max": float(c.max_per_tile), "object": c.object, "size": float(c.size)}
+
+
+def mod_name(uid, index) -> str:
+    return f"{MOD_PREFIX}{uid} #{index}"
 
 
 def _read(scene) -> dict:
@@ -36,7 +41,9 @@ def _read(scene) -> dict:
             continue
         for ov in it.overlays:
             if ov.enabled and ov.scatter and ov.uid:
-                out[ov.uid] = _settings(ov)
+                classes = {i: _settings(c) for i, c in enumerate(ov.scatter_classes) if c.enabled}
+                if classes:
+                    out[ov.uid] = classes
     return out
 
 
@@ -56,15 +63,18 @@ def reset(*_args) -> None:
 reset._bpy_persistent = True
 
 
-def _tree_material():
-    m = bpy.data.materials.get(TREE_MAT)
+def _cone_material(color):
+    """The default cones of a class: a darker shade of its colour (one material per colour)."""
+    lin = tuple((0.45 * float(v)) ** 2.2 for v in color[:3])
+    name = TREE_MAT + " " + "".join(f"{round(float(v) * 255):02x}" for v in color[:3])
+    m = bpy.data.materials.get(name)
     if m is None:
-        m = bpy.data.materials.new(TREE_MAT)
-        m.diffuse_color = (0.04, 0.2, 0.05, 1.0)
+        m = bpy.data.materials.new(name)
+        m.diffuse_color = (*lin, 1.0)
         m.use_nodes = True
         b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if b is not None:
-            b.inputs["Base Color"].default_value = (0.03, 0.16, 0.04, 1.0)
+            b.inputs["Base Color"].default_value = (*lin, 1.0)
             b.inputs["Roughness"].default_value = 0.9
     return m
 
@@ -92,7 +102,12 @@ def _random_float(N, lo, hi, seed=0):
 def group():
     """The shared node group. Its inputs are set per tile on the modifier."""
     ng = bpy.data.node_groups.get(GROUP)
-    if ng is not None:
+    if ng is not None and any(k.item_type == "SOCKET" and k.name == "Seed" for k in ng.interface.items_tree):
+        return ng
+    if ng is not None:                               # made by a version without classes: rebuilt in place
+        ng.interface.clear()
+        ng.nodes.clear()
+        _build(ng)
         return ng
     ng = bpy.data.node_groups.new(GROUP, "GeometryNodeTree")
     try:
@@ -118,6 +133,7 @@ def _build(ng):
     _socket(ng, "Use Object", "NodeSocketBool", False)
     _socket(ng, "Object", "NodeSocketObject")
     _socket(ng, "Material", "NodeSocketMaterial")
+    _socket(ng, "Seed", "NodeSocketInt", 0)
     N, L = ng.nodes, ng.links
     gi = N.new("NodeGroupInput"); go = N.new("NodeGroupOutput")
     gi.location = (-1400, 0); go.location = (900, 0)
@@ -131,6 +147,7 @@ def _build(ng):
     L.new(gi.outputs["Density"], mn.inputs[0]); L.new(div.outputs[0], mn.inputs[1])
     pts = N.new("GeometryNodeDistributePointsOnFaces"); pts.distribute_method = "RANDOM"
     L.new(gi.outputs["Geometry"], pts.inputs["Mesh"]); L.new(mn.outputs[0], pts.inputs["Density"])
+    L.new(gi.outputs["Seed"], pts.inputs["Seed"])          # the classes of one tile do not share their points
     # per point: overlay UV -> mask colour -> keep the points of the chosen colour
     uv = N.new("GeometryNodeInputNamedAttribute"); uv.data_type = "FLOAT_VECTOR"
     L.new(gi.outputs["UV"], uv.inputs["Name"])
@@ -203,8 +220,8 @@ def _mask_nodes(obj, uid):
     return None
 
 
-def apply(obj, uid, s) -> bool:
-    """Put or update the scatter modifier of overlay ``uid`` on a tile object."""
+def apply(obj, uid, index, s) -> bool:
+    """Put or update the modifier of class ``index`` of overlay ``uid`` on a tile object."""
     if obj is None or obj.type != "MESH" or not obj.data.polygons:
         return False
     found = _mask_nodes(obj, uid)
@@ -212,7 +229,7 @@ def apply(obj, uid, s) -> bool:
         return False
     img, uv_name, mp = found
     ng = group()
-    name = MOD_PREFIX + uid
+    name = mod_name(uid, index)
     mod = obj.modifiers.get(name)
     if mod is None:
         mod = obj.modifiers.new(name, "NODES")
@@ -230,48 +247,139 @@ def apply(obj, uid, s) -> bool:
     _set(mod, ng, "Size", s["size"])
     _set(mod, ng, "Use Object", s["object"] is not None)
     _set(mod, ng, "Object", s["object"])
-    _set(mod, ng, "Material", _tree_material())
+    _set(mod, ng, "Material", _cone_material(s["color"]))
+    _set(mod, ng, "Seed", 7919 * index)
     obj.update_tag()
     return True
 
 
-def remove(obj, uid) -> None:
-    mod = obj.modifiers.get(MOD_PREFIX + uid) if obj is not None else None
-    if mod is not None:
-        obj.modifiers.remove(mod)
+def _mods_of(obj, uid=None):
+    pre = MOD_PREFIX if uid is None else f"{MOD_PREFIX}{uid} #"
+    return [m for m in obj.modifiers if m.type == "NODES" and m.name.startswith(pre)]
 
 
 def on_attach(obj, uid) -> None:
     """An overlay image reached a tile (overlays.apply_event)."""
-    s = active().get(uid)
-    if s is not None:
-        apply(obj, uid, s)
+    classes = active().get(uid)
+    if classes:
+        for i, s in classes.items():
+            apply(obj, uid, i, s)
 
 
 def on_detach(obj, uid) -> None:
-    if obj is not None and obj.modifiers.get(MOD_PREFIX + uid) is not None:
-        remove(obj, uid)
+    if obj is not None:
+        for mod in _mods_of(obj, uid):
+            obj.modifiers.remove(mod)
 
 
 def refresh(scene) -> int:
     """Scatter settings changed: update every loaded tile. Returns the number of tiles scattered."""
     global _ACTIVE
     _ACTIVE = _read(scene)
+    want = {mod_name(uid, i) for uid, classes in _ACTIVE.items() for i in classes}
     n = 0
     for obj in bpy.data.objects:
         if obj.type != "MESH" or not obj.get("overlay_ids"):
             continue
         ids = dict(obj["overlay_ids"])
-        for mod in [m for m in obj.modifiers if m.name.startswith(MOD_PREFIX) and m.type == "NODES"]:
-            if mod.name[len(MOD_PREFIX):] not in _ACTIVE:
+        for mod in _mods_of(obj):
+            if mod.name not in want:
                 obj.modifiers.remove(mod)
-        for uid, s in _ACTIVE.items():
-            if uid in ids and apply(obj, uid, s):
-                n += 1
+        done = False
+        for uid, classes in _ACTIVE.items():
+            if uid in ids:
+                for i, s in classes.items():
+                    done |= apply(obj, uid, i, s)
+        n += done
     return n
 
 
+# ── UI ────────────────────────────────────────────────────────────────────────
+class OGC3D_UL_ScatterClasses(bpy.types.UIList):
+    def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
+        row = layout.row(align=True)
+        row.prop(item, "enabled", text="")
+        sw = row.row(align=True)
+        sw.ui_units_x = 1.6
+        sw.prop(item, "color", text="")
+        row.prop(item, "name", text="", emboss=False)
+
+
+def _active_overlay(context):
+    props = context.scene.ogc3dtiles
+    if not (0 <= props.active_tileset < len(props.tilesets)):
+        return None
+    it = props.tilesets[props.active_tileset]
+    return it.overlays[it.active_overlay] if 0 <= it.active_overlay < len(it.overlays) else None
+
+
+class OGC3D_OT_ScatterClassAdd(bpy.types.Operator):
+    """Add a class to the selected overlay's scatter mask: another colour, with its own object and density"""
+    bl_idname = "ogc3dtiles.scatter_class_add"
+    bl_label = "Add Scatter Class"
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+
+    def execute(self, context):
+        ov = _active_overlay(context)
+        if ov is None:
+            return {"CANCELLED"}
+        c = ov.scatter_classes.add()
+        c.name = f"Class {len(ov.scatter_classes)}"
+        ov.active_scatter_class = len(ov.scatter_classes) - 1
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+class OGC3D_OT_ScatterClassRemove(bpy.types.Operator):
+    """Remove the selected scatter class (its objects leave every tile)"""
+    bl_idname = "ogc3dtiles.scatter_class_remove"
+    bl_label = "Remove Scatter Class"
+    bl_options = {"REGISTER", "UNDO", "INTERNAL"}
+
+    def execute(self, context):
+        ov = _active_overlay(context)
+        if ov is None or not (0 <= ov.active_scatter_class < len(ov.scatter_classes)):
+            return {"CANCELLED"}
+        ov.scatter_classes.remove(ov.active_scatter_class)
+        ov.active_scatter_class = max(0, min(ov.active_scatter_class, len(ov.scatter_classes) - 1))
+        refresh(context.scene)
+        return {"FINISHED"}
+
+
+def draw(layout, ov) -> None:
+    """The scatter box of an overlay, in the tileset's overlay section."""
+    sb = layout.box()
+    sb.prop(ov, "scatter", text="Scatter on colours (mask)")
+    if not ov.scatter:
+        return
+    row = sb.row()
+    row.template_list("OGC3D_UL_ScatterClasses", "", ov, "scatter_classes", ov, "active_scatter_class", rows=2)
+    col = row.column(align=True)
+    col.operator("ogc3dtiles.scatter_class_add", icon="ADD", text="")
+    col.operator("ogc3dtiles.scatter_class_remove", icon="REMOVE", text="")
+    if not (0 <= ov.active_scatter_class < len(ov.scatter_classes)):
+        return
+    c = ov.scatter_classes[ov.active_scatter_class]
+    col = sb.column(align=True)
+    r = col.row(align=True)
+    r.prop(c, "color", text="")
+    r.prop(c, "tolerance")
+    r = col.row(align=True)
+    r.prop(c, "density")
+    r.prop(c, "max_per_tile", text="Max")
+    r = col.row(align=True)
+    r.prop(c, "object", text="")
+    r.prop(c, "size")
+    if ov.alpha <= 0.0:
+        sb.label(text="Mask hidden (Opacity 0): it still drives the scatter", icon="INFO")
+
+
+_classes = (OGC3D_UL_ScatterClasses, OGC3D_OT_ScatterClassAdd, OGC3D_OT_ScatterClassRemove)
+
+
 def register():
+    for c in _classes:
+        bpy.utils.register_class(c)
     h = bpy.app.handlers
     if reset not in h.load_post:
         h.load_post.append(reset)
@@ -281,3 +389,5 @@ def unregister():
     h = bpy.app.handlers
     if reset in h.load_post:
         h.load_post.remove(reset)
+    for c in reversed(_classes):
+        bpy.utils.unregister_class(c)

@@ -220,7 +220,9 @@ class CesiumCameraAdapter:
             w = max(int(r.resolution_x * r.resolution_percentage / 100), 1)
             hpx = max(int(r.resolution_y * r.resolution_percentage / 100), 1)
             try:
-                dg = bpy.context.evaluated_depsgraph_get()
+                # the view layer's depsgraph as it is: evaluated_depsgraph_get() evaluated every pending change
+                # (the tiles just built) at each tick, 20 times a second
+                dg = bpy.context.view_layer.depsgraph
                 win = cam.calc_matrix_camera(dg, x=w, y=hpx,
                                              scale_x=r.pixel_aspect_x, scale_y=r.pixel_aspect_y)
             except Exception:                 # noqa: BLE001 — no context in some handlers

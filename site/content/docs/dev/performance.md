@@ -135,22 +135,60 @@ on the page's main thread.
 |---|---|
 | cesium-native's worker threads | Requests, glTF parsing, Draco and meshopt, KTX2 transcoding |
 | The add-on's load thread | Mesh arrays ready to copy, TIFF wrapping of decoded textures and overlay images |
-| Main thread, the add-on | Tile selection (cesium-native's view update), then for each tile: mesh, object, material from the template, image packed (7 ms in all) |
-| Main thread, Blender | Updating the scene for the new objects, and at a tile's first draw reading its texture (6.7 ms for a 1024 px JPEG) and uploading it |
+| Main thread, the add-on | Tile selection (cesium-native's view update), then for each tile: mesh, object, material from the template, image packed |
+| Main thread, Blender | Updating the scene for the new objects, and at a tile's first draw reading its texture and uploading it |
 
-What would take more off the main thread, roughly from the cheapest:
+### How redraws are asked for
 
-- **Recycling instead of creating.** Ben Dyson's fork keeps meshes, materials and images in a pool, hides
-  and reuses tiles, and updates the scene once per step. Its own build goes under 1 ms per tile, but it
-  finds the total main-thread time per tile only 0 to 30 % lower: Blender's update and draw of each tile
-  remain ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)).
-- **JPEG decoded in the load thread.** Handing Blender raw pixels in a TIFF costs it 1.8 ms at the first draw
-  instead of 6.7 ms, but takes four times the memory of the JPEG in RAM and in the .blend.
-- **Fewer, larger objects.** Merging sibling tiles into one object cuts the per-object cost of Blender's
-  update and draw, at the price of rebuilding the merged mesh when one tile changes.
-- **Drawing tiles with the `gpu` module** instead of making objects: a batch and a texture per tile, made
-  from the arrays directly. It skips the scene update entirely, but such tiles exist only in the viewport:
-  renders, modifiers and node settings would need real objects, made on demand.
+Nothing in the add-on draws by itself: it asks Blender to redraw, and Blender redraws when it is asked or when
+the view moves.
+
+1. The streaming loop is a modal operator on a 50 ms timer. Each step builds the tiles that came in (within a
+   time budget), then decides what to ask for.
+2. When tiles were built or hidden, it asks the 3D views to redraw, at most every 0.5 s while the view is
+   still. While you navigate, Blender redraws at every move anyway.
+3. When nothing changed but the status line (counts of tiles), only the sidebar is redrawn.
+4. When nothing changed at all, nothing is asked for. Until this version the sidebar was redrawn at every
+   step, 20 times a second. Measured with nothing moving (a stream of 56 tiles loaded, the 3D Tiles tab
+   open): Blender used 79 % of one core with those redraws and 56 % without.
+5. Objects and materials are not batched by hand: they go into the scene as they are built, and Blender
+   takes everything a step added in its next update and redraw.
+
+While a render runs (F12, Ctrl+F12), the loop does not step at all: the render's own wait for tiles streams
+for the frame, and nothing view-dependent is written while Cycles or EEVEE reads the scene.
+
+### One tile, measured
+
+A tile of 20,000 triangles with a 1024 px JPEG, built 40 times in a window (Blender 5.3, Material Preview),
+four ways:
+
+| Way | Build | First redraw | Every later redraw |
+|---|---|---|---|
+| Today: new mesh, object, material copy, image | 8.7 to 8.9 ms | 0.8 ms | 0.5 ms |
+| A pool: meshes, objects, materials, images reused; a tile that goes is hidden | 8.3 to 8.4 ms | 0.7 ms | 0.5 ms |
+| A pool, with pixels already decoded instead of the JPEG file | 9.4 to 10 ms | 0.7 to 1.2 ms | 1 ms |
+| The `gpu` module: a batch and a texture per tile, no Blender data | 2.8 ms | 4 ms | 1.5 to 2.7 ms |
+
+Of the 8.7 ms, the mesh is 4.5 ms (in a background Blender): the 60,000 face corners take 2.6 ms to create and
+fill, the faces 0.9 ms, the edges and the update 0.6 ms. Computing the edges beforehand in a load thread and
+writing them is slower (5.2 ms). The rest is the material copy, the image and the object.
+
+What that says about the ways out:
+
+- **A pool saves about 5 %.** Reusing the datablocks avoids little: the cost is in filling the mesh, and a
+  reused mesh is cleared and filled again unless it already has exactly the tile's number of corners and
+  faces. Ben Dyson's fork measures its own build at 0.3 to 1 ms per tile and the whole main-thread time per
+  tile 0 to 30 % lower ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)); the per-object
+  update and draw remain in both.
+- **Decoded pixels instead of a JPEG** cost more: writing 1024 × 1024 float pixels into an image is slower
+  than packing the file, and the image takes four times the memory, which made every redraw slower. Pixels
+  handed over as a TIFF without compression (as the add-on does for PNG and KTX2) are another matter: Blender
+  reads them in 1.8 ms at the first draw against 6.7 ms for a JPEG, for four times the memory.
+- **The `gpu` module** builds a tile in a third of the time, but each tile is then drawn by Python at every
+  redraw: with a thousand tiles that is seconds per frame. Such tiles would also exist only in the viewport:
+  renders, modifiers and node settings would need real objects.
+- **Fewer, larger objects** (merging sibling tiles) was not tried: it would cut the per-object cost of the
+  update and draw, at the price of rebuilding a merged mesh whenever one of its tiles changes.
 
 ## Tile materials from a template
 
@@ -166,9 +204,13 @@ mode of the panel (one hash, read at most four times a second), whether the mate
 whether it is unlit. A tile whose key has a template starts from it; any change to a checkbox or a mode gives
 a new key, so the next tile is built the long way and becomes the new template.
 
-Several textures: the add-on wires one texture per material, the base colour (photogrammetry tiles have no
-other). A tile with several primitives gets one material per primitive, each from the template. Normal,
-metallic-roughness or occlusion maps of a glTF are not used, by either path.
+Several textures: besides the base colour, a glTF material's normal map (with its scale), metallic-roughness
+map (with its factors) and emissive map (with its factor) are wired too; photogrammetry tiles usually have only
+the base colour. The template key includes which of these maps a material has, so tiles with the same texture
+set share a template, and each copy takes its own images and factors. Tested on a generated tileset of four
+tiles with all four maps: one template, four copies, each with its own maps and factors. Occlusion maps are
+not used (the Principled BSDF has no input for them). A tile with several primitives gets one material per
+primitive, each from its template.
 
 ## Lighter tiles or Instant switches
 

@@ -36,8 +36,7 @@ template can also hold `{q}` (or `{quadkey}`), the Bing quadkey of the tile, and
 - Ticking or unticking an overlay is live. To apply an edited URL, untick it, then tick it again.
 - Several overlays stack in the order of the list.
 - **Raster detail px**, above the list (4 by default), sets how sharp the imagery of the tileset's overlays is:
-  higher is coarser, with far fewer downloads. See below. An overlay can keep its own with **Own detail px**:
-  a land-cover mask at 1 under an aerial image at 4, for instance.
+  higher is coarser, with far fewer downloads. See below. It applies to every overlay of the tileset.
 - The images are saved in the .blend, so a saved scene keeps its drape.
 
 ## How the imagery level is chosen
@@ -63,24 +62,40 @@ map at level 14 gives a terrain tile 200 m wide an image of about 32 x 47 pixels
 (cesium-native v0.59: `RasterOverlayUtilities::computeDesiredScreenPixels`,
 `QuadtreeRasterOverlayTileProvider::computeLevelFromTargetScreenPixels`.)
 
-## Scatter on a colour
+## Scatter on colours
 
-An overlay can serve as a mask: tick **Scatter on a colour** in its box, and every tile that gets the overlay
-also gets objects on the faces where the overlay shows that colour. Trees on the forest class of a land-cover
-map, for instance. Tiles streamed later are scattered too, and a finer image of the overlay replaces the
-coarser one on each tile.
+An overlay can serve as a mask: tick **Scatter on colours (mask)** in its box, and every tile that gets the
+overlay also gets objects where the overlay shows the colour of a class. Trees on the forest class of a
+land-cover map, low shrubs on its rangeland, for instance. Tiles streamed later are scattered too, and a finer
+image of the overlay replaces the coarser one on each tile.
+
+The mask does not need to be seen. Stream the land cover with *Opacity* 0 and an aerial or satellite overlay
+above or below it in the list: the tiles show the aerial image, the objects follow the land cover. The
+scatter reads the mask's own image, not the colour the tile ends up with.
+
+![Above Lake Annecy: Esri aerial shown, Esri 10 m land cover hidden at Opacity 0 and used as the mask. Two classes: trees (dark cones) on the forest class, rangeland (small brown cones) on the meadows](/img/scatter_classes.jpg)
+
+Ticking the box adds one class, the trees of Esri's land cover. **+** adds another, **−** removes the selected
+one. Each class has its own settings:
 
 | Setting | What it does |
 |---|---|
-| Colour | The mask colour. Pick it with the eyedropper over the overlay in the viewport. The default is the trees class of Esri's 10 m land cover (53, 130, 33). |
+| Colour | The mask colour of the class. Pick it with the eyedropper over the overlay in the viewport (with its Opacity above 0 while you pick). The default is the trees class of Esri's 10 m land cover (53, 130, 33). |
 | Tolerance | How far from the colour a pixel may be (distance in RGB, 0 to 1.7). |
 | Density | Objects per square metre: 0.004 is one per 250 m². |
-| Max per tile | At most this many on one tile, whatever its area, so far and coarse tiles get no more than near ones. |
-| Object, Size | The object to scatter (a cone 12 m tall when empty), and its scale. Each copy varies from 0.6 to 1.4 times the size and turns at random. |
+| Max | At most this many on one tile, whatever its area, so far and coarse tiles get no more than near ones. |
+| Object, Size | The object to scatter (a cone 12 m tall, in a darker shade of the class colour, when empty), and its scale. Each copy varies from 0.6 to 1.4 times the size and turns at random. |
 
-Set the mask's *Opacity* to 0 to hide it and keep the objects. Each tile gets a Geometry Nodes modifier,
-*Scatter* followed by the overlay's id, which uses the shared group *OGC3D Scatter*: edit it to change what is
-instanced or how. With no overlay set to scatter, streaming does nothing more.
+Each tile gets one Geometry Nodes modifier per class, *Scatter* followed by the overlay's id and the class
+number, all using the shared group *OGC3D Scatter*: edit it to change what is instanced or how. The classes
+of a tile use different random seeds. With no overlay set to scatter, streaming does nothing more.
+
+Measured on Cesium World Terrain over Lake Annecy, the Esri aerial shown and the land cover hidden, two
+classes (trees, and rangeland at 0.01 per m²): 843 tiles scattered with 306,000 objects in the first view,
+1,087 tiles and 496,000 objects after turning round. Unticking the box removed every modifier.
+
+Esri's land cover colours, for the classes: trees (53, 130, 33), rangeland (239, 207, 168), crops
+(255, 219, 92), built area (237, 2, 42), water (26, 91, 171).
 
 A land-cover overlay to try, Esri's 10 m map from Sentinel-2 (a URL template overlay, *Max level* 14):
 
@@ -88,9 +103,29 @@ A land-cover overlay to try, Esri's 10 m map from Sentinel-2 (a URL template ove
 https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/ImageServer/exportImage?bbox={westDegrees},{southDegrees},{eastDegrees},{northDegrees}&bboxSR=4326&imageSR=3857&size={width},{height}&format=png&f=image
 ```
 
-Vector data (OpenStreetMap or Overture buildings, water outlines) can't come through an overlay as geometry:
-cesium-native draws GeoJSON into imagery (since v0.50) and has no vector tiles yet
-([issue 1377](https://github.com/CesiumGS/cesium-native/issues/1377)).
+## Water from vector data
+
+An overlay of type **GeoJSON** takes a GeoJSON file or URL and has cesium-native draw it into imagery
+(`GeoJsonDocumentRasterOverlay`): polygons filled white, lines 4 m wide, transparent elsewhere. Its alpha is
+then a clean mask, sharp at any distance, for:
+
+- **Water**: tick **Water surface where it shows (mask)**. Every tile the overlay reaches gets the shared group
+  *OGC3D Water* between its surface and the material output: a glossy surface with waves (noise as a bump,
+  IOR 1.33) where the mask is 1. It works at Opacity 0, so the lake can keep the aerial image's colour below
+  its reflections. Edit the group to change the water of every tile at once (colour, wave scale and height).
+- **A scatter class**: the same mask drives Scatter on colours, with white as the class colour.
+
+![Lake Annecy from 90 m above the water: with the OSM lake as a water mask (top), and the aerial image alone (bottom). EEVEE with ray tracing, the tiles still loading](/img/water_annecy.jpg)
+
+For OpenStreetMap water, export the polygons from [Overpass Turbo](https://overpass-turbo.eu) (Export >
+GeoJSON), or fetch one lake as a polygon from Nominatim (`format=geojson&polygon_geojson=1`). Tested on Lake
+Annecy (the lake's OSM polygon, 64 KB) over Cesium World Terrain with the Esri aerial: 2,318 tile materials got
+the group, and unticking the box removed it from all of them.
+
+The file is read once, when the overlay starts, so it suits a lake, a river or a district, not a country.
+Vector tiles (MVT, PMTiles, MLT) can't come through cesium-native yet
+([issue 1377](https://github.com/CesiumGS/cesium-native/issues/1377)), and nothing turns vector data into
+geometry (extruded buildings, roads as curves).
 
 ## On point clouds and splats
 

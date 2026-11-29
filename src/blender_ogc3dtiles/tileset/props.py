@@ -306,13 +306,24 @@ def _on_item_overlay_detail(self, context):
     """The tileset's Raster detail px: re-create its overlays that follow it."""
     from ..ui import overlay_live_refresh
     for ov in self.overlays:
-        if not ov.use_own_detail:
-            overlay_live_refresh(context.scene, ov)
+        overlay_live_refresh(context.scene, ov)
 
 
 def _on_scatter(self, context):
     from .. import scatter
     scatter.refresh(context.scene)
+
+
+def _on_water(self, context):
+    from .. import water
+    water.refresh(context.scene)
+
+
+def _on_scatter_toggle(self, context):
+    """Scatter ticked: an overlay starts with one class (trees on Esri's land cover)."""
+    if self.scatter and not len(self.scatter_classes):
+        self.scatter_classes.add()
+    _on_scatter(self, context)
 
 
 def _on_overlay_enabled(self, context):
@@ -334,6 +345,9 @@ OVERLAY_KINDS = [
     ("BING", "Bing Maps", "Bing Maps imagery (key, style)"),
     ("GOOGLE", "Google Map Tiles", "Google Map Tiles API 2D imagery (API key)"),
     ("DEBUG", "Debug colours", "cesium-native's tile colouriser (no server)"),
+    ("GEOJSON", "GeoJSON", "A GeoJSON file or URL drawn into imagery by cesium-native: polygons filled white, lines "
+     "4 m wide, transparent elsewhere. A mask: OpenStreetMap water for a water shader, building footprints, a "
+     "scatter class. Read once when the overlay starts"),
 ]
 
 
@@ -361,6 +375,35 @@ def _on_origin_text(self, context):
     self.origin_text_status = f"Origin set: {lla[0]:.8f}, {lla[1]:.8f}, {lla[2]:.3f} m"
 
 
+class ScatterClassItem(PropertyGroup):
+    """One class of a scatter mask: a colour of the overlay, and what grows there."""
+    name: StringProperty(name="Name", default="Trees", update=_on_scatter)
+    enabled: BoolProperty(name="Use", default=True, update=_on_scatter)
+    color: FloatVectorProperty(
+        name="Colour", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,
+        default=(53 / 255, 130 / 255, 33 / 255),
+        description="The mask colour of this class. Pick it with the eyedropper over the overlay in the "
+                    "viewport (with the overlay's Opacity above 0). Default: the trees class of Esri's 10 m "
+                    "land cover", update=_on_scatter)
+    tolerance: FloatProperty(
+        name="Tolerance", description="How far from the colour a pixel may be (distance in RGB, 0 to 1.7)",
+        default=0.12, min=0.0, max=1.8, update=_on_scatter)
+    density: FloatProperty(
+        name="Density", description="Objects per square metre (0.004: one per 250 m²)",
+        default=0.004, min=0.0, soft_max=0.1, precision=4, update=_on_scatter)
+    max_per_tile: IntProperty(
+        name="Max per tile", description="At most this many objects of this class on one tile, whatever its "
+                                         "area: far, coarse tiles get no more than near ones",
+        default=6000, min=0, soft_max=50000, update=_on_scatter)
+    size: FloatProperty(
+        name="Size", description="Scale of the objects (each varies from 0.6 to 1.4 times this)",
+        default=1.0, min=0.01, soft_max=10.0, update=_on_scatter)
+    object: PointerProperty(
+        name="Object", type=bpy.types.Object,
+        description="Object to scatter (its collection's instancing is not used: one object). Empty: a cone "
+                    "12 m tall in a darker shade of the class colour", update=_on_scatter)
+
+
 class OverlayItem(PropertyGroup):
     """A raster overlay draped on one tileset (cesium-native backend)."""
     name: StringProperty(name="Name", default="overlay")
@@ -379,41 +422,19 @@ class OverlayItem(PropertyGroup):
                                  default="image/png", update=_on_overlay_edit)
     min_level: IntProperty(name="Min level", default=0, min=0, max=30, update=_on_overlay_edit)
     max_level: IntProperty(name="Max level", default=19, min=0, max=30, update=_on_overlay_edit)
-    use_own_detail: BoolProperty(
-        name="Own detail", description="Use this overlay's own Raster detail px instead of the tileset's: "
-                                       "a finer land-cover mask under a coarser aerial image, for instance. Live",
-        default=False, update=_on_overlay_edit)
-    detail_px: FloatProperty(
-        name="Raster detail (px)",
-        description="This overlay's own imagery resolution target, when Own detail is ticked: one raster pixel "
-                    "covers about this many screen pixels. Live",
-        default=4.0, min=1.0, max=64.0, update=_on_overlay_edit)
     scatter: BoolProperty(
         name="Scatter", description="Use this overlay as a mask: scatter objects on the tiles where it shows "
-                                    "the colour below (trees on the forest of a land-cover map). Tiles streamed "
-                                    "later are scattered too. Set Opacity to 0 to hide the mask. Live",
-        default=False, update=_on_scatter)
-    scatter_color: FloatVectorProperty(
-        name="Colour", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,
-        default=(53 / 255, 130 / 255, 33 / 255),
-        description="The mask colour to scatter on. Pick it with the eyedropper over the overlay in the "
-                    "viewport. Default: the trees class of Esri's 10 m land cover", update=_on_scatter)
-    scatter_tolerance: FloatProperty(
-        name="Tolerance", description="How far from the colour a pixel may be (distance in RGB, 0 to 1.7)",
-        default=0.12, min=0.0, max=1.8, update=_on_scatter)
-    scatter_density: FloatProperty(
-        name="Density", description="Objects per square metre (0.004: one per 250 m²)",
-        default=0.004, min=0.0, soft_max=0.1, precision=4, update=_on_scatter)
-    scatter_max: IntProperty(
-        name="Max per tile", description="At most this many objects on one tile, whatever its area: far, "
-                                         "coarse tiles get no more than near ones",
-        default=6000, min=0, soft_max=50000, update=_on_scatter)
-    scatter_size: FloatProperty(
-        name="Size", description="Scale of the objects (each varies from 0.6 to 1.4 times this)",
-        default=1.0, min=0.01, soft_max=10.0, update=_on_scatter)
-    scatter_object: PointerProperty(
-        name="Object", type=bpy.types.Object,
-        description="Object to scatter. Empty: a cone 12 m tall", update=_on_scatter)
+                                    "the colours of the classes below (trees on the forest of a land-cover map). "
+                                    "Tiles streamed later are scattered too. Opacity 0 keeps the mask hidden, "
+                                    "under an aerial image of another overlay for instance. Live",
+        default=False, update=_on_scatter_toggle)
+    water: BoolProperty(
+        name="Water", description="Where this overlay's alpha is 1 (OpenStreetMap water polygons as a GeoJSON "
+                                  "overlay, for instance), the tiles get a water surface: the shared group "
+                                  "'OGC3D Water' mixed in at the material output. Works with Opacity 0. Live",
+        default=False, update=_on_water)
+    scatter_classes: CollectionProperty(type=ScatterClassItem)
+    active_scatter_class: IntProperty(default=0)
     enabled: BoolProperty(name="Use", description="Drape this overlay (live: loaded tiles are "
                           "reloaded with the overlay)", default=True, update=_on_overlay_enabled)
     alpha: FloatProperty(name="Opacity", description="Blend over the tile textures (live)",
@@ -649,7 +670,7 @@ class TilesetItem(PropertyGroup):
         name="Raster detail (px)",
         description="Imagery resolution of this tileset's overlays: one raster pixel covers about this many "
                     "screen pixels (cesium-native's raster screen-space error; Cesium's default is 2). Higher: "
-                    "coarser imagery, far fewer downloads, tiles show sooner. An overlay can keep its own. Live",
+                    "coarser imagery, far fewer downloads, tiles show sooner. Live",
         default=4.0, min=1.0, max=64.0, update=_on_item_overlay_detail)
     use_clipping: BoolProperty(
         name="Clipping",
@@ -1358,7 +1379,7 @@ class TilesSceneProps(PropertyGroup):
     is_streaming: BoolProperty(
         name="Streaming Active",
         default=False,
-        options={'HIDDEN'},
+        options={'HIDDEN', 'SKIP_SAVE'},    # a reopened file has no stream: it must not say it streams
     )
     status_text: StringProperty(
         name="Status",
@@ -1371,6 +1392,7 @@ class TilesSceneProps(PropertyGroup):
 
 def register():
     print("[OGC3DTiles] registering TilesSceneProps...")
+    bpy.utils.register_class(ScatterClassItem)
     bpy.utils.register_class(OverlayItem)
     bpy.utils.register_class(ClipPolygonItem)
     bpy.utils.register_class(MetaColumnItem)
@@ -1389,3 +1411,4 @@ def unregister():
     bpy.utils.unregister_class(TilesetItem)
     bpy.utils.unregister_class(ClipPolygonItem)
     bpy.utils.unregister_class(OverlayItem)
+    bpy.utils.unregister_class(ScatterClassItem)

@@ -507,8 +507,7 @@ def _upload(dist, low, x0, y0, c, max_m) -> None:
     px[..., 2] = 0.0
     px[..., 3] = 1.0
     img.pixels.foreach_set(px.ravel())
-    img.update()
-    img.pack()                                       # kept in the .blend: a saved scene keeps its fades
+    img.update()                                     # packed on save (io.pack_generated): a saved scene keeps its fades
     ng = ensure_group()
     if ng.nodes["Coverage"].image != img:            # written only when it changes: a write to a node of the
         ng.nodes["Coverage"].image = img             # group re-evaluates every tile material
@@ -591,20 +590,24 @@ def tick(scene, props, streams, now) -> bool:
     t0 = time.perf_counter()
     objs = bpy.data.objects
     catch_up = _state.pop("catch_up", False)
-    waiting = sum(1 for uid, names in vis.items() for n in names if n not in _state["done"].get(uid, ()))
+    def _k(n):                                       # a tile freed and loaded again has the same name: new object
+        o = objs.get(n)
+        return (n, o.as_pointer() if o is not None else 0)
+    waiting = sum(1 for uid, names in vis.items() for n in names if _k(n) not in _state["done"].get(uid, ()))
     budget = math.inf if catch_up else MATS_BACKLOG_S if waiting > MATS_BACKLOG else MATS_BUDGET_S
     for uid, names in vis.items():
         done = _state["done"].setdefault(uid, set())
         for name in names:
-            if name in done:
+            k = _k(name)
+            if k in done:
                 continue
             _apply_object(objs.get(name), rl[uid])
-            done.add(name)
+            done.add(k)
             changed = True
             if time.perf_counter() - t0 > budget:
                 break
         if len(done) > 4 * len(names) + 64:
-            done.intersection_update(names)
+            done.intersection_update({_k(n) for n in names})
     # the coverage of the datasets' tiles
     data = [n for uid, names in vis.items() if rl[uid] == "dataset" for n in names]
     first = next((streams[uid] for uid in rl if rl[uid] == "dataset"), None)

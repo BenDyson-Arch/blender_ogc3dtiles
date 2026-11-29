@@ -340,3 +340,27 @@ def test_the_aggregate_filter_keeps_tilesets_of_tilesets():
     mesh = {"name": "a mesh", "kind": "URL", "url": "x", "content": "MESH"}
     assert library.matches(agg, "", ("AGGREGATE",)) and not library.matches(mesh, "", ("AGGREGATE",))
     assert library.matches(mesh, "", ("MESH", "AGGREGATE")) and library.matches(agg, "", ("MESH", "AGGREGATE"))
+
+
+def test_library_old_scatter_and_detail_entries():
+    """Entries saved with one scatter colour per overlay become one class; per-overlay Raster detail px becomes
+    the tileset's (the finest)."""
+    class Classes(list):
+        def add(self):
+            c = types.SimpleNamespace()
+            self.append(c)
+            return c
+
+    ov = types.SimpleNamespace(scatter_classes=Classes(), scatter=False)
+    library.apply_overlay(ov, {"name": "LC", "kind": "URL", "url": "u", "scatter": True,
+                               "scatter_color": [0.2, 0.5, 0.1], "scatter_density": 0.01, "scatter_max": 900})
+    assert ov.scatter is True and len(ov.scatter_classes) == 1
+    c = ov.scatter_classes[0]
+    assert c.color == [0.2, 0.5, 0.1] and c.density == 0.01 and c.max_per_tile == 900
+    library.apply_overlay(ov, {"name": "LC", "scatter": True, "scatter_classes": [
+        {"name": "Trees", "density": 0.004}, {"name": "Shrubs", "density": 0.02}]})
+    assert [k.name for k in ov.scatter_classes] == ["Trees", "Shrubs"]
+    item = types.SimpleNamespace(overlay_detail_px=4.0, overlays=[])
+    library.apply_entry(item, {"name": "a", "url": "v", "overlays": [{"name": "x", "detail_px": 2.0},
+                                                                   {"name": "y", "detail_px": 6.0}]})
+    assert item.overlay_detail_px == 2.0

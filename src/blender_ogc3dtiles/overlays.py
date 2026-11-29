@@ -95,7 +95,7 @@ def _color_source(nt, points=False):
         if sink.links:
             return sink.links[0].from_socket
     for n in nt.nodes:
-        if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith(NODE_TAG):
+        if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith(NODE_TAG) and not n.name.startswith("OGC3D Tile Map"):
             return n.outputs["Color"]
     bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
     rgb = nt.nodes.get(NODE_TAG + " Base") or nt.nodes.new("ShaderNodeRGB")
@@ -510,9 +510,11 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
         points = obj.type == "MESH" and not obj.data.polygons
         for m in obj.data.materials:
             attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
-        from . import scatter
+        from . import scatter, water
         if scatter.active():
             scatter.on_attach(obj, uid)
+        if water.active():
+            water.on_attach(obj, uid)
     elif ev[0] == "detach":
         uid = ev[3] if len(ev) > 3 else ""
         if is_clip_uid(uid):

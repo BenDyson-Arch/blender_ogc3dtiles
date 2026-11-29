@@ -592,7 +592,18 @@ def volume_shape(bv):
             tuple(tuple(float(v) for v in ax) for ax in np.asarray(obb.half_axes, np.float64)))
 
 
-def _make_overlay(cs, spec):
+def _geojson_bytes(src: str) -> bytes:
+    """A GeoJSON file's bytes, from a local path or an http(s) URL (read once, when the overlay is made)."""
+    if src.lower().startswith(("http://", "https://")):
+        import urllib.request
+        req = urllib.request.Request(src, headers={"User-Agent": "blender_ogc3dtiles (cesium-native)"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.read()
+    with open(os.path.expanduser(src), "rb") as fh:
+        return fh.read()
+
+
+def _make_overlay(cs, spec, asys=None):
     """cesium-native RasterOverlay for an overlay list entry (see props.OVERLAY_KINDS)."""
     ro = cs.raster_overlays
     uid = spec["uid"]
@@ -606,6 +617,28 @@ def _make_overlay(cs, spec):
     oo.maximum_screen_space_error = float(spec.get("detail_px", 4.0))
     if kind == "DEBUG":
         return ro.DebugColorizeTilesRasterOverlay(uid, oo)
+    if kind == "GEOJSON":
+        # vector data drawn into imagery by cesium-native (GeoJsonDocumentRasterOverlay, v0.50): polygons
+        # filled, lines a few metres wide, white and opaque, transparent elsewhere. The overlay's alpha is then a
+        # clean mask: water polygons for a water shader, building footprints, a scatter class
+        vd = cs.vector_data
+        doc = vd.GeoJsonDocument.from_geojson(_geojson_bytes(url))
+        if hasattr(doc, "value"):               # a Result: the document, or the parse errors
+            if doc.value is None:
+                raise ValueError("GeoJSON: %s" % (getattr(doc, "errors", "") or "could not be read"))
+            doc = doc.value
+        white = cs.utility.Color(255, 255, 255, 255)
+        style = vd.VectorStyle(white)
+        try:
+            style.line.width = float(spec.get("line_m", 4.0))
+            style.line.width_mode = vd.LineWidthMode.METERS if hasattr(vd, "LineWidthMode") else style.line.width_mode
+        except Exception:                       # noqa: BLE001 — lines keep the default width
+            pass
+        vo = ro.GeoJsonDocumentRasterOverlayOptions()
+        vo.default_style = style
+        if asys is None:
+            asys = _SHARED and next(iter(_SHARED.values()))[1]
+        return ro.GeoJsonDocumentRasterOverlay(asys, uid, doc, vo, oo)
     if kind == "CLIP":
         # clipping mask: polygons rasterised to one channel, 255 inside (or
         # outside with "invert"); the tile material turns it into transparency
@@ -754,6 +787,7 @@ class CesiumNativeBackend:
         self._overlays = {}                     # uid -> RasterOverlay
         self._excluders = {}                    # uid -> RasterizedPolygonsTileExcluder
         self._ds_excluder = None                # _dataset_excluder, while a dataset is moved
+        self._fog = False                       # fog culling as last set (update_view)
         self._ds_groups = {}                    # frozenset of dataset URLs -> TilesetViewGroup
         self._globe = False                     # procedural ellipsoid tileset
         self._rendered = set()
@@ -805,7 +839,7 @@ class CesiumNativeBackend:
         opts.maximum_cached_bytes = self._max_cached_bytes
         opts.maximum_simultaneous_tile_loads = self._max_loads
         opts.enable_occlusion_culling = False
-        opts.enable_fog_culling = False    # fog would cull the far side of wide orthographic frames
+        opts.enable_fog_culling = False    # set per view in update_view: on for perspective, off for orthographic
         opts.preload_siblings = False      # fewer speculative imports on the main thread
         opts.forbid_holes = True           # keep parents until children are in
         # budget for prepare_in_main_thread work per update (ms); our mesh
@@ -845,7 +879,7 @@ class CesiumNativeBackend:
         if self._tileset is None:
             return False
         try:
-            ov = _make_overlay(self._cs, spec)
+            ov = _make_overlay(self._cs, spec, self._asys)
         except Exception as exc:          # noqa: BLE001
             self.last_error = "overlay %s: %r" % (spec.get("uid"), exc)
             print("[3DTiles/native] " + self.last_error)
@@ -874,7 +908,7 @@ class CesiumNativeBackend:
         try:
             sel = self._cs.tiles.selection
             exc = sel.RasterizedPolygonsTileExcluder
-            made = {s["uid"]: exc(_make_overlay(self._cs, s)) for s in specs}
+            made = {s["uid"]: exc(_make_overlay(self._cs, s, self._asys)) for s in specs}
             joined = [made.pop(s["uid"]) for s in specs if s.get("and")]
             if boxes or joined:
                 made["boxes"] = _volume_excluder(sel.ITileExcluder, boxes, mode, joined)
@@ -920,6 +954,14 @@ class CesiumNativeBackend:
         if self._tileset is None:
             return NativeViewResult([], [], {})
         sel = self._cs.tiles.selection
+        # cesium-native has no horizon culling: an infinite frustum looks through the Earth, and tiles thousands
+        # of km away on the other side were selected (New York from Paris, in a tileset of tilesets). Its fog
+        # culling drops what is beyond about 135 km near the ground, farther higher up: on for perspective views.
+        # Wide orthographic frames keep it off (it cut their far side).
+        fog = ortho is None and not any(getattr(v, "ortho_extents", None) for v in (extra or ()))
+        if fog != self._fog:
+            self._tileset.options.enable_fog_culling = fog
+            self._fog = fog
         specs = [(position_ecef, direction_ecef, up_ecef, viewport_w, viewport_h, hfov, vfov, ortho, faces)]
         for v in extra or ():
             specs.append((v.position, v.direction, v.up, v.viewport_width, v.viewport_height, v.fov_x, v.fov_y,

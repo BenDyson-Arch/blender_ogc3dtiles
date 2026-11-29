@@ -59,6 +59,7 @@ from ..tileset.traversal import (
 )
 
 SELECTION_MAX_AGE_S = 0.5
+PENDING_SEL_S = 0.1         # while tiles load: at most this long between cesium-native updates
 EVICT_PERIOD_S = 2.0
 EVICT_GRACE_S = 10.0       # never evict something the traversal wanted recently
 RETRY_AFTER_S = 5.0
@@ -335,13 +336,14 @@ def _overlay_specs(item, only=None) -> list:
             continue
         if not ov.uid:
             ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
-            from .. import scatter
-            scatter.reset()                         # its scatter settings are keyed by this id
+            from .. import scatter, water
+            scatter.reset()                         # its scatter and water settings are keyed by this id
+            water.reset()
         specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url, "key": ov.key,
                       "layer": ov.layer, "style": ov.style, "matrix_set": ov.matrix_set,
                       "image_format": ov.image_format, "min_level": ov.min_level,
                       "max_level": ov.max_level,
-                      "detail_px": ov.detail_px if ov.use_own_detail else item.overlay_detail_px})
+                      "detail_px": item.overlay_detail_px})
     return specs
 
 
@@ -1450,11 +1452,16 @@ def _teardown_stream(st, remove_objects: bool):
     if dm:
         dm.cancel_all()
     b = st.get("backend")
+    freed = []
     if b is not None and st.get("mode") == "native":
         try:
             b.teardown()
-        except Exception:
-            pass
+        except Exception as e:                       # noqa: BLE001
+            print(f"[3DTiles] stream teardown: {e}")
+        try:                                         # its overlay images: nobody reads these events after this
+            freed = [ev[1] for ev in b.pop_overlay_events() if ev[0] == "free"]
+        except Exception:                            # noqa: BLE001
+            freed = []
     st["backend"] = None
     from .. import dataset_empties
     try:
@@ -1471,6 +1478,9 @@ def _teardown_stream(st, remove_objects: bool):
         dataset_empties.save(bpy.context.scene, st)
         remove_tiles([(rec.holder, rec.data) for rec in st["tiles"].values()],
                      extra_objects=[root, *dataset_empties.empties(st)])
+        doomed = [im for im in (bpy.data.images.get(n) for n in freed) if im is not None and im.users == 0]
+        if doomed:                                   # overlay rasters stayed in memory after every restart
+            bpy.data.batch_remove(doomed)
         st.pop("datasets", None)
         st["tiles"].clear()
         from .. import clip_nodes
@@ -1632,6 +1642,8 @@ class OGC3D_OT_ModalStream(Operator):
         if not props.is_streaming:
             self._finish(context)
             return {"FINISHED"}
+        if event.type == "TIMER" and bpy.app.is_job_running("RENDER"):
+            return {"PASS_THROUGH"}     # F12: _render_handoff_tick streams for the frame; nothing changes while it renders
         if event.type == "TIMER":
             try:
                 changed = stream_tick(context)
@@ -2203,7 +2215,8 @@ def _tick_native(scene, props, st, now) -> bool:
 
     batch = []
     live = st.setdefault("live", {})
-    for key in backend.pop_freed():
+    freed_now = backend.pop_freed()
+    for key in freed_now:
         # a tile freed and loaded again in the same update is rebuilt (inside
         # backend.tick) before we get here: this free is for the object that
         # _build_native_tile already replaced, the record is the new one
@@ -2227,9 +2240,13 @@ def _tick_native(scene, props, st, now) -> bool:
 
     # tiles that arrived before the origin was known (queued by the backend)
     imported = 0
+    later = []
+    gone = set(freed_now)
     for rt in backend.pop_ready():
+        if rt.key in gone:                           # freed while it waited: building it would leave an orphan
+            continue
         if imported >= max(1, props.imports_per_tick):
-            backend.push_back_ready(rt)
+            later.append(rt)
             continue
         try:
             _build_native_tile(scene, props, st, rt)
@@ -2239,6 +2256,8 @@ def _tick_native(scene, props, st, now) -> bool:
             print(f"[3DTiles] tile build failed for {rt.key}: {e}")
         imported += 1
         changed = True
+    for rt in reversed(later):                       # back at the front, in their order
+        backend.push_back_ready(rt)
     if st.pop("dirty", False):
         changed = True
 
@@ -2255,8 +2274,11 @@ def _tick_native(scene, props, st, now) -> bool:
                                                                         st.get("coll") or ""))
             st["offsets_t"], st["offsets_read"] = t_now, (offsets, (off_sig, hidden), hidden)
         offsets, off_sig, hidden = st["offsets_read"]
+    # cesium-native finishes loaded tiles and starts the next downloads only inside update_view: with tiles
+    # pending and a still view, a tick that built nothing left them waiting up to SELECTION_MAX_AGE_S
     need = (view.signature != st["last_sig"] or changed or off_sig != st.get("offsets_sig", ())
-            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S)
+            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S
+            or (st.get("pending", 0) > 0 and now - st["last_sel_t"] > PENDING_SEL_S))
     if need:
         st["offsets_sig"] = off_sig
         res = backend.update_view(view.position, view.direction, view.up,
@@ -2708,6 +2730,8 @@ def _draw_overlays(b, it, st) -> None:
         ob.prop(ov, "kind", text="Type")
         if ov.kind in ("URL", "TMS", "WMTS", "WMS", "BING"):
             ob.prop(ov, "url", text="URL")
+        if ov.kind == "GEOJSON":
+            ob.prop(ov, "url", text="File or URL")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
         if ov.kind in ("ION", "BING", "GOOGLE"):
@@ -2724,25 +2748,10 @@ def _draw_overlays(b, it, st) -> None:
             r = ob.row(align=True)
             r.prop(ov, "min_level", text="Min level")
             r.prop(ov, "max_level", text="Max level")
-        r = ob.row(align=True)
-        r.prop(ov, "use_own_detail", text="Own detail px")
-        sub = r.row(align=True)
-        sub.active = ov.use_own_detail
-        sub.prop(ov, "detail_px", text="")
         ob.prop(ov, "alpha", text="Opacity", slider=True)
-        sb = ob.box()
-        sb.prop(ov, "scatter", text="Scatter on a colour (mask)")
-        if ov.scatter:
-            col = sb.column(align=True)
-            r = col.row(align=True)
-            r.prop(ov, "scatter_color", text="")
-            r.prop(ov, "scatter_tolerance")
-            r = col.row(align=True)
-            r.prop(ov, "scatter_density")
-            r.prop(ov, "scatter_max")
-            r = col.row(align=True)
-            r.prop(ov, "scatter_object", text="")
-            r.prop(ov, "scatter_size")
+        ob.prop(ov, "water", text="Water surface where it shows (mask)")
+        from .. import scatter as _scatter
+        _scatter.draw(ob, ov)
         if st is not None and st.get("mode") == "python":
             ob.label(text="Overlays need the cesium-native backend", icon="INFO")
         elif st is not None:
@@ -2844,8 +2853,6 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
         layout = self.layout
         props = context.scene.ogc3dtiles
         layout.prop(props, "origin_mode", text="Mode")
-        if props.origin_mode == "AUTO":
-            layout.prop(props, "origin_reuse_km")
         if props.origin_mode == "SEARCH":
             row = layout.row(align=True)
             row.prop(props, "place_query", text="", icon="VIEWZOOM")
@@ -2909,7 +2916,7 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 row.prop(props, "tile_bounds_color", text="")
             row.prop(props, "tile_bounds_width", text="Width")
             row.prop(props, "tile_bounds_depth", text="", icon="HIDE_ON")
-        sub_h, sub = layout.panel("ogc3d_lod_cache", default_closed=False)
+        sub_h, sub = layout.panel("ogc3d_lod_cache", default_closed=True)
         sub_h.label(text="Cache")
         if sub:
             if _python_backend_in_use(context):     # the pure Python traversal only

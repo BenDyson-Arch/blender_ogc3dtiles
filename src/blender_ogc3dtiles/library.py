@@ -37,8 +37,11 @@ VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
                "max_sse", "use_overlays", "agg_params", "overlay_detail_px")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
-                  "image_format", "min_level", "max_level", "detail_px", "use_own_detail", "enabled", "alpha",
-                  "scatter", "scatter_color", "scatter_tolerance", "scatter_density", "scatter_max", "scatter_size")
+                  "image_format", "min_level", "max_level", "enabled", "alpha", "water")
+SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size")
+# entries saved with one scatter colour per overlay (before classes): their keys, as class fields
+_OLD_SCATTER = {"scatter_color": "color", "scatter_tolerance": "tolerance", "scatter_density": "density",
+                "scatter_max": "max_per_tile", "scatter_size": "size"}
 
 
 BUILTIN_OVERLAYS = (
@@ -136,8 +139,26 @@ def apply_overlay(ov, entry: dict) -> None:
     for f in OVERLAY_FIELDS:
         if f in entry:
             setattr(ov, f, entry[f])
-    if "use_own_detail" not in entry and "detail_px" in entry and float(entry["detail_px"]) != 4.0:
-        ov.use_own_detail = True            # saved before the tileset had its own Raster detail px
+    classes = getattr(ov, "scatter_classes", None)
+    if classes is not None:                 # the classes before the flag: ticking Scatter adds a default class
+        rows = entry.get("scatter_classes")
+        if rows is None and any(k in entry for k in _OLD_SCATTER):
+            rows = [{new: entry[old] for old, new in _OLD_SCATTER.items() if old in entry}]
+        classes.clear()
+        for row in rows or ():
+            c = classes.add()
+            for f in SCATTER_CLASS_FIELDS:
+                if f in row:
+                    setattr(c, f, row[f])
+    if "scatter" in entry:
+        ov.scatter = bool(entry["scatter"])
+
+
+def old_overlay_detail(entry: dict):
+    """Entries saved when each overlay had its own Raster detail px: the finest of those (the tileset now has
+    one), or None."""
+    vals = [float(o["detail_px"]) for o in entry.get("overlays", []) if isinstance(o, dict) and "detail_px" in o]
+    return min(vals) if vals else None
 
 
 def read_all(paths) -> list:
@@ -161,8 +182,14 @@ def entry_from_item(item) -> dict:
     e = {f: getattr(item, f) for f in ITEM_FIELDS if hasattr(item, f)}
     def plain(v):                           # colours are bpy arrays: lists for JSON
         return v if isinstance(v, (str, int, float, bool)) or v is None else [float(x) for x in v]
-    e["overlays"] = [{f: plain(getattr(o, f)) for f in OVERLAY_FIELDS if hasattr(o, f)}
-                     for o in getattr(item, "overlays", [])]
+    e["overlays"] = []
+    for o in getattr(item, "overlays", []):
+        oe = {f: plain(getattr(o, f)) for f in OVERLAY_FIELDS if hasattr(o, f)}
+        if hasattr(o, "scatter"):
+            oe["scatter"] = bool(o.scatter)
+            oe["scatter_classes"] = [{f: plain(getattr(c, f)) for f in SCATTER_CLASS_FIELDS}
+                                     for c in o.scatter_classes]
+        e["overlays"].append(oe)
     return e
 
 
@@ -172,6 +199,8 @@ def apply_entry(item, entry: dict, add_overlay=None) -> None:
     for f in ITEM_FIELDS:
         if f in entry:
             setattr(item, f, entry[f])
+    if "overlay_detail_px" not in entry and old_overlay_detail(entry) is not None:
+        item.overlay_detail_px = old_overlay_detail(entry)
     if add_overlay is None:
         return
     for oe in entry.get("overlays", []):

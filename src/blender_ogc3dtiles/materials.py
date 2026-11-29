@@ -500,7 +500,7 @@ def _albedo_socket(mat):
     plain RGB from the Principled base colour."""
     nt = mat.node_tree
     for n in nt.nodes:
-        if n.type == "TEX_IMAGE" and n.image is not None:
+        if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith("OGC3D Tile Map"):
             return n.outputs["Color"], (n.outputs["Alpha"] if n.image.alpha_mode != "NONE" else None)
     bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
     if bsdf is not None:                # point clouds: the colour lookup linked to the surface (or to the light)

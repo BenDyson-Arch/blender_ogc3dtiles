@@ -21,11 +21,37 @@ main branch and not in a release zip yet.
   with nothing new to show; it now asks only when the status line changes. Point sizes, the beauty compositor
   sliders and point materials loaded from a file are written only when their value changes: each write made
   Blender evaluate the tiles again.
-- **Scatter on a colour** (beta): an overlay can be a mask, and every tile it reaches gets objects where it
-  shows one colour, as trees on the forest of a land-cover map. Tiles streamed later get them too. See
-  [Raster overlays](/features/raster-overlays#scatter-on-a-colour).
-- **Raster detail px for the whole tileset**, above the overlay list. An overlay can keep its own with *Own
-  detail px*; library entries saved with another value than 4 keep theirs.
+- **Far datasets no longer load through the Earth.** cesium-native has no horizon culling, and its fog culling
+  was off: a view looking down at an angle from Paris selected New York and Fort Ticonderoga in the Iconem
+  tileset of tilesets, 5,600 km away on the other side of the globe. Fog culling (beyond about 135 km near the
+  ground) is now on for perspective views; orthographic frames keep it off.
+- **Water surface from a mask** (beta): an overlay can mark water, and the tiles get the shared *OGC3D Water*
+  group (waves, IOR 1.33) where its alpha is 1, also at Opacity 0. See
+  [Raster overlays](/features/raster-overlays#water-from-vector-data).
+- **GeoJSON overlays**: a GeoJSON file or URL drawn into imagery by cesium-native, polygons filled, as a mask
+  for water, scatter classes or buildings.
+- **Normal, metallic-roughness and emissive maps** of glTF materials are wired, and tiles with the same maps
+  share a material template.
+- **Bugs and work done for nothing, found by a sweep:**
+  - a saved .blend said it was streaming when reopened (Start answered "Already streaming", point sizes no longer
+    followed the view);
+  - with tiles loading and the view still, cesium-native's load queue waited up to 0.5 s at each step: it now
+    moves every 0.1 s while tiles are pending;
+  - terrain blending skipped a tile that was freed and loaded again under the same name;
+  - overlay images stayed in memory after a restart or a removed tileset;
+  - following a camera evaluated the whole scene at every step, 20 times a second;
+  - the streaming loop kept stepping during F12 renders;
+  - property-texture images stayed after their tile, and both they and the terrain blending coverage were
+    packed (encoded) at every build: now on save only;
+  - opening a sidebar section made the next tiles skip their material template;
+  - the Globe rewrote a property at every step.
+- **Sidebar:** Cache folded by default; *Reuse within* moved to Globe Navigation, shown while it is active.
+- **Scatter on colours** (beta): an overlay can be a mask, and every tile it reaches gets objects where it
+  shows the colour of a class: trees on the forest of a land-cover map, shrubs on its rangeland. Each class has
+  its colour, object, density and size. The mask can stay hidden (Opacity 0) under an aerial overlay. Tiles
+  streamed later get them too. See [Raster overlays](/features/raster-overlays#scatter-on-colours).
+- **Raster detail px for the whole tileset**, above the overlay list, for all its overlays. Library entries
+  saved with one value per overlay take the finest of them.
 - **KTX2 textures with mipmaps show again.** cesium-native hands every mip level over in one buffer, which
   the add-on refused, so such tiles (the Vestibolo of St Peter's, meshopt and KTX2) showed without texture.
   The full-size level is now taken.

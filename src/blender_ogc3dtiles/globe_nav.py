@@ -142,7 +142,8 @@ def sync_origin(scene, force: bool = False) -> bool:
     moved = old is not None and (abs(old[0] - cur[0]) > 1e-9 or abs(old[1] - cur[1]) > 1e-9 or abs(old[2] - cur[2]) > 1e-4)
     G0 = _np(g.matrix_world)
     if not ((moved or force) and not np.allclose(G0, np.eye(4), rtol=0.0, atol=1e-9)):
-        g[ORIGIN_MARK] = list(cur)
+        if old != cur:                               # called every tick: write only a change
+            g[ORIGIN_MARK] = list(cur)
         return False
     ref = old if old is not None else cur
     geo = not (_local_frame(ref) or _local_frame(cur))
@@ -1111,6 +1112,9 @@ class OGC3D_PT_GlobeNav(Panel):
         layout.operator("ogc3dtiles.globe_nav", text="Stop Globe Navigation" if on else "Globe Navigation",
                         icon="PAUSE" if on else "WORLD", depress=on)
         layout.operator("ogc3dtiles.globe_frame_selected", icon="ZOOM_SELECTED")
+        props = context.scene.ogc3dtiles
+        if on and props.origin_mode == "AUTO":        # flying to another site: a start there keeps this origin
+            layout.prop(props, "origin_reuse_km")
         g = globe()
         if g is None:
             layout.label(text="Makes an Empty that carries every tileset", icon="INFO")

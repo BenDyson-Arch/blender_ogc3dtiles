@@ -630,6 +630,18 @@ def extract_mesh_payload(cs, model, read_metadata=False):
 
     images = {}
     materials = []
+
+    def _src(ti):
+        """The image index of a texture info, its pixels prepared once per image; None without one."""
+        if ti is None or not (0 <= ti.index < len(model.textures)):
+            return None
+        src = model.textures[ti.index].source
+        if src is None or not (0 <= src < len(model.images)):
+            return None
+        if src not in images:
+            images[src] = _image_payload(cs, model, src)
+        return src if images[src] is not None else None
+
     for mi, slot in sorted(mats_used.items(), key=lambda kv: kv[1]):
         m = {"name": f"mat_{mi}", "base_color": (0.8, 0.8, 0.8, 1.0), "image": None,
              "double_sided": True, "unlit": False}
@@ -645,13 +657,23 @@ def extract_mesh_payload(cs, model, read_metadata=False):
             if pbr is not None:
                 bc = list(pbr.base_color_factor) if pbr.base_color_factor else [1, 1, 1, 1]
                 m["base_color"] = tuple(float(v) for v in (bc + [1, 1, 1, 1])[:4])
-                ti = pbr.base_color_texture
-                if ti is not None and 0 <= ti.index < len(model.textures):
-                    src = model.textures[ti.index].source
-                    if src is not None and 0 <= src < len(model.images):
-                        if src not in images:
-                            images[src] = _image_payload(cs, model, src)
-                        m["image"] = src if images[src] is not None else None
+                m["image"] = _src(pbr.base_color_texture)
+                mr = _src(pbr.metallic_roughness_texture)
+                if mr is not None:              # roughness in G, metallic in B (glTF)
+                    m["mr"] = mr
+                    m["metallic"] = float(pbr.metallic_factor if pbr.metallic_factor is not None else 1.0)
+                    m["roughness"] = float(pbr.roughness_factor if pbr.roughness_factor is not None else 1.0)
+            # maps beyond the base colour (scans so far are albedo only; textured models are not)
+            nti = gm.normal_texture
+            n_src = _src(nti)
+            if n_src is not None:
+                m["normal"] = n_src
+                m["normal_scale"] = float(nti.scale if nti.scale is not None else 1.0)
+            e_src = _src(gm.emissive_texture)
+            if e_src is not None:
+                ef = list(gm.emissive_factor) if gm.emissive_factor else [1.0, 1.0, 1.0]
+                m["emissive"] = e_src
+                m["emissive_factor"] = tuple(float(v) for v in (ef + [1.0, 1.0, 1.0])[:3])
         materials.append(m)
 
     splats = all_points and all_splats and bool(splat_rot)
