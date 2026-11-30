@@ -193,8 +193,75 @@ triangle tile, Blender 5.3, numpy 2.3:
 The add-on now hands every integer array over as `intc` (`io.c_buf`): corner indices, material indices,
 feature ids and integer properties, and the arrays it reads back. The mesh of that 20,000 triangle tile, built
 by `build_tile_from_payload`: 5.4 to 6.0 ms before, 3.2 to 3.4 ms after. Linux and macOS were not affected.
-What remains of the mesh is mostly the faces' `loop_start` (0.85 ms, set through a per-element path whatever the
-array) and the edges (0.8 ms).
+
+The same check makes **unsigned** properties want format `I`, on every platform: a property declared
+`PROP_UNSIGNED` in Blender's RNA only takes the fast path from `np.uintc`. `polygons.loop_start` (the index of
+each face's first corner) is one; `edges.vertices`, `loops.vertex_index` and `loop_triangles.vertices` too.
+Same 20,000 triangles:
+
+| Property | Signed `i` or `l` | Unsigned `I` |
+|---|---|---|
+| `polygons.loop_start`, written | 0.90 ms | 0.006 ms |
+| `edges.vertices`, read | 2.9 ms | 0.007 ms |
+| `loops.vertex_index`, read | 4.9 ms | 1.8 ms |
+| `loop_triangles.vertices`, read | 7.1 ms | 2.1 ms |
+
+The add-on uses `np.uintc` for those (`loop_start` at each build, the triangles read for terrain blending, color
+correction and phases). Blender's `foreach_compat_buffer` (`bpy_rna.cc`) compares the format letter alone; its
+array-property path (`foreach_set` on an array such as image pixels) already accepts `l` when it is 4 bytes.
+
+## A tile's build, step by step
+
+Each step of `build_tile_from_payload` timed in a window (Blender 5.3, Material Preview, Max SSE 8), the view
+stepping closer every 40 s; `io.BUILD_PROFILE` keeps them when set to a list. Means in ms per tile:
+
+| Step | Google, Rome (3,520 tiles, 2,750 triangles) | San Pietro interior mesh (230 tiles, 8,600 triangles) | Geghard, Sacré-Cœur points (32 and 49 tiles, 5,000 points) |
+|---|---|---|---|
+| Positions, corners, faces, material index, UVs | 0.34 | 0.46 | 0.13 to 0.15 |
+| Edges and update | 0.24 | 0.88 | 0.01 |
+| Checks of the arrays | 0.29 | 0.29 | 0.08 |
+| Normals | 0.12 | 0.58 | |
+| Material (copy of the template, its image) | 1.11 | 0.87 | 1.0 (no template for points) |
+| Image | 1.61 | 0.52 | |
+| Object, link, matrix | 0.14 | 0.14 | 0.11 to 0.13 |
+| Point modifier | | | 0.76 to 1.17 (median 0.1) |
+| Scene settings (hooks, X-ray) | 0.09 | 0.16 | 0.69 to 0.75 |
+| Hide | 0.45 | 0.09 | 0.05 |
+| **Whole build** | **4.4** | **4.0** | **3.0 to 3.4** |
+
+The mesh is now the smaller part on Google tiles: their image and material are two thirds of the build, and
+both grow as the scene fills. Per tile, from the first view to the closest: image 0.95 to 2.26 ms, material
+0.74 to 1.47 ms.
+
+That growth is Blender walking every material of the file. With 3,000 materials in the file, against none
+(background Blender, the bare calls):
+
+| Call | Empty file | 3,000 materials |
+|---|---|---|
+| `image.source = "FILE"` | 0.002 ms | 0.48 ms |
+| `image.alpha_mode = ...` | 0.001 ms | 0.28 ms |
+| Image Texture node `.image = ...` | 0.02 ms | 0.23 ms |
+
+With 3,000 images, objects or meshes instead the calls stay flat; with tile materials holding real nodes they
+cost more (1.7 ms for an image made the add-on's way). The add-on no longer writes `alpha_mode` for a JPEG or an
+opaque TIFF (no alpha to read), nor a colour space an overlay image already has. Making the image with
+`bpy.data.images.load` from a file the load thread wrote avoided the walk (0.3 ms) but a file read right after
+it is written took 10 to 12 ms, the antivirus scanning it: not kept.
+
+Other leads measured and dropped:
+
+- **Edges computed in a load thread** and handed over: 13 ms against 7.2 for a 20,000 triangle mesh; Blender
+  computes them in under 1 ms.
+- **The array checks** (0.3 ms on average, over 0.5 ms on a tenth of the tiles) are a few numpy tests; on
+  Google tiles they never sent a mesh to `validate()`. Their slow cases are the main thread waiting for Python's
+  lock, held by the load threads. A shorter switch interval (0.5 ms instead of 5) halved that wait but made the
+  whole build slower.
+- **Solid shading while the view moves:** with 1,017 tiles a Material Preview frame took 146 ms and a Solid one
+  with Texture colour 74 ms, but the first Material Preview frame after switching back took 2 s.
+- **Hiding a tile before it is linked** only moved the cost to the link.
+
+Gaussian splats (San Pietro interior, SPZ) were not measured: the window stopped advancing a second after the
+first tiles, twice, in this test.
 
 What that says about the ways out:
 

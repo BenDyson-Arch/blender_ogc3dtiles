@@ -20,6 +20,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import time
 import os
 import queue
 import struct
@@ -537,13 +538,17 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
 # ── Direct mesh construction (cesium-native payloads) ────────────────────────
 
 def _image_from_payload(ip: dict, key: str):
-    """bpy Image from packed file bytes (same recipe as Blender's glTF importer)."""
+    """bpy Image from packed file bytes (the glTF importer's recipe). Its ``source`` and ``alpha_mode`` writes
+    each walk every material of the file (Blender 5.3: 0.5 and 0.3 ms with 3,000 tile materials, more with
+    their real nodes), so ``alpha_mode`` is written only for a PNG: a JPEG has no alpha, and the TIFFs made
+    from decoded pixels are opaque."""
     name = f"{ip.get('name') or 'tex'}_{abs(hash(key)) % 10_000_000}"[:60]
     img = bpy.data.images.new(name, 8, 8)
     data = ip["data"]
     img.pack(data=data, data_len=len(data))
     img.source = "FILE"
-    img.alpha_mode = "CHANNEL_PACKED"
+    if ip.get("ext") not in ("jpg", "tif"):
+        img.alpha_mode = "CHANNEL_PACKED"
     return img
 
 
@@ -1101,7 +1106,8 @@ def c_buf(values):
     """An array as Blender's ``foreach_set`` / ``foreach_get`` take it without a copy: contiguous, and 32-bit
     integers typed as C ``int``. On Windows numpy's int32 reports itself as a C ``long`` (buffer format ``l``),
     which Blender does not recognise: it then reads the array one element at a time. A 20,000 triangle tile's
-    corner indices took 2.5 ms that way, 0.008 ms typed as ``int`` (Blender 5.3)."""
+    corner indices took 2.5 ms that way, 0.008 ms typed as ``int`` (Blender 5.3). For signed attributes; a
+    property declared unsigned in RNA (``loop_start``, ``edges.vertices``...) wants ``np.uintc`` (format ``I``)."""
     import numpy as np
     a = np.ascontiguousarray(values)
     if a.dtype.kind in "iu" and a.dtype.itemsize == 4 and a.dtype.char != "i":
@@ -1119,6 +1125,27 @@ def _fill(me, attribute: str, field: str, values, slow) -> None:
         slow()
 
 
+BUILD_PROFILE = None        # a list: each tile built appends its sizes and the time of each step (measurements)
+
+
+class _Laps:
+    """Times the steps of one tile build into BUILD_PROFILE: lap(name) closes the step that name ends."""
+    __slots__ = ("t", "rec")
+
+    def __init__(self, rec):
+        self.rec = rec
+        self.t = time.perf_counter()
+
+    def __call__(self, name):
+        t = time.perf_counter()
+        self.rec[name] = self.rec.get(name, 0.0) + (t - self.t) * 1e3
+        self.t = t
+
+
+def _no_lap(_name):
+    pass
+
+
 def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                             root: bpy.types.Object, matrix_rows, hidden: bool = True,
                             coll: Optional[bpy.types.Collection] = None,
@@ -1133,15 +1160,26 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
     F = c_buf(np.asarray(payload["faces"], dtype=np.int32))
     n_v, n_f = len(V), len(F)
+    rec = None
+    if BUILD_PROFILE is not None:
+        rec = {"verts": n_v, "tris": n_f, "kind": "splats" if payload.get("splats") else (
+            "points" if payload.get("points") else "mesh"), "image_kb": sum(
+            len(im.get("data") or b"") for im in (payload.get("images") or {}).values() if isinstance(im, dict)) // 1024}
+        BUILD_PROFILE.append(rec)
+    lap = _Laps(rec) if rec is not None else _no_lap
     me = bpy.data.meshes.new(_short_name(key))
     me.vertices.add(n_v)
     _fill(me, "position", "vector", V.ravel(), lambda: me.vertices.foreach_set("co", V.ravel()))
     data_names = [me.name]
+    lap("positions")
     if n_f:
         me.loops.add(n_f * 3)
         _fill(me, ".corner_vert", "value", F.ravel(), lambda: me.loops.foreach_set("vertex_index", F.ravel()))
+        lap("corners")
         me.polygons.add(n_f)
-        me.polygons.foreach_set("loop_start", np.arange(0, n_f * 3, 3, dtype=np.intc))
+        # loop_start is unsigned in RNA: only a buffer of format I takes the fast path (0.006 ms instead of 0.9)
+        me.polygons.foreach_set("loop_start", np.arange(0, n_f * 3, 3, dtype=np.uintc))
+        lap("faces")
         fm = payload.get("face_mat")
         if fm is not None and len(fm) == n_f:
             fm = c_buf(np.asarray(fm, dtype=np.int32))
@@ -1154,6 +1192,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             me.shade_smooth()                   # no sharp faces: nothing to write
         except Exception:                       # noqa: BLE001
             me.polygons.foreach_set("use_smooth", np.ones(n_f, dtype=bool))
+        lap("material index, smooth")
         uvs = payload.get("uvs")
         if uvs is not None and len(uvs) == n_f * 3:
             uv_layer = me.uv_layers.new(name="UVMap", do_init=False)
@@ -1165,13 +1204,19 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             layer = me.uv_layers.new(name=f"{OVERLAY_UV_PREFIX}{tid}", do_init=False)
             flat = np.ascontiguousarray(ouv, dtype=np.float32).ravel()
             _fill(me, layer.name, "vector", flat, lambda layer=layer, flat=flat: layer.data.foreach_set("uv", flat))
+        lap("UVs")
     me.update(calc_edges=True)
+    lap("edges, update")
     # validate() walks the whole mesh, 0.9 ms on the average tile, to find what three array tests tell: an
     # index out of range, a coordinate that is not a number, a triangle using a vertex twice
     sound = n_f > 0 and bool(np.isfinite(V).all()) and int(F.min()) >= 0 and int(F.max()) < n_v and not bool(
         ((F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])).any())
     if not sound:
         me.validate(verbose=False)
+        if rec is not None:
+            rec["unsound"] = ("no faces" if not n_f else "not finite" if not np.isfinite(V).all() else
+                              "index range" if int(F.min()) < 0 or int(F.max()) >= n_v else "degenerate")
+    lap("checks")
     nrm = payload.get("normals")
     if n_f and nrm is not None and len(nrm) == n_v:
         _set_vertex_normals(me, nrm)
@@ -1184,6 +1229,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             me.set_sharp_from_angle(angle=float(np.radians(SKIRT_SHARP_DEG)))
         except Exception:                       # noqa: BLE001
             pass
+    lap("normals")
     if not n_f and payload.get("points") and nrm is not None and len(nrm) == n_v:
         try:                                    # oriented disc splats
             na = me.attributes.new(NORMAL_ATTR, "FLOAT_VECTOR", "POINT")
@@ -1212,6 +1258,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         kind = "INT" if values.dtype.kind == "i" else "FLOAT"
         me.attributes.new(name, kind, "POINT").data.foreach_set("value", c_buf(values))
 
+    lap("point, splat, colour, feature attributes")
     # colorless points still take imagery or a metadata ramp
     point_source = bool(overlay_points or payload.get("vertex_columns"))
 
@@ -1225,9 +1272,11 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             ck = (key, ii)
             img = image_cache.get(ck)
             if img is None:
+                lap("material")
                 img = _image_from_payload(images[ii], key)
                 image_cache[ck] = img
                 data_names.append(img.name)
+                lap("image")
         maps = {}
         for kind in EXTRA_MAPS:                     # normal, metallic-roughness, emissive: data, not colour
             ji = mp.get(kind)
@@ -1254,6 +1303,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
 
     if payload.get("texels"):
         _add_texels(me, payload, scene)
+    lap("material")
     obj = bpy.data.objects.new(_short_name(key), me)
     obj["tile_url"] = key
     obj[SINGLE_PROP] = True
@@ -1266,6 +1316,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
     obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
+    lap("object, link, matrix")
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
         _add_splats_modifier(obj)
@@ -1276,6 +1327,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         obj["point_radius_auto"] = min(max(0.6 * spacing, 0.01), 2.0) if spacing > 0 else 0.05
         _add_points_modifier(obj, point_radius_for(scene, payload),
                              getattr(scene.ogc3dtiles, "point_display", "POINTS"))
+    lap("point / splat modifier")
     if getattr(scene.ogc3dtiles, "auto_relight", False) and not obj.get("splats"):
         from ..materials import apply_relight
         for m in me.materials:
@@ -1283,9 +1335,11 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     _new_tile_hooks(scene, [obj], list(me.materials))
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
+    lap("scene settings on the tile")
     obj.hide_viewport = hidden
     obj.hide_render = hidden
     obj.select_set(False)
+    lap("hide")
     return obj.name, data_names
 
 

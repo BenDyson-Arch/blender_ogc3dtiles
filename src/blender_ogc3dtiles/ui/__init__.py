@@ -3162,7 +3162,6 @@ class OGC3D_PT_MetadataPanel(_OGC3DSidebar, Panel):
     bl_idname = "OGC3D_PT_metadata"
     bl_order = 5
     bl_ui_units_x = 17
-    bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
         self.layout.label(text="", icon="PRESET")

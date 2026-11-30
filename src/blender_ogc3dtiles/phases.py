@@ -55,7 +55,7 @@ def _strokes(obj):
     mesh = obj.data
     verts = np.zeros(len(mesh.vertices) * 3, np.float32)
     mesh.vertices.foreach_get("co", verts)
-    edges = np.zeros(len(mesh.edges) * 2, np.intc)
+    edges = np.zeros(len(mesh.edges) * 2, np.uintc)   # unsigned in RNA: the fast path
     mesh.edges.foreach_get("vertices", edges)
     world = np.array(obj.matrix_world)
     return verts.reshape(-1, 3).astype(np.float64) @ world[:3, :3].T + world[:3, 3], edges.reshape(-1, 2)

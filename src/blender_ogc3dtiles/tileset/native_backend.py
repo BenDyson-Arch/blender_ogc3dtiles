@@ -411,7 +411,8 @@ class _GlbPreparer:
             img = bpy.data.images.new(name, 8, 8)
             img.pack(data=data, data_len=len(data))     # packed: survives save / reload of the .blend
             img.source = "FILE"
-            img.colorspace_settings.name = "sRGB"
+            if img.colorspace_settings.name != "sRGB":  # an 8-bit TIFF is read as sRGB already; each write
+                img.colorspace_settings.name = "sRGB"   # walks every material of the file
             return {"image": img.name}
         except Exception as exc:          # noqa: BLE001
             print("[3DTiles/native] raster image failed: %r" % (exc,))

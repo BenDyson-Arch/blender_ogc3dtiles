@@ -733,4 +733,32 @@ def finalize_payload(payload):
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
+    _drop_degenerate(payload)
     return payload
+
+
+def _drop_degenerate(payload) -> None:
+    """Triangles that use a vertex twice, dropped here in the load thread with their corners' UVs and their
+    material slot. Otherwise the build's checks send the whole mesh to Blender's ``validate()`` on the main
+    thread (about 1 ms on an average tile). Google Photorealistic tiles have none."""
+    F = payload.get("faces")
+    if F is None or not len(F) or payload.get("points"):
+        return
+    F = np.asarray(F)
+    bad = (F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])
+    if not bad.any():
+        return
+    keep = ~bad
+    n_f = len(F)
+    payload["faces"] = np.ascontiguousarray(F[keep])
+    fm = payload.get("face_mat")
+    if fm is not None and len(fm) == n_f:
+        payload["face_mat"] = np.ascontiguousarray(np.asarray(fm)[keep])
+    corners = np.repeat(keep, 3)                     # per-corner arrays: three rows per triangle
+    uv = payload.get("uvs")
+    if uv is not None and len(uv) == n_f * 3:
+        payload["uvs"] = np.ascontiguousarray(np.asarray(uv)[corners])
+    ouv = payload.get("overlay_uvs")
+    if ouv:
+        payload["overlay_uvs"] = {tid: (np.ascontiguousarray(np.asarray(a)[corners]) if len(a) == n_f * 3 else a)
+                                  for tid, a in ouv.items()}
