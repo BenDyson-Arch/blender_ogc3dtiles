@@ -920,6 +920,14 @@ class TilesSceneProps(PropertyGroup):
                     "stays fluid; loading catches up once the view rests. 0 = no change",
         default=8.0, min=0.0, max=200.0,
     )
+    idle_batches: BoolProperty(
+        name="Longer steps while idle",
+        description="While nobody touches the mouse or the keys and the view is at rest, a step of the "
+                    "streaming loop builds tiles for as long as Blender took to update and redraw after "
+                    "the last ones (up to five times the Imports / tick budget): the view fills faster "
+                    "and updates about twice a second. Any mouse or key event brings the short steps back",
+        default=True,
+    )
     auto_relight: BoolProperty(
         name="Shared shader nodes",
         description="Put the shared 'OGC3D Relight' node group in every tile material, "

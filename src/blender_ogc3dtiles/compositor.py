@@ -81,8 +81,9 @@ def _tiles_extent(scene) -> float:
     lo = Vector((1e30, 1e30, 1e30))
     hi = -lo
     n = 0
+    from .io import tile_hidden
     for o in coll.all_objects:
-        if o.type != "MESH" or o.hide_viewport:
+        if o.type != "MESH" or tile_hidden(o):
             continue
         for c in o.bound_box:
             p = o.matrix_world @ Vector(c)

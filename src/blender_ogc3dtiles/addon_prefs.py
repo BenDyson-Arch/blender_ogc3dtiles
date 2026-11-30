@@ -209,6 +209,15 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "its tileset, and only takes its own image (about 3 ms less per tile). Off = build and "
                     "dress every material node by node, to compare or to work around a tile it gets wrong",
         default=True)
+    tile_pool: BoolProperty(
+        name="Tile pool, tiles hidden by the eye",
+        description="A plain textured mesh tile is written into an object, material and image made beforehand, "
+                    "a batch at a time, and a tile that is unloaded gives them back; tiles are hidden with the "
+                    "eye of the outliner instead of 'Disable in Viewports', and 'Disable in Renders' follows "
+                    "once the stream settles. Blender then updates the scene several times faster after each "
+                    "step of the stream. Off = a new object, material and image per tile, to compare or to "
+                    "work around a tile it gets wrong",
+        default=True)
     decoded_textures: BoolProperty(
         name="Decoded textures (faster first draw, more memory)",
         description="Hand Blender each JPEG texture as the pixels cesium-native already decoded, in a TIFF "
@@ -323,6 +332,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         body.prop(self, "traversal_backend", text="Backend")
         body.prop(self, "direct_mesh")
         body.prop(self, "material_templates")
+        body.prop(self, "tile_pool")
         body.prop(self, "decoded_textures")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")

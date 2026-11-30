@@ -1,0 +1,237 @@
+"""Tiles hidden by the eye, Disable in Renders written late, and tiles given back to the pool (io)."""
+import types
+
+import pytest
+
+from blender_ogc3dtiles import io
+
+
+class Obj:
+    """What io reads and writes of a Blender object."""
+
+    def __init__(self, name, layers=("vl",), modifiers=(), kind="MESH"):
+        self.name, self.type, self.modifiers = name, kind, list(modifiers)
+        self.hide_viewport = self.hide_render = False
+        self.layers, self.eye, self.props = set(layers), {}, {io.SINGLE_PROP: True}
+        self.parent, self.data = object(), None
+
+    def hide_get(self, view_layer=None):
+        if view_layer not in self.layers:
+            raise RuntimeError("not in the view layer")
+        return self.eye.get(view_layer, False)
+
+    def hide_set(self, state, view_layer=None):
+        self.hide_get(view_layer)
+        self.eye[view_layer] = bool(state)
+
+    def get(self, key, default=None):
+        return self.props.get(key, default)
+
+    def keys(self):
+        return list(self.props)
+
+    def __contains__(self, key):
+        return key in self.props
+
+    def __getitem__(self, key):
+        return self.props[key]
+
+    def __setitem__(self, key, value):
+        self.props[key] = value
+
+    def __delitem__(self, key):
+        del self.props[key]
+
+
+class Store(dict):
+    def get(self, name, default=None):          # bpy.data.objects.get: by the name the object has now
+        return next((o for o in self.values() if o.name == name), default)
+
+
+@pytest.fixture
+def scene(monkeypatch):
+    objs = Store()
+    monkeypatch.setattr(io.bpy, "data", types.SimpleNamespace(objects=objs), raising=False)
+    monkeypatch.setattr(io, "_layers", lambda: ["vl"])
+    monkeypatch.setattr(io, "FAST", {"pool": True, "eye": True})
+    monkeypatch.setattr(io, "_render_pending", {})
+    monkeypatch.setattr(io, "RENDER_NOW", [False])
+    monkeypatch.setattr(io, "REBUILD_DUE", [False])
+    monkeypatch.setattr(io, "_OBJECTS", {})
+    return objs
+
+
+def add(objs, *args, **kw):
+    o = Obj(*args, **kw)
+    objs[o.name] = o
+    return o
+
+
+def test_a_mesh_tile_is_hidden_by_the_eye_and_renders_follow_late(scene):
+    o = add(scene, "a")
+    io.set_tile_visible("a", False)
+    assert o.eye == {"vl": True} and not o.hide_viewport
+    assert not o.hide_render and io.render_visibility_pending() == 1    # kept for later
+    assert not io.REBUILD_DUE[0]                                        # nothing Blender rebuilds its relations for
+    assert io.flush_render_visibility() == 1 and o.hide_render
+    assert io.render_visibility_pending() == 0
+    io.set_tile_visible("a", True)
+    assert o.eye == {"vl": False} and not o.hide_viewport
+    assert io.render_visibility_pending() == 1 and o.hide_render        # shown in the viewport first
+    io.flush_render_visibility()
+    assert not o.hide_render
+
+
+def test_shown_again_before_the_flush_owes_nothing(scene):
+    o = add(scene, "a")
+    io.set_tile_visible("a", False)
+    io.set_tile_visible("a", True)
+    assert io.render_visibility_pending() == 0 and not o.hide_render
+
+
+def test_while_a_render_waits_hide_render_is_written_at_once(scene):
+    o = add(scene, "a")
+    io.RENDER_NOW[0] = True
+    io.set_tile_visible("a", False)
+    assert o.hide_render and o.eye == {"vl": True} and io.render_visibility_pending() == 0
+
+
+def test_objects_with_modifiers_keep_hide_viewport(scene):
+    o = add(scene, "points", modifiers=["Points"])
+    io.set_tile_visible("points", False)
+    assert o.hide_viewport and o.hide_render and o.eye.get("vl", False) is False
+    assert io.REBUILD_DUE[0] and io.render_visibility_pending() == 0
+    io.set_tile_visible("points", True)
+    assert not o.hide_viewport and not o.hide_render
+
+
+def test_a_tile_in_no_view_layer_is_hidden_the_old_way(scene):
+    o = add(scene, "a", layers=())
+    io.set_tile_visible("a", False)
+    assert o.hide_viewport and o.hide_render
+
+
+def test_a_tile_hidden_the_old_way_is_shown_whatever_hid_it(scene):
+    o = add(scene, "a")
+    o.hide_viewport = o.hide_render = True          # a file saved by an earlier version
+    io.set_tile_visible("a", True)
+    assert not o.hide_viewport and not o.hide_render and o.eye.get("vl", False) is False
+    o.modifiers.append("Geometry")                  # hidden by the eye, then given a modifier
+    o.eye["vl"] = True
+    io.set_tile_visible("a", True)
+    assert o.eye == {"vl": False} and not o.hide_viewport
+
+
+def test_every_view_layer_of_the_scene(scene, monkeypatch):
+    monkeypatch.setattr(io, "_layers", lambda: ["vl", "other"])
+    o = add(scene, "a", layers=("vl", "other"))
+    io.set_tile_visible("a", False)
+    assert o.eye == {"vl": True, "other": True}
+
+
+def test_preference_off_is_the_old_behaviour(scene):
+    io.FAST["eye"] = False
+    o = add(scene, "a")
+    io.set_tile_visible("a", False)
+    assert o.hide_viewport and o.hide_render and not o.eye.get("vl", False)
+
+
+def test_alt_h_is_undone(scene):
+    a, b = add(scene, "a"), add(scene, "b")
+    io.set_tile_visible("a", False)
+    io.set_tile_visible("b", False)
+    a.eye["vl"] = False                              # Alt+H
+    assert io.audit_hidden(["a", "b", "gone"]) == 1 and a.eye["vl"] and b.eye["vl"]
+    assert io.tile_hidden(a)
+
+
+# ── the pool ──────────────────────────────────────────────────────────────────
+class Coll(list):
+    def get(self, name, default=None):
+        return next((x for x in self if getattr(x, "name", None) == name), default)
+
+
+def pool_tile(objs, name, key, nodes=4, links=3):
+    img = types.SimpleNamespace(packed_file=object(), packed=[], freed=0)
+    img.pack = lambda data=None, data_len=0: img.packed.append(bytes(data))
+    img.buffers_free = lambda: setattr(img, "freed", img.freed + 1)
+    tex = types.SimpleNamespace(name=io.TILE_TEX, image=img)
+    nt = types.SimpleNamespace(nodes=Coll([tex] + [types.SimpleNamespace(name=f"n{i}") for i in range(nodes - 1)]),
+                               links=list(range(links)))
+    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False)
+    me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [])
+    me.clear_geometry = lambda: setattr(me, "cleared", me.cleared + 1)
+    o = add(objs, name)
+    o.data = me
+    o.props.update({"tile_url": "u/" + name, io.POOL_KEY: key, io.POOL_SIG: io._pool_signature(o, [mat])})
+    return o, me, mat, img
+
+
+@pytest.fixture
+def pool(scene, monkeypatch):
+    monkeypatch.setattr(io, "_toggle_sig", lambda _scene: 42)
+    monkeypatch.setattr(io, "MAT_TEMPLATES", {"root|42|10|": "OGC3D Template"})
+    monkeypatch.setattr(io, "_POOL", {})
+    return scene
+
+
+def test_a_tile_as_built_goes_back_to_the_pool(pool):
+    o, me, _mat, img = pool_tile(pool, "t1", "root|42|10|")
+    left = io.pool_recycle([("t1", ["m", "i", "mat"])], None)
+    assert left == []
+    assert me.cleared == 1 and img.freed == 1 and len(img.packed) == 1      # emptied: one pixel left
+    assert o.keys() == [io.POOL_PROP] and "tile_url" not in o                # no tool takes it for a tile
+    assert o.name.startswith(io.POOL_NAME + " ") and io._POOL["root|42|10|"] == [o.name]   # a name of its own
+    assert "t1" not in io._OBJECTS and io.tile_object("t1") is None                         # the tile's name is gone
+    assert o.eye == {"vl": True} and io.render_visibility_pending() == 0    # empty: nothing to render
+
+
+def test_a_tile_something_changed_is_deleted_as_before(pool):
+    key = "root|42|10|"
+    pool_tile(pool, "nodes", key)[2].node_tree.nodes.append(types.SimpleNamespace(name="overlay"))
+    pool_tile(pool, "modifier", key)[0].modifiers.append("Geometry")
+    pool_tile(pool, "old settings", "root|41|10|")
+    add(pool, "not from the pool")
+    records = [(n, []) for n in ("nodes", "modifier", "old settings", "not from the pool", "gone")]
+    assert io.pool_recycle(records, None) == records
+    assert io._POOL.get(key, []) == []
+
+
+def test_pool_off_deletes_everything(pool):
+    io.FAST["pool"] = False
+    pool_tile(pool, "t1", "root|42|10|")
+    assert io.pool_recycle([("t1", [])], None) == [("t1", [])]
+
+
+def test_the_pool_is_bounded(pool, monkeypatch):
+    monkeypatch.setattr(io, "POOL_MAX", 1)
+    pool_tile(pool, "t1", "root|42|10|")
+    pool_tile(pool, "t2", "root|42|10|")
+    assert io.pool_recycle([("t1", []), ("t2", [])], None) == [("t2", [])]
+
+
+def test_a_tile_with_two_materials_goes_back_when_both_templates_are_there(pool):
+    o, me, mat, img = pool_tile(pool, "t2", "root|42|10|\nroot|42|00|")
+    assert io.pool_recycle([("t2", [])], None) == [("t2", [])]           # the second key has no template
+    io.MAT_TEMPLATES["root|42|00|"] = "OGC3D Template.001"
+    me.materials.append(mat)
+    o[io.POOL_SIG] = io._pool_signature(o, me.materials)
+    assert io.pool_recycle([("t2", [])], None) == [] and img.freed == 2
+
+
+def test_objects_by_name_are_remembered_until_they_go(scene):
+    a = add(scene, "a")
+    assert io.tile_object("a") is a and io._OBJECTS == {"a": a}
+    del scene["a"]
+    assert io.tile_object("a") is a                  # still there for Blender: no second lookup
+    a.name = "renamed"                               # renamed: the name is looked up again, and is gone
+    assert io.tile_object("a") is None and "a" not in io._OBJECTS
+
+    class Gone:
+        @property
+        def name(self):
+            raise ReferenceError("StructRNA of type Object has been removed")
+    io._OBJECTS["b"] = Gone()
+    b = add(scene, "b")
+    assert io.tile_object("b") is b
+    assert io.tile_object("") is None
