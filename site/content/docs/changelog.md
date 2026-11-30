@@ -20,8 +20,11 @@ main branch and not in a release zip yet.
     rebuilds the relations of the whole scene after every step: its update takes 44 to 51 ms instead of 95 to
     100 (medians). A tile from the pool is named `tile 12`; its `tile_url` property says which tile it is.
   - *Tiles hidden by the eye.* Mesh tiles are hidden with the eye of the outliner instead of *Disable in
-    Viewports*; *Disable in Renders* follows a second after the stream settles, before a save, and at once
-    while a render waits for its tiles. Alt+H shows hidden tiles for two seconds at most.
+    Viewports*; *Disable in Renders* follows a second after the stream settles (five at most while it keeps
+    changing), before a save, and at once while a render waits for its tiles. Alt+H shows hidden tiles for two
+    seconds at most; at Stop and in a saved file hidden tiles go back to *Disable in Viewports*, so Alt+H leaves
+    them hidden. Tiles whose mesh, material or image you duplicated with Alt+D or Shift+D are deleted, not
+    reused.
     *Preferences > Developer > Tile pool* turns both off.
   - *Longer steps while idle* (Viewport Performance, on): while nobody touches the mouse or the keys and the
     view is at rest, a step builds for as long as Blender took to update and redraw after the last ones, up to

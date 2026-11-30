@@ -435,10 +435,13 @@ in a material.
   layer of the scene. Objects with modifiers (points, splats, shared geometry nodes) keep `hide_viewport`:
   hidden by the eye they stay evaluated, and their nodes follow the view. Renders do not look at the eye, so
   `hide_render` still follows each tile, but late: the changes are kept and written together when a step
-  rebuilds the relations anyway, after one second without a change, before a save, before a render started
-  from the main thread, at Stop, and at once while a render waits for its tiles. An F12 pressed while tiles
-  still change, with the render's wait for tiles off, can see flags up to a second old. Alt+H shows every
-  object hidden by the eye: the stream hides its tiles again within two seconds.
+  rebuilds the relations anyway, after one second without a change, five seconds after the oldest change
+  kept, before a save, before a render started from the main thread, at Stop, and at once while a render
+  waits for its tiles. An F12 pressed while tiles still change, with the render's wait for tiles off, can see
+  flags up to five seconds old (F12 runs its handlers on the render thread, where nothing can be written).
+  Alt+H shows every object hidden by the eye: the stream hides its tiles again within two seconds, and at
+  Stop and before a save the tiles hidden by the eye get *Disable in Viewports* back (one rebuild), since no
+  stream is there to undo Alt+H.
 - **A tile pool.** A plain textured mesh tile (materials from templates, one image each, up to four
   materials: 29 % of Google's tiles over Rome have two) is written into a pool object: an empty mesh, copies
   of the templates each with an image of its own, linked, parented and hidden, made a batch at a time (32 to

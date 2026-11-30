@@ -152,14 +152,14 @@ class Coll(list):
 
 
 def pool_tile(objs, name, key, nodes=4, links=3):
-    img = types.SimpleNamespace(packed_file=object(), packed=[], freed=0)
+    img = types.SimpleNamespace(packed_file=object(), packed=[], freed=0, users=1)
     img.pack = lambda data=None, data_len=0: img.packed.append(bytes(data))
     img.buffers_free = lambda: setattr(img, "freed", img.freed + 1)
     tex = types.SimpleNamespace(name=io.TILE_TEX, image=img)
     nt = types.SimpleNamespace(nodes=Coll([tex] + [types.SimpleNamespace(name=f"n{i}") for i in range(nodes - 1)]),
                                links=list(range(links)))
-    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False)
-    me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [])
+    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False, users=1)
+    me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [], users=1)
     me.clear_geometry = lambda: setattr(me, "cleared", me.cleared + 1)
     o = add(objs, name)
     o.data = me
@@ -235,3 +235,19 @@ def test_objects_by_name_are_remembered_until_they_go(scene):
     b = add(scene, "b")
     assert io.tile_object("b") is b
     assert io.tile_object("") is None
+
+
+def test_preference_turned_off_mid_stream_still_shows_eye_hidden_tiles(scene):
+    o = add(scene, "a")
+    io.set_tile_visible("a", False)                 # hidden by the eye
+    io.FAST["eye"] = False                          # the Tile pool preference turned off
+    io.set_tile_visible("a", True)
+    assert o.eye == {"vl": False} and not o.hide_viewport
+
+
+def test_a_tile_whose_data_the_user_shares_is_not_recycled(pool):
+    key = "root|42|10|"
+    pool_tile(pool, "alt d", key)[1].users = 2      # Alt+D: the mesh is shared
+    pool_tile(pool, "shift d", key)[3].users = 2    # Shift+D: the image is shared
+    records = [("alt d", []), ("shift d", [])]
+    assert io.pool_recycle(records, None) == records

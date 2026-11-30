@@ -1519,9 +1519,10 @@ def _teardown_stream(st, remove_objects: bool):
     st["backend"] = None
     from .. import dataset_empties
     try:
-        from ..io import clear_templates, flush_render_visibility
+        from ..io import clear_templates, flush_render_visibility, park_eye_hidden
         clear_templates()                            # and the pool objects that waited for a tile
         flush_render_visibility()                    # the tiles that stay render as the viewport shows them
+        park_eye_hidden()                            # no stream undoes Alt+H any more
     except Exception as e:                           # noqa: BLE001
         print(f"[3DTiles] stream teardown: {e}")
     if remove_objects:
@@ -1821,7 +1822,8 @@ def stream_tick(context) -> bool:
     # Disable in Renders, kept back while tiles stream (io, "tile visibility"): written when this step rebuilds
     # Blender's relations anyway, or once nothing has changed for RENDER_SETTLE_S
     if _io.render_visibility_pending() and (
-            _io.REBUILD_DUE[0] or now - _state.get("last_change_t", now) >= RENDER_SETTLE_S):
+            _io.REBUILD_DUE[0] or now - _state.get("last_change_t", now) >= RENDER_SETTLE_S
+            or now - _io.RENDER_PENDING_SINCE[0] >= RENDER_MAX_AGE_S):
         _io.flush_render_visibility()
     return changed
 
@@ -1829,6 +1831,7 @@ def stream_tick(context) -> bool:
 CAP_PERIOD_S = 0.5
 CAP_STUCK_STEPS = 4
 RENDER_SETTLE_S = 1.0       # no tile shown, hidden or built for this long: Disable in Renders catches up
+RENDER_MAX_AGE_S = 5.0          # an F12 with the render wait off sees Disable in Renders at most this stale
 AUDIT_PERIOD_S = 2.0        # hidden tiles shown by Alt+H are hidden again this often
 POOL_SLOT_MS = 1.5          # about what one pool object takes to make (over Rome, 1,000 to 2,500 tiles loaded)
 

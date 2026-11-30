@@ -722,6 +722,10 @@ def clear_templates() -> None:
               if m is not None and m.get(TEMPLATE_MARK) and not m.users]
     MAT_TEMPLATES.clear()
     _toggles["sig"] = None
+    seed = bpy.data.images.get(_placeholder[1]) if len(_placeholder) > 1 else None
+    del _placeholder[1:]
+    if seed is not None and not seed.users:          # the image the pool images are copies of
+        doomed.append(seed)
     if doomed:
         bpy.data.batch_remove(doomed)
 
@@ -1367,6 +1371,9 @@ def _pool_take(pkey: str, root, coll):
             if o is not None and POOL_PROP in o and _pool_parts(o, root) is not None:
                 POOL_STATS["taken"] += 1
                 return o
+            if o is not None and POOL_PROP in o:     # not as the pool made it (Unpack Resources, a new root)
+                _POOL.setdefault(POOL_REJECTED, []).append(o.name)
+                pool_clear_key(POOL_REJECTED)
         if attempt or not _pool_make(pkey, root, coll, max(1, int(POOL_BATCH[0]))):
             return None
     return None
@@ -1401,6 +1408,7 @@ def pool_recycle(records, scene) -> list:
         parts = _pool_parts(o) if key else None
         names = _POOL.setdefault(key, []) if parts is not None else None
         if parts is None or len(names) >= POOL_MAX or o.parent is None \
+                or parts[0].users != 1 or any(m.users != 1 or i.users != 1 for m, i in parts[1]) \
                 or any(k not in MAT_TEMPLATES or sig_now not in k for k in key.split("\n")) \
                 or o.get(POOL_SIG) != _pool_signature(o, [m for m, _i in parts[1]]):
             left.append((holder, data))
@@ -1426,6 +1434,21 @@ def pool_recycle(records, scene) -> list:
         names.append(o.name)
         POOL_STATS["recycled"] += 1
     return left
+
+
+POOL_REJECTED = "(rejected)"       # not a template key: those hold "|"
+
+
+def pool_clear_key(pkey: str) -> int:
+    """pool_clear for the objects of one pool key only."""
+    mine = _POOL.get(pkey) or []
+    keep = {k: v for k, v in _POOL.items() if k != pkey}
+    _POOL.clear()
+    _POOL[pkey] = mine
+    try:
+        return pool_clear()
+    finally:
+        _POOL.update(keep)
 
 
 def pool_clear(everything: bool = False) -> int:
@@ -2603,6 +2626,7 @@ def tile_family(holder) -> list:
 RENDER_NOW = [False]          # a render is waiting for tiles, or no window: hide_render is written at once
 REBUILD_DUE = [False]         # this step made or removed objects: Blender rebuilds its relations anyway
 _render_pending: dict = {}    # object name -> the hide_render it is owed
+RENDER_PENDING_SINCE = [0.0]  # monotonic time of the oldest change kept back
 
 
 def _layers() -> list:
@@ -2618,7 +2642,8 @@ def _set_hidden(o, hidden: bool, layers=None, now: bool = False, render: bool = 
     fast = _fast("eye")
     eye = hidden and fast and o.type == "MESH" and not len(o.modifiers)
     on_a_layer = False
-    for vl in ((_layers() if layers is None else layers) if fast else ()):
+    for vl in ((_layers() if layers is None else layers) if fast or not hidden else ()):   # showing: an eye left by
+        # the pool preference turned off mid-stream is cleared too
         try:
             if o.hide_get(view_layer=vl) != eye:
                 o.hide_set(eye, view_layer=vl)
@@ -2637,6 +2662,8 @@ def _set_hidden(o, hidden: bool, layers=None, now: bool = False, render: bool = 
         REBUILD_DUE[0] = True
         _render_pending.pop(o.name, None)
     else:
+        if not _render_pending:
+            RENDER_PENDING_SINCE[0] = time.monotonic()
         _render_pending[o.name] = hidden
 
 
@@ -2686,10 +2713,14 @@ def audit_hidden(holder_names) -> int:
             continue
         for o in tile_family(holder):
             if not o.hide_viewport:
-                try:
-                    shown = any(not o.hide_get(view_layer=vl) for vl in layers)
-                except RuntimeError:
-                    shown = False
+                shown = False
+                for vl in layers:
+                    try:
+                        if not o.hide_get(view_layer=vl):
+                            shown = True
+                            break
+                    except RuntimeError:             # a view layer that excludes the tileset collection
+                        pass
                 if shown:
                     _set_hidden(o, True, layers)
                     n += 1
@@ -2708,10 +2739,33 @@ def _forget_objects(*_args):
     _OBJECTS.clear()
 
 
+def park_eye_hidden() -> int:
+    """Tiles hidden by the eye get ``hide_viewport`` instead (one relations rebuild), so that Alt+H, once
+    no stream undoes it, does not show every level of detail and every waiting pool object: at Stop and
+    in a saved file."""
+    vl_list = _layers()
+    n = 0
+    for o in bpy.data.objects:
+        if o.hide_viewport or not ("tile_url" in o or POOL_PROP in o):
+            continue
+        for vl in vl_list:
+            try:
+                if o.hide_get(view_layer=vl):
+                    o.hide_viewport = True
+                    o.hide_set(False, view_layer=vl)
+                    n += 1
+                    break
+            except RuntimeError:
+                pass
+    return n
+
+
 def _save_pre(_dummy=None):
-    """A file saved while streaming: its tiles render as the viewport shows them."""
+    """A file saved while streaming: its tiles render as the viewport shows them, and hidden ones stay out of
+    Alt+H (they keep hide_viewport until the stream shows them again)."""
     try:
         flush_render_visibility()
+        park_eye_hidden()
     except Exception as e:                           # noqa: BLE001
         print(f"[3DTiles] render visibility: {e}")
 
