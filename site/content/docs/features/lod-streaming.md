@@ -111,7 +111,13 @@ tile whatever these are.
 - **Tile materials from a template** (on by default): a textured tile starts from a copy of a finished
   material of its tileset and only takes its own image, about 3 ms less per tile. It is an add-on
   preference, so it applies to every scene; see the [Performance](/dev/performance#tile-materials-from-a-template)
-  page for how a template is matched.
+  page for how a template is matched. Point tiles coloured by their own colours have templates too.
+
+- **Decoded textures (more memory)** (off by default): JPEG textures handed to Blender as the pixels
+  cesium-native already decoded, in a TIFF without compression. Blender reads one in 1.8 ms at the tile's first
+  draw instead of decoding the JPEG on its main thread (6.7 ms at 1024 px), but it takes about 4 MB of memory
+  instead of 0.2 MB: some 4 GB more for 1,000 tiles. Also an add-on preference; it applies to tiles loaded
+  from then on.
 
 ## Max points / vertices (beta)
 

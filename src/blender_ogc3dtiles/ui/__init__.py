@@ -2957,6 +2957,8 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             ad = context.preferences.addons.get(__package__.rpartition(".")[0])
             if ad is not None and hasattr(ad.preferences, "material_templates"):
                 perf.prop(ad.preferences, "material_templates")     # an add-on preference: every scene
+            if ad is not None and hasattr(ad.preferences, "decoded_textures"):
+                perf.prop(ad.preferences, "decoded_textures", text="Decoded textures (more memory)")
             if props.max_elements_m > 0 and props.is_streaming:
                 perf.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
                                 f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")

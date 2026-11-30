@@ -8,6 +8,7 @@ import { shot } from '@assets/shots';
 
 const rome = shot('rome_google_3dtiles.jpg');
 const sidebar = shot('sidebar.jpg');
+const sidebarAll = shot('sidebar_expanded.jpg');
 const overlays = shot('raster_overlays.jpg');
 const lodCamera = shot('lod_camera_view.jpg');
 const lodOutside = shot('lod_outside_render.jpg');
@@ -449,6 +450,23 @@ const P06Sidebar: Page = () => (
         </Bullets>
       }
       right={<Shot src={sidebar} width={980} height={694} fit="contain" />}
+    />
+  </Frame>
+);
+
+const P06aSidebarAll: Page = () => (
+  <Frame eyebrow="In Blender, unfolded" title="Every section open">
+    <TwoCol
+      leftWidth={620}
+      left={
+        <Bullets>
+          <Li k="Entry">clipping, raster overlays, colour correction, terrain blending: each a box that opens.</Li>
+          <Li k="Statistics">a row per tileset: tiles shown, loaded, queued; vertices, triangles, textures, megapixels.</Li>
+          <Li k="Nodes">point display, the tile material with back faces in a colour, metadata classes with their legend, eye-dome lighting.</Li>
+          <Li k="Render">how long to wait for tiles, and the converged animation.</Li>
+        </Bullets>
+      }
+      right={<Shot src={sidebarAll} width={1020} height={759} fit="contain" />}
     />
   </Frame>
 );
@@ -1042,6 +1060,7 @@ export const notes: (string | undefined)[] = [
   `Tiles are ordinary objects under one root Empty per tileset. One colour per tile shows them: each is its own object.`,
   `Everything cesium-native reads: meshes, point clouds, splats, voxels, from a URL, a local file, ion or Google.`,
   `One sidebar tab. Add an entry, paste a URL, press Start.`,
+  `The same sidebar with every section open: what each entry, the statistics and the shared nodes hold.`,
   `Max SSE is how fine: halving it brings the next level of detail. Stream for says which view decides.`,
   `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `The scene origin anchors Blender's local frame on the globe, in double precision: by place search, or typed in. Paris, Tokyo, Rome and the Grand Canyon here.`,
@@ -1085,6 +1104,7 @@ export default [
   P04Objects,
   P05Content,
   P06Sidebar,
+  P06aSidebarAll,
   P07Lod,
   P08SeeLod,
   P09Origin,

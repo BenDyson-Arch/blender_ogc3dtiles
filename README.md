@@ -52,7 +52,7 @@ although I keep a python native fallback.
 
 ![Google Photorealistic 3D Tiles over the Colosseum in Blender: viewport with the add-on sidebar, then EEVEE, Cycles with a 10 kW lamp, and EEVEE through the beauty compositor (EDL 16)](docs/img/rome_google_3dtiles.jpg)
 
-![Sidebar in three columns: main panel with the tileset list - Scene Origin, LOD / Streaming - the Nodes sections, Render and Coordinate Info folded](docs/img/sidebar.jpg)
+![The sidebar as it opens, in three columns: the tileset list and its entry, Scene Origin and LOD / Streaming with the Statistics table, the Nodes sections with Metadata open](docs/img/sidebar.jpg)
 
 ## Installation
 

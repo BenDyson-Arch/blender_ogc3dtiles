@@ -23,6 +23,15 @@ except ImportError:
     wheel_install = None
 
 
+def _sync_decoded(prefs) -> None:
+    """The load threads read native_mesh.PREFER_DECODED."""
+    try:
+        from .tileset import native_mesh
+        native_mesh.PREFER_DECODED = bool(getattr(prefs, "decoded_textures", False))
+    except Exception:                                # noqa: BLE001
+        pass
+
+
 # ── Prefs class ───────────────────────────────────────────────────────────────
 
 def _set_network_file_cache(on):
@@ -200,6 +209,15 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "its tileset, and only takes its own image (about 3 ms less per tile). Off = build and "
                     "dress every material node by node, to compare or to work around a tile it gets wrong",
         default=True)
+    decoded_textures: BoolProperty(
+        name="Decoded textures (faster first draw, more memory)",
+        description="Hand Blender each JPEG texture as the pixels cesium-native already decoded, in a TIFF "
+                    "without compression: Blender reads it in 1.8 ms at the tile's first draw instead of decoding "
+                    "the JPEG on its main thread (6.7 ms for 1024 px). Each texture then takes about 4 MB of "
+                    "memory instead of 0.2 MB at 1024 px, about 4 GB more for 1,000 tiles. Applies to tiles "
+                    "loaded from now on",
+        default=False,
+        update=lambda self, _ctx: _sync_decoded(self))
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -305,6 +323,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         body.prop(self, "traversal_backend", text="Backend")
         body.prop(self, "direct_mesh")
         body.prop(self, "material_templates")
+        body.prop(self, "decoded_textures")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
             row = body.row(align=True)
@@ -366,6 +385,12 @@ _classes = [
 def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
+    try:                                             # a saved preference reaches the load threads
+        ad = bpy.context.preferences.addons.get(__package__)
+        if ad is not None:
+            _sync_decoded(ad.preferences)
+    except Exception:                                # noqa: BLE001
+        pass
 
 
 def unregister():

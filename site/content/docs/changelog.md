@@ -8,6 +8,13 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Tiles build a quarter faster.** A tile's edges, sharp edges, array checks and unit normals are worked out
+  in the load thread; the main thread only writes them (Google over Rome: 6.1 to 6.2 ms per tile before, 4.4 to
+  4.7 after). Textures reach Blender as files the load thread wrote, loaded without the walk through every
+  material that making an image from bytes costs, once the antivirus has seen them. Point tiles get a material
+  template, and no longer go through `validate()`. *Decoded textures* (Viewport Performance, and Preferences >
+  Developer) hands JPEG textures over as pixels: a faster first draw for about 20 times the memory. See
+  [Performance](/dev/performance#moved-to-the-load-threads).
 - **Scattered objects stand up.** They stood along each tile's own Z, which a tile's rotation (glTF is Y-up, and
   each tile has its transform) tilted: every cone of a tile leaned the same way. They now stand along the scene's
   +Z, or perpendicular to the surface with the new *Stand: Along Normal*. The scatter section of an overlay is

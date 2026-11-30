@@ -537,16 +537,30 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
 
 # ── Direct mesh construction (cesium-native payloads) ────────────────────────
 
+TEXTURE_FILE_AGE = 0.1     # s: a texture file this old has been scanned by the antivirus (native_mesh)
+
+
 def _image_from_payload(ip: dict, key: str):
     """bpy Image from packed file bytes (the glTF importer's recipe). Its ``source`` and ``alpha_mode`` writes
     each walk every material of the file (Blender 5.3: 0.5 and 0.3 ms with 3,000 tile materials, more with
     their real nodes), so ``alpha_mode`` is written only for a PNG: a JPEG has no alpha, and the TIFFs made
     from decoded pixels are opaque."""
     name = f"{ip.get('name') or 'tex'}_{abs(hash(key)) % 10_000_000}"[:60]
-    img = bpy.data.images.new(name, 8, 8)
     data = ip["data"]
-    img.pack(data=data, data_len=len(data))
-    img.source = "FILE"
+    path = ip.get("path")
+    img = None
+    if path and time.monotonic() - ip.get("written", 0.0) > TEXTURE_FILE_AGE:
+        try:                                    # written by the load thread (native_mesh._write_textures)
+            img = bpy.data.images.load(path, check_existing=False)    # named after the file
+            img.pack(data=data, data_len=len(data))
+        except Exception:                       # noqa: BLE001
+            img = None
+        from ..tileset.native_mesh import texture_done
+        texture_done(path)
+    if img is None:
+        img = bpy.data.images.new(name, 8, 8)
+        img.pack(data=data, data_len=len(data))
+        img.source = "FILE"
     if ip.get("ext") not in ("jpg", "tif"):
         img.alpha_mode = "CHANNEL_PACKED"
     return img
@@ -610,14 +624,31 @@ def template_key(scene, root, mp: dict, img, payload: dict):
         return None
     if any(payload.get(k) for k in ("points", "voxel", "splats", "texels", "features", "vertex_columns")):
         return None
-    if payload.get("colors") is not None:
-        return None
-    if (getattr(props, "read_metadata", False) or getattr(props, "meta_color", False)
-            or getattr(props, "xray", False) or getattr(props, "auto_relight", False)
-            or getattr(props, "shadeless", False) or getattr(props, "voxel_display", "") == "PROJECT"):
+    if payload.get("colors") is not None or not _hooks_known(props):
         return None
     maps = "".join(k[0] for k in EXTRA_MAPS if mp.get(k) is not None)     # the texture set: n, m, e
     return f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}|{maps}"
+
+
+def _hooks_known(props) -> bool:
+    """The display modes whose hooks are known to leave a finished material alone (templates)."""
+    return not (getattr(props, "read_metadata", False) or getattr(props, "meta_color", False)
+                or getattr(props, "xray", False) or getattr(props, "auto_relight", False)
+                or getattr(props, "shadeless", False) or getattr(props, "voxel_display", "") == "PROJECT")
+
+
+def point_template_key(scene, root, payload: dict, point_source: bool):
+    """The template key of a point tile coloured by its own vertex colours, or None. Built the long way, its
+    material took 0.8 ms and the clip hook 0.45 ms more (Blender 5.3); a copy of a finished one, 0.1 ms."""
+    if root is None or point_source or not addon_pref("material_templates", True):
+        return None
+    if payload.get("colors") is None or not payload.get("points"):
+        return None
+    if any(payload.get(k) for k in ("voxel", "splats", "texels", "features", "vertex_columns")):
+        return None
+    if not _hooks_known(scene.ogc3dtiles):
+        return None
+    return f"points|{root.name}|{_toggle_sig(scene)}"
 
 
 def _set_map_values(nt, mp: dict, maps: dict) -> None:
@@ -645,13 +676,14 @@ def _material_from_template(tkey: str, img, name: str, mp=None, maps=None):
         return None
     mat = tmpl.copy()
     tex = mat.node_tree.nodes.get(TILE_TEX) if mat.node_tree is not None else None
-    if tex is None:
+    if tex is None and not tkey.startswith("points|"):
         bpy.data.materials.remove(mat)
         MAT_TEMPLATES.pop(tkey, None)
         return None
     mat.name = name
     del mat[TEMPLATE_MARK]
-    tex.image = img
+    if tex is not None:
+        tex.image = img
     if maps or (mp and any(mp.get(k) is not None for k in EXTRA_MAPS)):
         _set_map_values(mat.node_tree, mp or {}, maps or {})
     return mat
@@ -662,14 +694,18 @@ def keep_templates(mats) -> None:
     can be a template and has none."""
     for m in mats:
         tkey = m.get(TEMPLATE_KEY) if m is not None else None
-        if not tkey or tkey in MAT_TEMPLATES or m.node_tree is None or m.node_tree.nodes.get(TILE_TEX) is None:
+        if not tkey or tkey in MAT_TEMPLATES or m.node_tree is None:
+            continue
+        tex = m.node_tree.nodes.get(TILE_TEX)
+        if tex is None and not tkey.startswith("points|"):
             continue
         if len(MAT_TEMPLATES) >= 24:                 # settings changed many times: start again
             clear_templates()
         tmpl = m.copy()
         tmpl.name = "OGC3D Template"
         tmpl[TEMPLATE_MARK] = tkey
-        tmpl.node_tree.nodes[TILE_TEX].image = None
+        if tex is not None:
+            tmpl.node_tree.nodes[TILE_TEX].image = None
         for node_name in MAP_NODE.values():
             n = tmpl.node_tree.nodes.get(node_name)
             if n is not None:
@@ -778,6 +814,8 @@ def _wire_point_colors(mat):
     bsdf = _node_of_type(nt, "BSDF_PRINCIPLED")
     if bsdf is None:
         return
+    if any(n.type == "ATTRIBUTE" and n.attribute_name == "Col" for n in nt.nodes):
+        return                                      # wired already: a copy of a point template
     attr = nt.nodes.new("ShaderNodeAttribute")
     attr.attribute_name = "Col"
     attr.attribute_type = "GEOMETRY"
@@ -1080,7 +1118,7 @@ def build_voxel_volume(payload: dict, key: str, scene: bpy.types.Scene,
     return obj.name, [vol.name]
 
 
-def _set_vertex_normals(me, normals) -> None:
+def _set_vertex_normals(me, normals, unit: bool = False) -> None:
     """The tile's own normals, one per vertex. ``normals_split_custom_set_from_vertices`` converts them to a
     normal per face corner in a space of its own, 17 ms for a 12,000 triangle tile and 46 % of all the time
     spent building tiles on a walk through tilesets with normals. Since Blender 4.5 a ``custom_normal``
@@ -1089,10 +1127,11 @@ def _set_vertex_normals(me, normals) -> None:
     arr = np.ascontiguousarray(normals, dtype=np.float32).reshape(-1, 3)
     if bpy.app.version >= (4, 5, 0):
         try:
-            length = np.linalg.norm(arr, axis=1, keepdims=True)
-            unit = np.where(length > 1e-8, arr / np.maximum(length, 1e-8), np.float32((0.0, 0.0, 1.0)))
+            if not unit:                        # the load thread normally did it (native_mesh._unit_normals)
+                length = np.linalg.norm(arr, axis=1, keepdims=True)
+                arr = np.where(length > 1e-8, arr / np.maximum(length, 1e-8), np.float32((0.0, 0.0, 1.0)))
             attr = me.attributes.new("custom_normal", "FLOAT_VECTOR", "POINT")
-            attr.data.foreach_set("vector", np.ascontiguousarray(unit, dtype=np.float32).ravel())
+            attr.data.foreach_set("vector", np.ascontiguousarray(arr, dtype=np.float32).ravel())
             return
         except Exception:                       # noqa: BLE001
             pass
@@ -1164,7 +1203,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if BUILD_PROFILE is not None:
         rec = {"verts": n_v, "tris": n_f, "kind": "splats" if payload.get("splats") else (
             "points" if payload.get("points") else "mesh"), "image_kb": sum(
-            len(im.get("data") or b"") for im in (payload.get("images") or {}).values() if isinstance(im, dict)) // 1024}
+            len(im.get("data") or b"") for im in (payload.get("images") or {}).values() if isinstance(im, dict)) // 1024,
+            "materials": len(bpy.data.materials)}
         BUILD_PROFILE.append(rec)
     lap = _Laps(rec) if rec is not None else _no_lap
     me = bpy.data.meshes.new(_short_name(key))
@@ -1205,21 +1245,40 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             flat = np.ascontiguousarray(ouv, dtype=np.float32).ravel()
             _fill(me, layer.name, "vector", flat, lambda layer=layer, flat=flat: layer.data.foreach_set("uv", flat))
         lap("UVs")
-    me.update(calc_edges=True)
+    E, CE = payload.get("edges"), payload.get("corner_edge")
+    given = broken = False
+    if n_f and E is not None and CE is not None and len(CE) == n_f * 3:
+        try:                                    # edges worked out in the load thread (native_mesh._topology)
+            me.edges.add(len(E))
+            me.attributes[".edge_verts"].data.foreach_set("value", c_buf(E).ravel())
+            me.attributes[".corner_edge"].data.foreach_set("value", c_buf(CE))
+            given = True
+        except Exception:                       # noqa: BLE001
+            broken = len(me.edges) > 0          # half written: validate() below mends it
+    me.update(calc_edges=not given)
     lap("edges, update")
     # validate() walks the whole mesh, 0.9 ms on the average tile, to find what three array tests tell: an
-    # index out of range, a coordinate that is not a number, a triangle using a vertex twice
-    sound = n_f > 0 and bool(np.isfinite(V).all()) and int(F.min()) >= 0 and int(F.max()) < n_v and not bool(
-        ((F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])).any())
-    if not sound:
+    # index out of range, a coordinate that is not a number, a triangle using a vertex twice. The load thread
+    # answers the first two (payload["sound"]) and drops the third (native_mesh)
+    sound = payload.get("sound")
+    if sound is None:
+        sound = n_f > 0 and bool(np.isfinite(V).all()) and int(F.min()) >= 0 and int(F.max()) < n_v and not bool(
+            ((F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])).any())
+    sound = bool(sound) and not broken
+    if not sound and n_f:                       # points: no faces, nothing for validate() to mend
         me.validate(verbose=False)
         if rec is not None:
-            rec["unsound"] = ("no faces" if not n_f else "not finite" if not np.isfinite(V).all() else
+            rec["unsound"] = ("not finite" if not np.isfinite(V).all() else
                               "index range" if int(F.min()) < 0 or int(F.max()) >= n_v else "degenerate")
     lap("checks")
     nrm = payload.get("normals")
+    sharp = payload.get("sharp_edge")
     if n_f and nrm is not None and len(nrm) == n_v:
-        _set_vertex_normals(me, nrm)
+        _set_vertex_normals(me, nrm, unit=bool(payload.get("normals_unit")))
+    elif n_f and given and sharp is not None and len(sharp) == len(me.edges):
+        if sharp.any():                         # marked in the load thread (native_mesh._topology)
+            me.attributes.new("sharp_edge", "BOOLEAN", "EDGE").data.foreach_set(
+                "value", np.ascontiguousarray(sharp, dtype=bool))
     elif n_f:
         # No normals in the tile (Google Photorealistic, most photogrammetry): Blender averages each vertex's
         # faces. Tiles end in a skirt, a near-vertical band that hides cracks between levels of detail; averaged
@@ -1296,7 +1355,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         me.materials.append(mat)
         data_names.append(mat.name)
     if payload.get("points") and not me.materials and (cols is not None or point_source):
-        mat = _material_from_payload({"name": "points", "double_sided": True}, None, key)
+        mat = _material_from_payload({"name": "points", "double_sided": True}, None, key,
+                                     point_template_key(scene, root, payload, point_source))
         _wire_point_colors(mat)
         me.materials.append(mat)
         data_names.append(mat.name)
@@ -1343,7 +1403,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     return obj.name, data_names
 
 
-SKIRT_SHARP_DEG = 50.0
+from ..tileset.native_mesh import SKIRT_SHARP_DEG  # noqa: E402
 
 
 def apply_payload_offset(matrix_rows, payload):

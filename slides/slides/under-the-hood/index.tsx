@@ -364,7 +364,7 @@ const P04bMainThread: Page = () => (
       left={
         <div style={{ borderBottom: `1px solid ${ink.rule}` }}>
           <Row w={270} k="cesium-native workers" v="requests, glTF parsing, Draco and meshopt, KTX2 transcoding." />
-          <Row w={270} k="Add-on load thread" v="mesh arrays ready to copy, textures and overlay images wrapped as TIFF." />
+          <Row w={270} k="Add-on load thread" v="mesh arrays, edges and sharp edges ready to copy; textures written as files, overlay images as TIFF." />
           <Row w={270} k="Main thread, add-on" v="selection, then per tile: mesh, object, material from the template, image." />
           <Row w={270} k="Main thread, Blender" v="scene update for the new objects, texture read and upload at the first draw." />
         </div>
@@ -397,6 +397,58 @@ const P04cOneTile: Page = () => (
         <Li k="Measured">Blender 5.3, Material Preview, 40 tiles per batch, medians of two rounds.</Li>
       </Bullets>
     </div>
+  </Frame>
+);
+
+const BuildTable = ({ head, rows }: { head: string[]; rows: string[][] }) => (
+  <div style={{ display: 'grid', gridTemplateColumns: `440px repeat(${head.length - 1}, 1fr)`, fontSize: 25, lineHeight: 1.3 }}>
+    {head.map((h, i) => (
+      <div key={`h${i}`} style={{ padding: '10px 0', color: ink.muted, fontSize: 21, textAlign: i ? 'right' : 'left' }}>{h}</div>
+    ))}
+    {rows.flatMap((r, j) =>
+      r.map((c, i) => (
+        <div
+          key={`${j}-${i}`}
+          style={{
+            padding: '12px 0',
+            borderTop: `1px solid ${ink.rule}`,
+            textAlign: i ? 'right' : 'left',
+            fontFamily: i ? font.mono : undefined,
+            fontWeight: j === rows.length - 1 ? 600 : i === 0 ? 500 : 400,
+            color: j === rows.length - 1 ? ink.text : ink.soft,
+          }}
+        >
+          {c}
+        </div>
+      )),
+    )}
+  </div>
+);
+
+const P04dSteps: Page = () => (
+  <Frame eyebrow="A tile's build, step by step" title="Google over Rome: 6.2 ms a tile, now 4.6">
+    <TwoCol
+      leftWidth={1000}
+      left={
+        <BuildTable
+          head={['ms per tile, two runs each', 'Before', 'After']}
+          rows={[
+            ['Mesh: arrays, edges, checks, normals', '1.6 – 2.0', '0.6 – 0.65'],
+            ['Material and image', '3.4 – 3.6', '2.9 – 3.2'],
+            ['Object, scene settings, hide', '0.9', '0.9'],
+            ['Whole build', '6.1 – 6.2', '4.4 – 4.7'],
+          ]}
+        />
+      }
+      right={
+        <Bullets size={24}>
+          <Li k="Load threads">now work out edges, sharp edges, checks and unit normals; the main thread only writes them.</Li>
+          <Li k="Textures">loaded from a file the load thread wrote, once the antivirus has seen it (50 ms).</Li>
+          <Li k="Material and image">grow with the materials in the file: 0.7 ms under 500, 5 to 6 ms past 1,500 before, 3.7 now.</Li>
+          <Li k="Points">a material template too: 1.9 → 1.1 ms a tile.</Li>
+        </Bullets>
+      }
+    />
   </Frame>
 );
 
@@ -571,6 +623,7 @@ export const notes: (string | undefined)[] = [
   `Where the time goes. Measured on Google tiles over Rome with about 550 tiles on screen.`,
   `Only the main thread may touch Blender's data. Workers do the network and decoding; redraws are asked for only when something changed.`,
   `One tile, measured four ways. Filling the mesh is the cost; recycling datablocks saves little, the gpu module trades build time for draw time.`,
+  `Each step timed on real tiles. What a load thread can compute from the arrays moved there; the material and image are what is left, and they grow with the file.`,
   `Two backends with the same contract. cesium-native is the one to install; the Python one keeps mesh tilesets working without it.`,
   `The tile preparer: decode in cesium-native's load threads, build meshes on the main thread.`,
   `Shared node groups are the design choice that makes thousands of tiles editable as one.`,
@@ -593,6 +646,7 @@ export default [
   P04Busy,
   P04bMainThread,
   P04cOneTile,
+  P04dSteps,
   P05Backends,
   P06Threads,
   P07Groups,

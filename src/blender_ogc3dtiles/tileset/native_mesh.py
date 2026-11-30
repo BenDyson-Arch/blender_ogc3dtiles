@@ -24,6 +24,12 @@ Payload layout
 """
 from __future__ import annotations
 
+import itertools
+import os
+import sys
+import tempfile
+import time
+
 import numpy as np
 
 from . import feature_meta
@@ -734,7 +740,137 @@ def finalize_payload(payload):
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
     _drop_degenerate(payload)
+    _unit_normals(payload)
+    _topology(payload)
+    _write_textures(payload)
     return payload
+
+
+# A tile's texture as a file, written here in the load thread: Blender's main thread loads it in 0.27 ms
+# (bpy.data.images.load), where an image made from packed bytes takes 0.62 ms and more as the file fills,
+# because its ``source`` write walks every material (Blender 5.3, 3,000 tile materials). But a file opened
+# less than ~50 ms after it was written waits for the antivirus to scan it: 10 ms on Windows Defender. The
+# build uses the file only once it has settled (io.TEXTURE_FILE_AGE); tiles mostly wait longer than that in
+# the build queue. Files are removed once Blender has packed them.
+_TEX_DIR = {"path": None}
+_TEX_DONE: list = []                 # files Blender has packed: removed by the next load thread
+_TEX_COUNT = itertools.count(1)      # next() on it is atomic: load threads share it
+
+
+def texture_dir() -> str | None:
+    """``ogc3dtiles_native_<pid>_textures`` in the system temporary folder: named like the streams' own
+    folders, so native_backend's sweep removes it once this Blender has ended."""
+    d = _TEX_DIR["path"]
+    if d is None:
+        d = os.path.join(tempfile.gettempdir(), f"ogc3dtiles_native_{os.getpid()}_textures")
+        try:
+            os.makedirs(d, exist_ok=True)
+        except OSError:
+            pass
+        _TEX_DIR["path"] = d = d if os.path.isdir(d) else ""
+    return d or None
+
+
+def texture_done(path: str) -> None:
+    _TEX_DONE.append(path)
+
+
+def _write_textures(payload) -> None:
+    while _TEX_DONE:
+        try:
+            os.remove(_TEX_DONE.pop())
+        except (OSError, IndexError):
+            pass
+    images = payload.get("images")
+    if not images or "bpy" not in sys.modules:      # outside Blender (tests) nothing would load them
+        return
+    d = texture_dir()
+    if d is None:
+        return
+    for ip in images.values():
+        if not isinstance(ip, dict) or ip.get("ext") not in ("jpg", "png") or not ip.get("data"):
+            continue
+        stem = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in (ip.get("name") or "tex")[:40])
+        # the image takes the file's name: renaming it costs 0.1 ms
+        path = os.path.join(d, f"{stem}_{next(_TEX_COUNT):x}.{ip['ext']}")
+        try:
+            with open(path, "wb") as f:
+                f.write(ip["data"])
+        except OSError:
+            continue
+        ip["path"] = path
+        ip["written"] = time.monotonic()
+
+
+SKIRT_SHARP_DEG = 50.0      # tiles without normals: edges sharper than this split the normals (io, the skirts)
+
+
+def _unit_normals(payload) -> None:
+    """Vertex normals made unit length here rather than on the main thread (a zero normal points up)."""
+    nrm = payload.get("normals")
+    if nrm is None or payload.get("normals_unit"):
+        return
+    arr = np.asarray(nrm, dtype=np.float32).reshape(-1, 3)
+    length = np.linalg.norm(arr, axis=1, keepdims=True)
+    unit = np.where(length > 1e-8, arr / np.maximum(length, 1e-8), np.float32((0.0, 0.0, 1.0)))
+    payload["normals"] = np.ascontiguousarray(unit, dtype=np.float32)
+    payload["normals_unit"] = True
+
+
+def _topology(payload) -> None:
+    """What the build would otherwise work out on Blender's main thread, here in the load thread:
+
+    * ``sound``: every index in range, every coordinate a number (else the build runs ``validate()``);
+    * ``edges`` and ``corner_edge``: the mesh's unique edges and the edge of each face corner (corner k of a
+      triangle goes from its vertex k to vertex k + 1, Blender's convention). Handed over, they spare the main
+      thread ``update(calc_edges=True)``: 0.16 ms instead of 0.87 for 20,000 triangles (Blender 5.3), for
+      about 3 ms of numpy here;
+    * ``sharp_edge``, for a mesh without normals: what ``Mesh.set_sharp_from_angle(SKIRT_SHARP_DEG)`` marks.
+      An edge is sharp when its two faces meet at more than the angle or when more than two faces share it;
+      the same edges as Blender's on test meshes, faces wound either way.
+    """
+    F = payload.get("faces")
+    V = payload.get("verts")
+    if F is None or V is None or not len(F) or payload.get("points"):
+        return
+    F = np.asarray(F)
+    if F.ndim != 2 or F.shape[1] != 3:
+        return
+    sound = bool(np.isfinite(V).all()) and int(F.min()) >= 0 and int(F.max()) < len(V)
+    payload["sound"] = sound
+    if not sound:
+        return
+    a = F.astype(np.int64)
+    b = np.roll(a, -1, axis=1)
+    key = (np.minimum(a, b) << 32 | np.maximum(a, b)).ravel()
+    order = np.argsort(key, kind="stable")          # the corners of each edge next to one another
+    ks = key[order]
+    first = np.empty(len(ks), dtype=bool)
+    first[0] = True
+    np.not_equal(ks[1:], ks[:-1], out=first[1:])
+    uniq = ks[first]
+    corner_edge = np.empty(len(ks), dtype=np.intc)
+    corner_edge[order] = np.cumsum(first) - 1
+    edges = np.empty((len(uniq), 2), dtype=np.intc)
+    edges[:, 0] = uniq >> 32
+    edges[:, 1] = uniq & 0xFFFFFFFF
+    payload["edges"] = edges
+    payload["corner_edge"] = corner_edge
+    if payload.get("normals") is not None:
+        return
+    starts = np.flatnonzero(first)
+    count = np.diff(np.append(starts, len(ks)))
+    sharp = count > 2
+    two = np.flatnonzero(count == 2)
+    if len(two):
+        c1, c2 = order[starts[two]], order[starts[two] + 1]
+        P = np.asarray(V, dtype=np.float32)
+        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        length = np.linalg.norm(fn, axis=1, keepdims=True)
+        fn = np.where(length > 0, fn / np.where(length > 0, length, 1), 0)
+        cos = np.einsum("ij,ij->i", fn[c1 // 3], fn[c2 // 3])
+        sharp[two] = cos < np.cos(np.radians(SKIRT_SHARP_DEG))
+    payload["sharp_edge"] = sharp
 
 
 def _drop_degenerate(payload) -> None:

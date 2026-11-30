@@ -171,9 +171,10 @@ four ways:
 | The `gpu` module: a batch and a texture per tile, no Blender data | 2.8 ms | 4 ms | 1.5 to 2.7 ms |
 
 Of the 8.7 ms, the mesh was 4.5 ms (in a background Blender): the 60,000 face corners took 2.6 ms to create and
-fill, the faces 0.9 ms, the edges and the update 0.6 ms. Computing the edges beforehand in a load thread and
-writing them is slower (5.2 ms; measured again on 30 November: 13 ms against 7.2, Blender computes them in under
-1 ms). The rest is the material copy, the image and the object.
+fill, the faces 0.9 ms, the edges and the update 0.6 ms. The rest is the material copy, the image and the
+object. (Edges computed beforehand in a load thread first measured slower, 5.2 then 13 ms: those tests handed
+them over as numpy `int32`, the slow path below. Handed over right, they are now computed there; see
+[Moved to the load threads](#moved-to-the-load-threads).)
 
 The 2.6 ms of the face corners were a slow path, now gone (30 November):
 
@@ -213,7 +214,10 @@ array-property path (`foreach_set` on an array such as image pixels) already acc
 ## A tile's build, step by step
 
 Each step of `build_tile_from_payload` timed in a window (Blender 5.3, Material Preview, Max SSE 8), the view
-stepping closer every 40 s; `io.BUILD_PROFILE` keeps them when set to a list. Means in ms per tile:
+stepping closer every 40 s; `io.BUILD_PROFILE` keeps them when set to a list. When it is not set each step
+costs one call to an empty function, under a microsecond per tile. The table below is from the morning of
+30 November; what changed since is in [Moved to the load threads](#moved-to-the-load-threads). Means in ms
+per tile:
 
 | Step | Google, Rome (3,520 tiles, 2,750 triangles) | San Pietro interior mesh (230 tiles, 8,600 triangles) | Geghard, Sacré-Cœur points (32 and 49 tiles, 5,000 points) |
 |---|---|---|---|
@@ -244,18 +248,13 @@ That growth is Blender walking every material of the file. With 3,000 materials 
 
 With 3,000 images, objects or meshes instead the calls stay flat; with tile materials holding real nodes they
 cost more (1.7 ms for an image made the add-on's way). The add-on no longer writes `alpha_mode` for a JPEG or an
-opaque TIFF (no alpha to read), nor a colour space an overlay image already has. Making the image with
-`bpy.data.images.load` from a file the load thread wrote avoided the walk (0.3 ms) but a file read right after
-it is written took 10 to 12 ms, the antivirus scanning it: not kept.
+opaque TIFF (no alpha to read), nor a colour space an overlay image already has. `bpy.data.images.load`
+does not walk the materials: the load thread now writes each texture to a file for it (below).
 
 Other leads measured and dropped:
 
-- **Edges computed in a load thread** and handed over: 13 ms against 7.2 for a 20,000 triangle mesh; Blender
-  computes them in under 1 ms.
-- **The array checks** (0.3 ms on average, over 0.5 ms on a tenth of the tiles) are a few numpy tests; on
-  Google tiles they never sent a mesh to `validate()`. Their slow cases are the main thread waiting for Python's
-  lock, held by the load threads. A shorter switch interval (0.5 ms instead of 5) halved that wait but made the
-  whole build slower.
+- **A shorter switch interval** for Python's lock (0.5 ms instead of 5): the main thread waited less for the
+  load threads, but the whole build was slower.
 - **Solid shading while the view moves:** with 1,017 tiles a Material Preview frame took 146 ms and a Solid one
   with Texture colour 74 ms, but the first Material Preview frame after switching back took 2 s.
 - **Hiding a tile before it is linked** only moved the cost to the link.
@@ -280,6 +279,54 @@ What that says about the ways out:
   mode for point clouds, on the [roadmap](/dev/roadmap).
 - **Fewer, larger objects** (merging sibling tiles) was not tried: it would cut the per-object cost of the
   update and draw, at the price of rebuilding a merged mesh whenever one of its tiles changes.
+
+## Moved to the load threads
+
+Whatever a load thread can work out from the tile's arrays is no longer done on Blender's main thread
+(30 November):
+
+- **Edges.** The unique edges and each face corner's edge, handed over as `intc` arrays: 0.16 ms on the main
+  thread instead of 0.87 for `update(calc_edges=True)` on 20,000 triangles, for about 3 ms of numpy in the
+  load thread. The same edges as Blender's.
+- **Sharp edges** of tiles without normals (the skirts, see `SKIRT_SHARP_DEG`): an edge whose two faces meet
+  at more than 50 degrees, or that more than two faces share. The same edges as `set_sharp_from_angle`, which
+  took 0.9 ms on 20,000 triangles.
+- **The checks** (indices in range, coordinates finite) and **unit normals**.
+- **Textures as files.** `bpy.data.images.load` does not walk every material as a `source` write does, but it
+  needs a file, and Windows Defender scans a fresh one when it is first opened. Loaded right after it was
+  written, a 40 kB JPEG took 10.4 ms; 50 ms later, 1.3 to 1.8 ms with its decoding, whatever its extension.
+  The load thread writes each JPEG and PNG to a file; the build loads it once it is 0.1 s old (most tiles wait
+  longer in the build queue) and packs it, else makes the image from the bytes as before. No antivirus
+  exclusion is needed. Files go once Blender has packed them; the folder is named like the streams' own, and
+  removed with them after the session ends.
+
+Point tiles coloured by their own vertex colours now have a material template too: material 0.70 → 0.24 ms,
+scene settings 0.43 → 0.06 ms (the clip nodes come with the copy), and no `validate()` on a mesh without
+faces. A whole point tile: 1.9 → 1.1 ms (30,000 points, background Blender).
+
+Google over Rome, the same walk (3000, 1200 then 400 m, 40 s each), old and new code alternated, in ms per
+tile:
+
+| Run | Tiles | Mesh (arrays, edges, checks, normals) | Material and image | Object, hooks, hide | Whole build |
+|---|---|---|---|---|---|
+| Before, 1 | 2,705 | 1.58 | 3.60 | 0.94 | 6.12 |
+| After, 1 | 2,935 | 0.65 | 3.17 | 0.92 | 4.74 |
+| Before, 2 | 2,936 | 2.02 | 3.35 | 0.86 | 6.23 |
+| After, 2 | 3,319 | 0.60 | 2.92 | 0.89 | 4.41 |
+
+Material and image depend on how many materials the file holds when the tile is built: that is most of the
+run-to-run spread of earlier measurements (one run builds more of its tiles into a fuller file than another).
+
+| Materials in the file | Before | After |
+|---|---|---|
+| Under 500 | 0.74 to 0.96 | 0.88 to 1.33 |
+| 500 to 1,000 | 2.39 to 2.85 | 2.52 to 3.17 |
+| 1,000 to 1,500 | 3.65 to 4.27 | 3.10 to 3.57 |
+| 1,500 to 2,500 | 5.10 to 5.95 | 3.66 to 3.80 |
+
+A tile's material and image go when the tile is unloaded: the count follows the tiles loaded (about 1,100 on
+average here), there is nothing left over to clean up. Only fewer loaded tiles (a smaller cesium-native
+cache) would lower it.
 
 ## Tile materials from a template
 
