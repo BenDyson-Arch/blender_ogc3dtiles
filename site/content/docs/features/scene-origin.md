@@ -16,6 +16,11 @@ the east, Y to the north, Z up, in metres.
 
 The origin is saved in the .blend. *Reset Origin* forgets it.
 
+**Origin at 3D Cursor** puts the origin where the 3D cursor is: its position becomes the latitude, longitude
+and ellipsoid height of the *Custom* fields, the cursor goes back to 0 and the view keeps looking at the same
+place. A running stream restarts there. Place the cursor on a tile with Shift+Right-click, for instance to
+render a spot far from the first origin without the precision loss of large coordinates.
+
 ![Google Photorealistic 3D Tiles in Cycles, the scene origin on Notre-Dame de Paris](/img/origin_notre_dame.jpg)
 
 ![Origin on Tokyo Tower](/img/origin_tokyo.jpg)

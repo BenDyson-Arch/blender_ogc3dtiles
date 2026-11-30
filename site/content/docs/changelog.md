@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Origin at 3D Cursor.** A Scene Origin button turns the 3D cursor's position into latitude, longitude and
+  ellipsoid height in the *Custom* fields; the view stays on the same place and a running stream restarts there.
 - **Vertex colours on meshes.** A mesh tile's `COLOR_0` now multiplies its base colour or texture, as glTF says;
   it was read only for points. Scans with ambient occlusion baked into grey vertex colours and no texture came
   out flat white.

@@ -1401,6 +1401,54 @@ class OGC3D_OT_PlacePick(Operator):
         return {"FINISHED"}
 
 
+class OGC3D_OT_OriginFromCursor(Operator):
+    """Put the scene origin at the 3D cursor: its position becomes latitude, longitude and ellipsoid height
+    in the Custom fields. The view keeps looking at the same place, and a running stream restarts there"""
+    bl_idname = "ogc3dtiles.origin_from_cursor"
+    bl_label = "Origin at 3D Cursor"
+
+    @classmethod
+    def poll(cls, context):
+        props = context.scene.ogc3dtiles
+        return props.origin_valid and not is_local_origin(props)
+
+    def execute(self, context):
+        from ..tileset.traversal import blender_to_ecef, ecef_to_geodetic
+        scene = context.scene
+        props = scene.ogc3dtiles
+        cur = scene.cursor.location.copy()
+        lla = ecef_to_geodetic(*blender_to_ecef(tuple(cur), *origin_lla(props)))
+        scene_name = scene.name
+
+        def _apply():
+            sc = bpy.data.scenes.get(scene_name)
+            if sc is None:
+                return None
+            pr = sc.ogc3dtiles
+            was_streaming = pr.is_streaming
+            if was_streaming:
+                bpy.ops.ogc3dtiles.stop_stream()
+            pr.origin_mode = "CUSTOM"
+            set_origin(pr, *lla)
+            pr.origin_valid = True
+            pr.origin_place = ""
+            sc.cursor.location = (0.0, 0.0, 0.0)
+            for window in bpy.context.window_manager.windows:      # same place on screen: the cursor is now 0
+                for area in window.screen.areas:
+                    if area.type == "VIEW_3D":
+                        r3d = area.spaces.active.region_3d
+                        r3d.view_location = r3d.view_location - cur
+                    area.tag_redraw()
+            print(f"[3DTiles] Scene origin: 3D cursor lat={lla[0]:.8f} lon={lla[1]:.8f} h={lla[2]:.2f} m")
+            if was_streaming:
+                _start_stream_in_view()
+            return None
+
+        bpy.app.timers.register(_apply, first_interval=0.05)
+        self.report({"INFO"}, f"Origin at the 3D cursor: {lla[0]:.6f}, {lla[1]:.6f}, {lla[2]:.1f} m")
+        return {"FINISHED"}
+
+
 class OGC3D_OT_OriginReset(Operator):
     """Forget the stored origin so the next Start re-centres on the first tileset"""
     bl_idname = "ogc3dtiles.origin_reset"
@@ -2908,6 +2956,7 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
                       icon="CHECKMARK" if props.origin_valid else "INFO")
         row.operator("ogc3dtiles.origin_reset", text="", icon="FILE_REFRESH")
         if props.origin_valid and not is_local_origin(props):
+            layout.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
             layout.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
 
 
@@ -3595,6 +3644,7 @@ _classes = [
     OGC3D_UL_ClipPolygons,
     OGC3D_OT_StartStream,
     OGC3D_OT_StopStream,
+    OGC3D_OT_OriginFromCursor,
     OGC3D_OT_OriginReset,
     OGC3D_OT_PlaceSearch,
     OGC3D_OT_PlacePick,
