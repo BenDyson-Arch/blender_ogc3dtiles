@@ -476,7 +476,7 @@ def _tile_cells(o, to_frame, cell, box=None, z_min=-math.inf):
     if box is not None:
         if o.type != "POINTCLOUD" and len(o.data.polygons):
             o.data.calc_loop_triangles()
-            tris = np.empty(len(o.data.loop_triangles) * 3, np.int32)
+            tris = np.empty(len(o.data.loop_triangles) * 3, np.intc)
             o.data.loop_triangles.foreach_get("vertices", tris)
             return br.cells_of_triangles_in(xy, tris, cell, *box, z_min=z_min)
         xy = xy[((xy[:, :2] >= box[0]) & (xy[:, :2] <= box[1])).all(1) & (xy[:, 2] >= z_min)]
@@ -490,7 +490,7 @@ def _tile_cells(o, to_frame, cell, box=None, z_min=-math.inf):
     # always the triangles: a tile dense on a building and flat beside it has few vertices on the flat part,
     # whatever its mean spacing says. Vertices alone left holes there, and the dataset faded around them.
     me.calc_loop_triangles()
-    tris = np.empty(len(me.loop_triangles) * 3, np.int32)
+    tris = np.empty(len(me.loop_triangles) * 3, np.intc)
     me.loop_triangles.foreach_get("vertices", tris)
     return br.cells_of_triangles(xy, tris, cell)
 

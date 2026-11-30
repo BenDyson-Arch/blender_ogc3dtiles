@@ -3029,43 +3029,63 @@ def tile_stats() -> list:
 
 
 def _fmt_short(n: float) -> str:
-    """A table cell: 987, 12k, 3.4M."""
-    return f"{n / 1e6:.1f}M" if n >= 1e6 else (f"{n / 1e3:.0f}k" if n >= 1e4 else str(int(n)))
+    """A table cell, four characters at most: 9876, 12k, 999k, 3.4M, 12M."""
+    if n < 1e4:
+        return str(int(n))
+    for div, unit in ((1e6, "M"), (1e3, "k")):
+        if n >= div:
+            v = n / div
+            return f"{v:.1f}{unit}" if v < 10 else f"{v:.0f}{unit}"
+    return str(int(n))
 
 
-# one line per count, one column per tileset (the total first); None: a rule between the tile counts and what
-# the shown tiles hold
-STATS_ROWS = (("Shown", lambda r: str(r["shown"])), ("Loaded", lambda r: str(r["loaded"])),
-              ("Queued", lambda r: str(r["queued"])), None,
-              ("Vertices", lambda r: _fmt_short(r["verts"] + r["pts"])), ("Triangles", lambda r: _fmt_short(r["faces"])),
-              ("Textures", lambda r: str(r["tex"])), ("Megapixels", lambda r: f"{r['px'] / 1e6:.1f}"))
+# one row per tileset (the total first), one column per count, in two blocks under each other: the tile counts,
+# a double rule, then what the shown tiles hold. Seven numbers and a name in one row do not fit the sidebar at its
+# usual width (each cell kept two digits). Columns headed by an icon, or a short text: (icon, text, cell)
+STATS_TILES = (("HIDE_OFF", "", lambda r: _fmt_short(r["shown"])),
+               ("CHECKMARK", "", lambda r: _fmt_short(r["loaded"])),
+               ("SORTTIME", "", lambda r: _fmt_short(r["queued"])))
+STATS_DATA = (("VERTEXSEL", "", lambda r: _fmt_short(r["verts"] + r["pts"])),
+              ("MOD_TRIANGULATE", "", lambda r: _fmt_short(r["faces"])),
+              ("IMAGE_DATA", "", lambda r: _fmt_short(r["tex"])),
+              ("NONE", "Mpx", lambda r: f"{r['px'] / 1e6:.1f}" if r["px"] < 1e8 else _fmt_short(r["px"] / 1e6)))
 
 
-def _stats_line(col, head: str, cells) -> None:
-    sp = col.split(factor=0.3, align=True)
-    sp.label(text=head)
-    grid = sp.grid_flow(row_major=True, columns=len(cells), even_columns=True, align=True)
-    for c in cells:                         # columns of one width, the numbers to their right
-        cell = grid.row()
-        cell.alignment = "RIGHT"
-        cell.label(text=c)
+def _stats_row(col, name: str, items, r) -> None:
+    sp = col.split(factor=0.34, align=True)
+    sp.label(text=name)
+    grid = sp.grid_flow(row_major=True, columns=4, even_columns=True, align=True)
+    for icon, text, cell in items:          # columns of one width, the numbers to their right
+        c = grid.row()
+        c.alignment = "RIGHT"
+        if r is None:
+            c.label(text=text, icon=icon)
+        else:
+            c.label(text=cell(r))
+    for _ in range(4 - len(items)):         # the tile counts take the same columns as the four below
+        grid.label(text="")
+
+
+def _stats_block(col, items, rows) -> None:
+    _stats_row(col, "", items, None)
+    for i, r in enumerate(rows):
+        _stats_row(col, r["name"], items, r)
+        if i == 0 and len(rows) > 1:
+            col.separator(factor=0.3, type="LINE")      # under the total
 
 
 def _draw_stats(layout) -> None:
-    """A table: the total first, then a column per tileset when there are several. Tiles shown / loaded /
-    queued, then the vertices (points included), triangles, textures and megapixels of the tiles shown."""
+    """A table: a row per tileset, the total first when there are several. Tiles shown / loaded / queued,
+    then the vertices (points included), triangles, textures and megapixels of the tiles shown."""
     rows = tile_stats()
     if not rows:
         layout.label(text="Start streaming to count the tiles", icon="INFO")
         return
-    cols = rows if len(rows) > 2 else rows[:1]                      # one stream: its column is the total
-    col = layout.column(align=True)
-    _stats_line(col, "", ["Total"] + [r["name"] for r in cols[1:]])
-    for line in STATS_ROWS:
-        if line is None:
-            col.separator(factor=0.6, type="LINE")
-            continue
-        _stats_line(col, line[0], [line[1](r) for r in cols])
+    rows = rows[1:] if len(rows) == 2 else rows                      # one stream: its row is the total
+    _stats_block(layout.column(align=True), STATS_TILES, rows)
+    for _ in range(2):                                               # the double rule between the two blocks
+        layout.column().separator(factor=0.15, type="LINE")          # (one column each: side by side they merge)
+    _stats_block(layout.column(align=True), STATS_DATA, rows)
 
 
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):

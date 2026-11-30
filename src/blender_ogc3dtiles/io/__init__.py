@@ -847,14 +847,13 @@ TILE_META_PROP = "ogc3d_tile_metadata"  # tile, group and content metadata of ti
 def _set_feature_attributes(me, feature_ids, table, columns):
     """The ``columns`` of a tile's table as point attributes, readable from
     shaders and Geometry Nodes."""
-    import numpy as np
     from ..tileset import feature_meta
     for name, values in feature_meta.vertex_attributes(feature_ids, table, columns).items():
         attr = me.attributes.get(name)
         if attr is None:
             kind = "INT" if values.dtype.kind == "i" else "FLOAT"
             attr = me.attributes.new(name, kind, "POINT")
-        attr.data.foreach_set("value", np.ascontiguousarray(values))
+        attr.data.foreach_set("value", c_buf(values))
 
 
 def _add_feature_attributes(me, features, scene):
@@ -864,7 +863,7 @@ def _add_feature_attributes(me, features, scene):
     from ..materials import metadata_columns
     from ..tileset.feature_meta import FEATURE_ID_ATTR
     me.attributes.new(FEATURE_ID_ATTR, "INT", "POINT").data.foreach_set(
-        "value", np.ascontiguousarray(features["feature_id"], dtype=np.int32))
+        "value", c_buf(np.asarray(features["feature_id"], dtype=np.int32)))
     _set_feature_attributes(me, features["feature_id"], features["table"],
                             metadata_columns(scene.ogc3dtiles))
 
@@ -965,7 +964,7 @@ def refresh_feature_attributes(scene):
         ids_attr = me.attributes.get(FEATURE_ID_ATTR)
         if not missing or ids_attr is None:
             continue
-        ids = np.zeros(len(me.vertices), np.int32)
+        ids = np.zeros(len(me.vertices), np.intc)
         ids_attr.data.foreach_get("value", ids)
         _set_feature_attributes(me, ids, json.loads(o[FEATURES_PROP]), missing)
 
@@ -1098,12 +1097,24 @@ def _set_vertex_normals(me, normals) -> None:
         pass
 
 
+def c_buf(values):
+    """An array as Blender's ``foreach_set`` / ``foreach_get`` take it without a copy: contiguous, and 32-bit
+    integers typed as C ``int``. On Windows numpy's int32 reports itself as a C ``long`` (buffer format ``l``),
+    which Blender does not recognise: it then reads the array one element at a time. A 20,000 triangle tile's
+    corner indices took 2.5 ms that way, 0.008 ms typed as ``int`` (Blender 5.3)."""
+    import numpy as np
+    a = np.ascontiguousarray(values)
+    if a.dtype.kind in "iu" and a.dtype.itemsize == 4 and a.dtype.char != "i":
+        a = a.astype(np.int32, copy=False).view(np.intc)
+    return a
+
+
 def _fill(me, attribute: str, field: str, values, slow) -> None:
     """Write an array into a mesh attribute by its name. ``vertices.foreach_set("co")`` and its kin go through a
     setter per element; the attribute takes the buffer as it is (a 33,000 triangle tile: 9 ms instead of 19.5,
     the same mesh). ``slow``: the old call, for a Blender that names the attribute otherwise."""
     try:
-        me.attributes[attribute].data.foreach_set(field, values)
+        me.attributes[attribute].data.foreach_set(field, c_buf(values))
     except Exception:                           # noqa: BLE001
         slow()
 
@@ -1120,7 +1131,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if coll is None:
         coll = root.users_collection[0] if root.users_collection else ensure_collection(scene)
     V = np.ascontiguousarray(payload["verts"], dtype=np.float32)
-    F = np.ascontiguousarray(payload["faces"], dtype=np.int32)
+    F = c_buf(np.asarray(payload["faces"], dtype=np.int32))
     n_v, n_f = len(V), len(F)
     me = bpy.data.meshes.new(_short_name(key))
     me.vertices.add(n_v)
@@ -1130,10 +1141,10 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         me.loops.add(n_f * 3)
         _fill(me, ".corner_vert", "value", F.ravel(), lambda: me.loops.foreach_set("vertex_index", F.ravel()))
         me.polygons.add(n_f)
-        me.polygons.foreach_set("loop_start", np.arange(0, n_f * 3, 3, dtype=np.int32))
+        me.polygons.foreach_set("loop_start", np.arange(0, n_f * 3, 3, dtype=np.intc))
         fm = payload.get("face_mat")
         if fm is not None and len(fm) == n_f:
-            fm = np.ascontiguousarray(fm, dtype=np.int32)
+            fm = c_buf(np.asarray(fm, dtype=np.int32))
             if fm.any():                        # all zero is what a mesh has without the attribute
                 try:
                     me.attributes.new("material_index", "INT", "FACE").data.foreach_set("value", fm)
@@ -1199,7 +1210,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     _add_feature_attributes(me, payload.get("features"), scene)
     for name, values in (payload.get("vertex_columns") or {}).items():
         kind = "INT" if values.dtype.kind == "i" else "FLOAT"
-        me.attributes.new(name, kind, "POINT").data.foreach_set("value", np.ascontiguousarray(values))
+        me.attributes.new(name, kind, "POINT").data.foreach_set("value", c_buf(values))
 
     # colorless points still take imagery or a metadata ramp
     point_source = bool(overlay_points or payload.get("vertex_columns"))

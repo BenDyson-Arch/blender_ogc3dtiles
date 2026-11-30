@@ -345,10 +345,10 @@ def tile_samples(o, to_frame, rng, cache, box=None):
     n_p = len(me.polygons)
     if n_p and me.uv_layers and len(me.loops) == 3 * n_p:
         # points spread over the triangles by their area seen from above: a coarse tile is a few large triangles
-        vi = np.empty(3 * n_p, np.int32)
+        vi = np.empty(3 * n_p, np.intc)
         me.loops.foreach_get("vertex_index", vi)
         vi = vi.reshape(-1, 3)
-        mi = np.zeros(n_p, np.int32)
+        mi = np.zeros(n_p, np.intc)
         me.polygons.foreach_get("material_index", mi)
         pos = co @ m[:3, :3].T + m[:3, 3]
         a, b, c = pos[vi[:, 0]], pos[vi[:, 1]], pos[vi[:, 2]]

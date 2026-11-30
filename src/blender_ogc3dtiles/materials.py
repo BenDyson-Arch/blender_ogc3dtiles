@@ -370,11 +370,13 @@ def surface_target(nt, include_poly=True, behind_xray=True):
     if tgt is None:
         out = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
         tgt = out.inputs["Surface"] if out is not None else None
-    if behind_xray and tgt is not None and tgt.links:
+    if behind_xray:                  # and behind the back-face colour: a shader swapped in goes under both
         from .xray import NODE
-        front = tgt.links[0].from_node
-        if front.name == NODE and "Shader" in front.inputs:
-            return front.inputs["Shader"]
+        for name in (NODE, BACKFACE_GROUP):
+            if tgt is not None and tgt.links:
+                front = tgt.links[0].from_node
+                if front.name == name and "Shader" in front.inputs:
+                    tgt = front.inputs["Shader"]
     return tgt
 
 
@@ -427,9 +429,19 @@ def remove_clip(mat) -> bool:
 BACKFACE_ORIGINAL = "ogc3d_backface"       # material custom prop: imported culling flag
 
 
+BACKFACE_GROUP = "OGC3D Backface"          # shared group: back faces painted with one colour (COLOR)
+
+
 def set_backface_mode(mode: str) -> int:
     """DOUBLE / SINGLE force the culling flag on every tile material (EEVEE
-    and Cycles); MATERIAL restores what the tile declared."""
+    and Cycles); MATERIAL restores what the tile declared; COLOR is DOUBLE with
+    the back faces painted by the shared group."""
+    if mode == "COLOR":
+        for sc in bpy.data.scenes:
+            p = getattr(sc, "ogc3dtiles", None)
+            if p is not None:
+                write_backface_color(p)
+                break
     n = 0
     for m in tile_materials():
         apply_backface(m, mode)
@@ -437,12 +449,86 @@ def set_backface_mode(mode: str) -> int:
     return n
 
 
+def write_backface_color(props) -> None:
+    """The colour as scene properties read by the group: a new colour touches no node tree. Its
+    transparency (1 - alpha) is kept, so a scene without the properties shows opaque back faces."""
+    from . import shader_params as sp
+    c = tuple(props.backface_color)
+    sp.write({"Backface Color": c[:3], "Backface Clear": 1.0 - c[3]})
+
+
+def ensure_backface_group():
+    ng = bpy.data.node_groups.get(BACKFACE_GROUP)
+    if ng is not None:
+        return ng
+    from . import shader_params as sp
+    ng = bpy.data.node_groups.new(BACKFACE_GROUP, "ShaderNodeTree")
+    ng.interface.new_socket("Shader", in_out="INPUT", socket_type="NodeSocketShader")
+    ng.interface.new_socket("Shader", in_out="OUTPUT", socket_type="NodeSocketShader")
+    nodes, links = ng.nodes, ng.links
+    gin, gout = nodes.new("NodeGroupInput"), nodes.new("NodeGroupOutput")
+    geo = nodes.new("ShaderNodeNewGeometry")
+    em = nodes.new("ShaderNodeEmission")
+    em.name = em.label = "Back Face"
+    links.new(sp.socket(ng, "Backface Color", vector=True), em.inputs["Color"])
+    tr = nodes.new("ShaderNodeBsdfTransparent")
+    see = nodes.new("ShaderNodeMixShader")
+    see.name = see.label = "Back Face Alpha"
+    links.new(sp.socket(ng, "Backface Clear"), see.inputs["Fac"])
+    links.new(em.outputs[0], see.inputs[1])
+    links.new(tr.outputs[0], see.inputs[2])
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.name = mix.label = "Front or Back"
+    links.new(geo.outputs["Backfacing"], mix.inputs["Fac"])
+    links.new(gin.outputs[0], mix.inputs[1])
+    links.new(see.outputs[0], mix.inputs[2])
+    links.new(mix.outputs[0], gout.inputs[0])
+    from .node_layout import arrange
+    arrange(ng)
+    return ng
+
+
+def _set_backface_node(mat, on: bool) -> bool:
+    """The group in front of the tile's own shader (behind the clip mixes and X-ray), or out again."""
+    if mat is None or not mat.use_nodes or mat.node_tree is None:
+        return False
+    nt = mat.node_tree
+    node = nt.nodes.get(BACKFACE_GROUP)
+    if on:
+        if node is not None:
+            return False
+        tgt = surface_target(nt)
+        if tgt is None or not tgt.links:
+            return False
+        src = tgt.links[0].from_socket
+        if src.node.name == BACKFACE_GROUP:
+            return False
+        node = nt.nodes.new("ShaderNodeGroup")
+        node.node_tree = ensure_backface_group()
+        node.name = node.label = BACKFACE_GROUP
+        node.location = (src.node.location.x + 200, src.node.location.y - 300)
+        nt.links.new(src, node.inputs[0])
+        nt.links.new(node.outputs[0], tgt)
+        return True
+    if node is None:
+        return False
+    src = node.inputs[0].links[0].from_socket if node.inputs[0].links else None
+    dst = [lk.to_socket for lk in node.outputs[0].links]
+    nt.nodes.remove(node)
+    if src is not None:
+        for d in dst:
+            nt.links.new(src, d)
+    return True
+
+
 def apply_backface(mat, mode: str) -> None:
     if mat is None:
         return
     if BACKFACE_ORIGINAL not in mat:
         mat[BACKFACE_ORIGINAL] = int(mat.use_backface_culling)
-    if mode == "DOUBLE":
+    if mat.name != "OGC3D X-ray":
+        _set_backface_node(mat, mode == "COLOR")
+    if mode in ("DOUBLE", "COLOR"):
         cull = False
     elif mode == "SINGLE":
         cull = True
@@ -1565,7 +1651,12 @@ def draw_panel(layout, props):
     row = layout.row(align=True)
     for key, name, _d in LOOKS:
         row.operator("ogc3dtiles.material_look", text=name, depress=key == look).look = key
-    layout.prop(props, "backface_mode", text="Faces")
+    row = layout.row(align=True)
+    row.prop(props, "backface_mode", text="Faces")
+    if props.backface_mode == "COLOR":
+        swatch = row.row(align=True)
+        swatch.scale_x = 0.35
+        swatch.prop(props, "backface_color", text="")
     from .io import addon_pref
     ng = bpy.data.node_groups.get(GROUP_NAME)
     if ng is not None and relit and addon_pref("beta_material_controls", False):

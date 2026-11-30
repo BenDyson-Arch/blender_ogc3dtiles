@@ -27,7 +27,7 @@ On Blender's main thread, per mesh tile of that walk (3,400 triangles on average
 | Normals of the tile, for the tiles that have them (a fifth) | 42 ms each, 8.4 ms on average | 0.4 ms on average |
 | Material: nodes, clip mix, color group, blend mix | 6.5 ms | about 1 ms: a copy of a finished material |
 | `validate()` | 0.9 ms | three array tests, 0.3 ms |
-| Mesh arrays (positions, face corners, UVs) | about 2.5 ms | 1.5 ms |
+| Mesh arrays (positions, face corners, UVs) | about 2.5 ms | 1.5 ms, under 1 ms since the integer arrays are typed as Blender reads them (below) |
 | Image datablock and its packed file | 0.8 ms | 0.8 to 1.1 ms |
 | **Whole tile** | **19.9 ms** | **7.0 ms** |
 
@@ -170,9 +170,31 @@ four ways:
 | A pool, with pixels already decoded instead of the JPEG file | 9.4 to 10 ms | 0.7 to 1.2 ms | 1 ms |
 | The `gpu` module: a batch and a texture per tile, no Blender data | 2.8 ms | 4 ms | 1.5 to 2.7 ms |
 
-Of the 8.7 ms, the mesh is 4.5 ms (in a background Blender): the 60,000 face corners take 2.6 ms to create and
+Of the 8.7 ms, the mesh was 4.5 ms (in a background Blender): the 60,000 face corners took 2.6 ms to create and
 fill, the faces 0.9 ms, the edges and the update 0.6 ms. Computing the edges beforehand in a load thread and
-writing them is slower (5.2 ms). The rest is the material copy, the image and the object.
+writing them is slower (5.2 ms; measured again on 30 November: 13 ms against 7.2, Blender computes them in under
+1 ms). The rest is the material copy, the image and the object.
+
+The 2.6 ms of the face corners were a slow path, now gone (30 November):
+
+### Integer arrays on Windows
+
+`foreach_set` copies a numpy array into a mesh at once when it recognises its buffer format, and otherwise reads it
+one element at a time. On Windows numpy's `int32` reports itself as a C `long` (format `l`), which Blender does
+not take for its 32-bit integers (`i`); floats were never affected. Writing the 60,000 corner indices of a 20,000
+triangle tile, Blender 5.3, numpy 2.3:
+
+| Array handed over | Time |
+|---|---|
+| numpy `int32` | 2.47 ms |
+| numpy `intc`, or `int32` viewed as `intc` | 0.008 ms |
+| A Python list of the same numbers | 1.57 ms |
+
+The add-on now hands every integer array over as `intc` (`io.c_buf`): corner indices, material indices,
+feature ids and integer properties, and the arrays it reads back. The mesh of that 20,000 triangle tile, built
+by `build_tile_from_payload`: 5.4 to 6.0 ms before, 3.2 to 3.4 ms after. Linux and macOS were not affected.
+What remains of the mesh is mostly the faces' `loop_start` (0.85 ms, set through a per-element path whatever the
+array) and the edges (0.8 ms).
 
 What that says about the ways out:
 

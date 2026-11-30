@@ -203,6 +203,14 @@ def _on_backface_mode(self, context):
         print(f"[3DTiles] backface mode: {e}")
 
 
+def _on_backface_color(self, context):
+    try:
+        from .. import materials
+        materials.write_backface_color(self)
+    except Exception as e:                        # noqa: BLE001
+        print(f"[3DTiles] back-face colour: {e}")
+
+
 def _on_tile_geometry(self, context):
     try:
         from .. import io
@@ -1229,8 +1237,17 @@ class TilesSceneProps(PropertyGroup):
             ("SINGLE", "Force single-sided", "Cull back faces everywhere"),
             ("MATERIAL", "Material setting", "Keep what the tile declared (glTF doubleSided; "
                                              "most photogrammetry exports are single-sided)"),
+            ("COLOR", "Colour back faces", "Double-sided, the back faces painted with one flat colour: "
+                                           "the inside of a clipped or open mesh shows as such. Below 1, its "
+                                           "alpha lets what is behind show through"),
         ],
         default="DOUBLE", update=_on_backface_mode,
+    )
+    backface_color: FloatVectorProperty(
+        name="Back-face colour", subtype="COLOR", size=4, min=0.0, max=1.0, default=(0.55, 0.08, 0.06, 1.0),
+        description="Colour of the back faces when Faces is Colour back faces. Its alpha: 1 opaque, "
+                    "0 invisible (as if culled), in between see-through",
+        update=_on_backface_color,
     )
     tile_geometry: BoolProperty(
         name="Shared geometry nodes",

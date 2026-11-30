@@ -115,7 +115,11 @@ material (EEVEE and Cycles): *Force double-sided* (default: clipped or open
 meshes show their inside), *Force single-sided*, or *Material setting*,
 which restores what the tile declared (glTF `doubleSided`; most
 photogrammetry exports are single-sided, which is why tiles used to vanish
-from behind).
+from behind), or *Colour back faces*: double-sided, the back faces painted with
+one flat colour, chosen beside the menu. The inside of a clipped building or
+an open mesh then shows as such. The colour's alpha makes them see-through: 1
+opaque, 0 invisible as if culled. The colour sits in the shared `OGC3D Backface`
+group, read from scene properties, so a new colour touches no tile material.
 
 ## Viewport-region clip
 

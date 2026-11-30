@@ -9,7 +9,8 @@ header. Blender remembers the order and which ones are folded.
 ![The sidebar in three columns, as it opens: Google Photorealistic 3D Tiles over an IGN LiDAR HD tile, every box of the entry unticked and folded](/img/sidebar.jpg)
 
 Everything open and in use: clipping by a box, an OpenStreetMap overlay, color correction and terrain blending on
-the Google entry, every Nodes section ticked, and the Statistics table.
+the Google entry, every Nodes section ticked (back faces coloured, the IGN LiDAR classification as the metadata
+colour, with its legend), and the Statistics table.
 
 ![The whole sidebar unfolded, in five columns](/img/sidebar_expanded.jpg)
 
@@ -18,7 +19,7 @@ the Google entry, every Nodes section ticked, and the Statistics table.
 | **OGC 3D Tiles** | Status line (tiles visible, loaded and queued, all tilesets together), Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. Each entry of the tileset list shows its own three counts, *visible/loaded/queued*. |
 | **Tilesets** | The tileset list and the selected tileset's fields. Below: its **Raster overlays** and its **Clipping**, each in a box with the checkbox that switches it on. **Clip to viewport region (Alt+B)** is the first row of the Clipping box and applies to all tilesets. |
 | **Scene Origin** | Where the Blender origin sits on the globe. |
-| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Viewport Performance*, with the points / vertices cap; *Statistics*, a table with the total first, then each tileset: tiles shown, loaded and queued, then the vertices (points included), triangles, textures and their megapixels of the tiles shown (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once). |
+| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Viewport Performance*, with the points / vertices cap; *Statistics*, a table with a row per tileset, the total first, in two blocks: the tiles shown (eye), loaded (tick) and queued (hourglass); then, under a double rule, the vertices (points included), triangles, textures and their megapixels (Mpx) of the tiles shown (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once). |
 | **Nodes: Geometry** | Shared geometry nodes, demo graphs, relation lines, and a folded *Point Clouds* section: point display, radius, adaptive size. |
 | **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |
 | **Nodes: Metadata** | Read feature metadata, colour tiles by a property, elevation, tile or tileset, voxel display. |

@@ -15,10 +15,15 @@ main branch and not in a release zip yet.
 - **Temporary texture folders are cleared.** Each stream keeps its tiles' textures in a folder of the system
   temporary directory; a crash or a forced quit left it there, 1.2 GB over a week of tests. A folder now carries
   its Blender's process id, and the first stream of a session removes those of sessions that have ended.
+- **Mesh tiles build faster on Windows.** numpy's 32-bit integers were read by Blender one element at a time
+  (they report themselves as a C `long`): the corner indices of a 20,000 triangle tile took 2.5 ms, now 0.008 ms.
+  That tile's mesh is built in 3.3 ms instead of 5.7. See [Performance](/dev/performance#integer-arrays-on-windows).
+- **Back faces in a colour.** *Faces* has a fourth choice, *Colour back faces*: double-sided, the back faces
+  painted with one flat colour, its alpha for see-through. A new colour touches no tile material.
 - **Sidebar:** the point cloud rows of *Nodes: Geometry* are in a folded *Point Clouds* section. A folded
-  *Statistics* section, last in *LOD / Streaming*, is a table of the tiles shown, loaded and queued, then their
-  vertices (points included), triangles and textures (count and megapixels): the total first, then each tileset;
-  it counts only while open. The status line shows the totals only; each entry of the tileset list shows its own
+  *Statistics* section, last in *LOD / Streaming*, is a table with a row per tileset, the total first: the tiles
+  shown, loaded and queued, then under a double rule their vertices (points included), triangles, textures and
+  megapixels, columns headed by icons; it counts only while open. The status line shows the totals only; each entry of the tileset list shows its own
   visible/loaded/queued. *Save to library* is a bookmark button at the end of the URL row; the "Root:" line and
   two hints (the Globe's Empty, point colours in Material Preview) are gone. The point displays are named after
   what they draw: *Spheres*, *Tetrahedra*, *Discs*. A dataset that blends into a terrain says so under its entry, and an unticked
