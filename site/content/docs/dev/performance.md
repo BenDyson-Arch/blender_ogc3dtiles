@@ -264,7 +264,9 @@ first tiles, twice, in this test.
 
 What that says about the ways out:
 
-- **A pool saves about 5 %.** Reusing the datablocks avoids little: the cost is in filling the mesh, and a
+- **A pool saves about 5 % of the build of that one tile.** What it saves is Blender's update after the
+  step: see [A tile pool, the eye, and longer steps](#a-tile-pool-the-eye-and-longer-steps). In the build,
+  reusing the datablocks avoids little: the cost is in filling the mesh, and a
   reused mesh is cleared and filled again unless it already has exactly the tile's number of corners and
   faces. Ben Dyson's fork measures its own build at 0.3 to 1 ms per tile and the whole main-thread time per
   tile 0 to 30 % lower ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)); the per-object
@@ -370,12 +372,175 @@ the same whether one or ten tiles changed, and grows with the objects shown:
 - Creating any datablock costs the full update, even an object not linked to the scene (56 ms at 1,000).
   Building tiles unlinked and linking them later in a batch saves nothing.
 - Writing new arrays into an existing mesh costs only the geometry update (11 ms at 1,000): the reason for
-  pooled meshes, as in Ben Dyson's fork.
+  pooled meshes, as in Ben Dyson's fork, and now here (next section).
 - Objects sharing one mesh cost a fifth as much (11 ms at 1,000).
 - Tiles removed earlier leave nothing behind: after 6,000 objects made and deleted, 1,000 cost the same.
 
 A tile's build no longer calls `select_set(False)` (a new object is not selected; the call resynced the view
 layer) and writes the hide flags only when the tile is built hidden.
+
+## A tile pool, the eye, and longer steps
+
+Measured the evening of 30 November, on the same walk over Rome (Google, 3000, 1200 then 400 m, 40 s each,
+Material Preview). Where the main thread's 120 s go, the code as the sections above describe it and the new
+code alternated, two runs each, and a third run of the new code as it was committed:
+
+| Main thread, 120 s | Before | After |
+|---|---|---|
+| Tiles built | 4,082 and 4,031 | 5,346, 5,499 and 5,091 |
+| Streaming steps | 33.1 and 32.9 s | 24.9, 25.7 and 23.4 s |
+| of which tile builds | 13.8 and 13.5 s | 9.1, 9.3 and 9.3 s |
+| One tile's build, median (p90) | 2.83 (5.72) and 3.04 (5.71) ms | 0.40 (0.78), 0.40 (0.77) and 0.43 (0.78) ms |
+| One tile's build, mean | 3.37 and 3.36 ms | 1.71, 1.69 and 1.83 ms, pool objects included |
+| Blender's updates | 38.0 and 37.1 s | 27.0, 28.0 and 26.5 s |
+| One update, median (p90) | 95 (160) and 100 (149) ms | 50 (173), 51 (157) and 44 (79) ms |
+| The rest: redraws | 49.2 and 50.4 s | 68.8, 67.8 and 70.9 s |
+| Tiles shown at the end of each view | 1,113 / 1,430 / 1,488 and 1,160 / 1,394 / 1,460 | 1,707 / 1,974 / 1,709, 1,788 / 1,974 / 1,781 and 1,437 / 1,823 / 1,789 |
+| 1,000 tiles shown after | 35.0 and 33.1 s | 23.8, 23.4 and 30.5 s |
+
+Runs of the afternoon built 2,700 to 3,100 tiles with the same old code: the disk cache was colder and two
+other Blender windows were open. Only runs taken one after the other compare.
+
+The same walk with the view turning all along (20 degrees a second, so the small navigation budget applies):
+
+| View turning, 120 s | Before | After |
+|---|---|---|
+| Tiles built | 2,311 and 2,529 | 5,073 and 5,466 |
+| Blender's updates, median (p90) | 48 (59) and 42 (56) ms | 30 (47) and 30 (47) ms |
+| Tiles shown at the end of each view | 434 / 573 / 476 and 383 / 520 / 500 | 703 / 1,103 / 819 and 764 / 1,139 / 809 |
+| From one step to the next, median, views 2 and 3 | 120 / 144 and 120 / 153 ms | 167 / 149 and 130 / 151 ms |
+
+Twice the tiles at about the same pace of steps, each redraw drawing up to twice as many tiles.
+
+### What Blender rebuilds, and what it does not
+
+The update after a streaming step is slow when Blender builds the relations of its dependency graph again,
+for the whole scene. With 1,000 textured tiles shown, in a window, the update after one change (medians):
+
+| Change | Update |
+|---|---|
+| A new tile: object, mesh, material, image | 91 ms |
+| A tile deleted | 75 ms |
+| `hide_viewport` written on one tile (`hide_render`: the same, in a background run) | 113 ms |
+| An Image Texture node given another image | 49 ms (background Blender) |
+| The eye of the outliner, `Object.hide_set`, on one tile or on ten | 10 ms |
+| An existing mesh cleared and filled again, its image's packed bytes replaced, shown by the eye | 28 ms |
+| An object moved | 4 ms (background Blender) |
+
+New datablocks that nothing uses cost nothing by themselves (0.5 ms for a mesh, an image, a material copy or
+an Empty): the rebuild comes from linking an object, parenting it, putting a material on a mesh or an image
+in a material.
+
+- **Tiles are hidden by the eye.** A mesh tile without modifiers is hidden with `hide_set`, on every view
+  layer of the scene. Objects with modifiers (points, splats, shared geometry nodes) keep `hide_viewport`:
+  hidden by the eye they stay evaluated, and their nodes follow the view. Renders do not look at the eye, so
+  `hide_render` still follows each tile, but late: the changes are kept and written together when a step
+  rebuilds the relations anyway, after one second without a change, before a save, before a render started
+  from the main thread, at Stop, and at once while a render waits for its tiles. An F12 pressed while tiles
+  still change, with the render's wait for tiles off, can see flags up to a second old. Alt+H shows every
+  object hidden by the eye: the stream hides its tiles again within two seconds.
+- **A tile pool.** A plain textured mesh tile (materials from templates, one image each, up to four
+  materials: 29 % of Google's tiles over Rome have two) is written into a pool object: an empty mesh, copies
+  of the templates each with an image of its own, linked, parented and hidden, made a batch at a time (32 to
+  128, one rebuild for the batch). The tile's texture goes into the pool image as new packed bytes
+  (`pack(data=...)`, `buffers_free()`): no node is touched. A tile cesium-native unloads gives its object
+  back when its materials have the nodes and links they were built with and it has no modifier; else it is
+  deleted as before. Over Rome 5,482 of 5,499 tiles came from the pool, a quarter of them from objects given
+  back. A step that only takes pool objects is followed by a 47 ms update (median, 2,000 to 2,700 objects
+  in the file), one that rebuilds the relations by a 227 ms one: 49 of 327 steps in one run.
+- Not from the pool: points, splats, voxels, tiles with metadata or extra maps, tiles that move under a
+  dataset's Empty, and tilesets whose tiles get a modifier (shared geometry nodes, clipping that cuts the
+  geometry). Any change of a checkbox or a mode of the panel deletes the waiting pool objects, as it starts a
+  new material template. *Preferences > Developer > Tile pool* turns the pool and the eye off.
+- A tile from the pool is named `tile 12`, not after its file: renaming an object costs 0.22 ms with 2,500
+  objects (Blender puts it back in its sorted list). Its `tile_url` property says which tile it is.
+
+### Longer steps while idle
+
+Each step that changes tiles is followed by Blender's update and by a redraw: 50 and 150 ms here, whatever
+the step built. A step limited to 48 ms of building leaves most of the time to them. While no mouse or key
+event has come for half a second and the view is at rest, a step now builds for as long as Blender took
+after the last ones, up to five times the *Imports / tick* budget (*Longer steps while idle*, Viewport
+Performance). Each change alone, one run each, against 4,031 to 4,082 tiles before:
+
+| | Tiles built | Blender's updates | Shown at the end of each view |
+|---|---|---|---|
+| Longer steps only | 4,640 | 36.3 s | 1,439 / 1,623 / 1,574 |
+| Pool and eye only | 5,080 | 41.2 s | 1,414 / 1,769 / 1,776 |
+| Both | 5,091 to 5,499 | 26.5 to 28.0 s | 1,437 to 1,788 / 1,823 to 1,974 / 1,709 to 1,789 |
+
+With short steps the pool is filled in small batches, each one a rebuild: the two work together.
+
+### Each call of a tile's build
+
+Medians in ms per tile over Rome, with 1,700 to 2,700 objects in the file. *Before*: a new object, a template
+copy and a new image per tile. *Now*: a tile from the pool.
+
+| Call | Before | Now | Does this tile need it? |
+|---|---|---|---|
+| `meshes.new`, positions | 0.21 | 0.04 | The positions, yes. The mesh is the pool object's. |
+| Corners, faces, material index and smooth, UVs, edges and update, sharp edges | 0.16 | 0.15 | Yes: the tile's own arrays, already worked out in the load thread. |
+| Material: template copy, its image, onto the mesh | 1.59 | 0.002 | Once per pool object, not per tile (below). |
+| Image: `images.load` and pack | 0.55 | 0.03 | Only its bytes: packed into the pool image. |
+| `objects.new` | 0.05 | 0.002 | Once per pool object. |
+| `tile_url` and the single-object mark | 0.004 | 0.002 | Yes. |
+| Features and tile metadata as JSON | 0.006 | 0.003 | Only for a tile that has them: here the cost is the lookup. |
+| `coll.objects.link` | 0.015 | none | Once per pool object. |
+| `parent` | 0.006 | none | Once per pool object. |
+| `matrix_parent_inverse` | 0.006 | none | Never: Blender resets it when it sets a parent. Removed. |
+| `matrix_world` | 0.05 | 0.03 | Yes. |
+| Relight loop | 0.003 | 0.002 | Only with Shared shader nodes: one test otherwise. |
+| Tile hooks (clip, back faces, geometry, clip volumes) | 0.05 | 0.035 | Checks that find their nodes in place; the clip volumes version must be checked. Back-face flags are written only when they change. |
+| X-ray | 0.005 | 0.004 | One test. |
+| Hide | 0.16 | 0.03 | A pool object waits hidden: nothing to write. |
+| Root and collection by name | 0.009 | 0.009 | Yes, kept. |
+| Tile matrix | 0.06 | 0.03 | Yes. The scene's ENU matrix is kept instead of worked out per tile. |
+| ECEF matrix for globe navigation | 0.07 | 0.004 | It was solved back out of the scene matrix; it is the factor that made it. |
+| Dataset Empty | 0.011 | 0.006 | Only in a tileset of tilesets. |
+| `color_correct.new_tile` | 0.21 | none | Not for a pool tile: its materials were dressed by this call already. |
+| `blend.new_tile` | 0.11 | none | The same. |
+| `set_tile_info` | 0.06 | 0.014 | Yes; it no longer looks the object up by name. |
+| `keep_templates` | 0.05 | 0.006 | One test per material; the same. |
+| **Whole tile, with the calls around the build** | **4.3 mean** | **0.47 median, 2.0 mean** | |
+
+Around the tiles, per call:
+
+| Call | Before | Now | |
+|---|---|---|---|
+| `remove_tiles` | 774 and 903 ms for about 900 tiles | 149 and 158 ms for about 700 | It looked each data name up in meshes, volumes, materials and images, and Blender finds a name by going through the list. The data is now reached from the objects. Tiles given back to the pool never get there. |
+| `set_tile_visible` | 0.15 ms | 0.125 ms | The eye, and the object remembered by name (`io.tile_object`). Each `hide_set` has Blender sync the view layer again: most of what is left. |
+| A pool object made | | 1.46 ms | Material copies 0.31, images into the materials 0.71 (Blender walks every node tree), materials onto the mesh 0.14, mesh and images 0.17, object, link and parent 0.05, hide 0.08. Once per object: a quarter of the tiles reuse one. |
+| cesium-native's selection (`update_view_group`) | 3.5 ms per step | 3.5 ms | |
+| cesium-native inside `load_tiles`, the builds taken out | 22 ms per step | 18 ms | Not the add-on's code: 1.4 ms per tile, likely the main thread waiting for Python's lock, which the load threads hold while they prepare tiles. Not reduced. |
+
+### Tried, did not help
+
+- **Edges from one plain sort** in the load thread (edge and corner in one integer): the sort alone is four
+  times faster on faces in random order (0.99 against 3.95 ms for 20,000 triangles), but it is a third of
+  the function, and on a grid in order the whole took 3.24 ms against 3.01. Not kept. Blender's own edge
+  pass stays about five times faster than numpy's (0.67 ms for 20,000 triangles): the load-thread edges
+  cost more in total, and win only because that time is not the main thread's.
+- **More requests at once**: 40 instead of 20 built 5,788 tiles against 5,196 to 5,499, within what two
+  runs differ by, in fewer and longer steps. **40 worker threads** with them: 5,673. **8 worker threads**:
+  5,365. The main thread is still the limit; the defaults stay.
+- **Pool images loaded from a one-pixel file**: 0.78 ms per pool object for its mesh and images (Windows
+  opens the file anew each time). Copies of a first image: 0.17 ms.
+- **Renaming a pool object after its tile**: 0.22 ms per tile, the largest step of a pooled build.
+
+### What is left
+
+Per tile built over Rome, the main thread now spends about 22 ms: 12 in redraws, 5 in Blender's updates, 2 in
+the build (1.2 of it making pool objects), 1.4 inside cesium-native and the rest in selection and visibility.
+
+- Redraws: one after every step that changes a tile, 150 ms with 1,800 tiles in Material Preview. Fewer steps
+  with more tiles each is what the longer steps do; while the view moves they stay short.
+- Tiles hidden but loaded stay in the depsgraph (about 14 us each per update): parking the ones hidden for
+  long with `hide_viewport`, when a step rebuilds anyway, would take a quarter off each update, at the price
+  of a rebuild when they come back.
+- The image tag after a swap (`update_tag`) costs about 0.35 ms per tile at the next draw in a small test; a
+  pooled tile drew its new texture without it, which was not checked on real tiles.
+- Raster overlay images still go through `images.new` and a `source` write (the walk through every material);
+  point tiles are not pooled.
 
 ## Tile materials from a template
 

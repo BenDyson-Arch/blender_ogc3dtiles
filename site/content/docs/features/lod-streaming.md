@@ -108,6 +108,12 @@ tile whatever these are.
   interface. Higher fills the view faster but makes navigation stutter while tiles pour in; lower
   keeps the interface smooth and fills more slowly.
 
+- **Longer steps while idle** (on by default): while nobody touches the mouse or the keys and the view is at
+  rest, a step builds tiles for as long as Blender took to update and redraw after the last ones, up to five
+  times the *Imports / tick* budget. The view fills faster and updates about twice a second; any mouse or key
+  event brings the short steps back. Over Rome: 4,640 tiles built in two minutes instead of 4,031 to 4,082,
+  and 5,091 to 5,499 with the tile pool ([Performance](/dev/performance#longer-steps-while-idle)).
+
 - **Tile materials from a template** (on by default): a textured tile starts from a copy of a finished
   material of its tileset and only takes its own image, about 3 ms less per tile. It is an add-on
   preference, so it applies to every scene; see the [Performance](/dev/performance#tile-materials-from-a-template)

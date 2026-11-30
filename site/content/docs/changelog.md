@@ -8,6 +8,26 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Views fill faster, and navigating while tiles load builds twice the tiles.** Three changes to what
+  Blender's main thread does around each tile; over Rome (Google, 120 s) 5,091 to 5,499 tiles built instead of
+  4,031 to 4,082, 1,000 tiles shown after 23 to 31 s instead of 33 to 35, and with the view turning 5,073 to
+  5,466 tiles instead of 2,311 to 2,529. See
+  [Performance](/dev/performance#a-tile-pool-the-eye-and-longer-steps).
+  - *A tile pool.* A plain textured mesh tile is written into an object, materials and images made
+    beforehand, a batch at a time, and a tile that is unloaded gives them back. Blender then no longer
+    rebuilds the relations of the whole scene after every step: its update takes 44 to 51 ms instead of 95 to
+    100 (medians). A tile from the pool is named `tile 12`; its `tile_url` property says which tile it is.
+  - *Tiles hidden by the eye.* Mesh tiles are hidden with the eye of the outliner instead of *Disable in
+    Viewports*; *Disable in Renders* follows a second after the stream settles, before a save, and at once
+    while a render waits for its tiles. Alt+H shows hidden tiles for two seconds at most.
+    *Preferences > Developer > Tile pool* turns both off.
+  - *Longer steps while idle* (Viewport Performance, on): while nobody touches the mouse or the keys and the
+    view is at rest, a step builds for as long as Blender took to update and redraw after the last ones, up to
+    five times the *Imports / tick* budget.
+- **Less work per tile.** Objects are no longer looked up by name six times per tile (Blender goes through
+  the list each time); removing tiles reaches their data from the objects (150 ms instead of 770 to 900 for a
+  batch of unloaded tiles); a tile's ECEF matrix is no longer solved back out of its scene matrix; back-face
+  flags are written only when they change; the parent inverse is not written at all.
 - **Vertex colours on meshes.** A mesh tile's `COLOR_0` now multiplies its base colour or texture, as glTF says;
   it was read only for points. Scans with ambient occlusion baked into grey vertex colours and no texture came
   out flat white.
