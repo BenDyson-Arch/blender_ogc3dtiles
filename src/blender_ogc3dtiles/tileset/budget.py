@@ -1,4 +1,5 @@
-"""budget.py — cap on the points and vertices shown, by coarsening the SSE.
+"""budget.py — cap on the points and vertices shown, by coarsening the SSE; and the time a streaming step may
+spend building tiles (``build_budget_ms``).
 
 Neither backend can drop part of a selection without leaving holes, so the cap
 works as feedback: while the visible tiles hold more elements than the cap, the
@@ -24,3 +25,34 @@ def cap_factor(factor: float, total: float, cap: float, settled: bool = True) ->
     if settled and factor > 1.0 and total < RELAX_BELOW * cap:
         return max(1.0, factor * max(0.8, math.sqrt(max(total, 1.0) / cap)))
     return factor
+
+
+# ── build budget ─────────────────────────────────────────────────────────────
+# After every streaming step that builds, shows or hides a tile, Blender updates its dependency graph and
+# redraws the viewport: with a thousand tiles that is 150 to 250 ms, whatever the number of tiles the step
+# changed (Performance page). A step that builds for 48 ms then spends a sixth of the main thread's time on
+# tiles. While nobody touches Blender, a step may build for as long as Blender took after the last ones: half
+# the time goes to tiles, and the view still updates about twice a second.
+IDLE_CAP = 5.0          # ... at most this many times the Imports / tick budget
+SATURATED = 1.2         # a step starting later than this many timer intervals after the last: Blender was busy
+SMOOTH = 0.5            # weight of the newest measure
+
+
+def blender_ms(gap_s: float, step_s: float, interval_s: float, previous=None) -> float:
+    """Blender's own time after a streaming step that changed the scene (update, redraw), in ms, smoothed.
+    ``gap_s``: from that step's start to the next one's; ``step_s``: the step itself. A loop that keeps up
+    with its timer waited for it: nothing to count."""
+    own = 0.0 if gap_s <= SATURATED * interval_s else max(0.0, gap_s - step_s) * 1e3
+    return own if previous is None else (1.0 - SMOOTH) * previous + SMOOTH * own
+
+
+def build_budget_ms(full: float, nav: float = 0.0, navigating: bool = False, idle: bool = False,
+                    blender: float = 0.0) -> float:
+    """Milliseconds of tile building for one streaming step. ``full``: the Imports / tick budget; ``nav``:
+    the budget while the view moves (0: none); ``idle``: no mouse or key for a while and the view at rest;
+    ``blender``: ``blender_ms``."""
+    if navigating and nav > 0:
+        return min(full, nav)
+    if idle:
+        return min(max(full, blender), IDLE_CAP * full)
+    return full

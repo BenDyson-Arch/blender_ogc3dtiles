@@ -40,11 +40,14 @@ from ..io import (
     build_voxel_lookup,
     build_voxel_volume,
     import_glb_file,
+    pool_recycle,
+    tile_object,
     remove_tiles,
     set_tile_visible,
     tile_world_matrix,
 )
 from ..tileset.backend import PythonBackend, make_backend, probe_cesium
+from ..tileset import budget
 from ..tileset.budget import cap_factor
 from ..tileset.native_backend import GLOBE_URL
 from ..tileset.origin import origin_lla, set_origin
@@ -941,6 +944,8 @@ class OGC3D_OT_StartStream(Operator):
         for st in list(_state["streams"].values()):
             _teardown_stream(st, remove_objects=True)
         _state = _fresh_state()
+        from ..io import pool_clear
+        pool_clear(everything=True)        # pool objects a file saved while streaming brought back
         props.status_text = "Connecting…"
         props.tiles_loaded = 0
         props.tiles_pending = 0
@@ -1514,10 +1519,11 @@ def _teardown_stream(st, remove_objects: bool):
     st["backend"] = None
     from .. import dataset_empties
     try:
-        from ..io import clear_templates
-        clear_templates()
-    except Exception:                                # noqa: BLE001
-        pass
+        from ..io import clear_templates, flush_render_visibility
+        clear_templates()                            # and the pool objects that waited for a tile
+        flush_render_visibility()                    # the tiles that stay render as the viewport shows them
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] stream teardown: {e}")
     if remove_objects:
         root = bpy.data.objects.get(st.get("root_obj") or "")
         if root is not None:                         # clipping objects outlive the root
@@ -1628,6 +1634,8 @@ class OGC3D_OT_ClearTiles(Operator):
         _state["streams"].clear()
         # anything left over from earlier sessions (saved .blend): the tile
         # objects, their meshes, materials and the images those use
+        from ..io import pool_clear
+        pool_clear(everything=True)                  # pool objects a saved file brought back
         left = [o for o in bpy.data.objects
                 if "tile_url" in o or o.get("tile_bbox") or o.get("ogc3dtiles_root")]
         data = []
@@ -1673,6 +1681,8 @@ class OGC3D_OT_ClearCache(Operator):
 # ── Modal operator ────────────────────────────────────────────────────────────
 
 MODAL_RUNNING = [False]     # scripts/dev_watch.py waits for this before a reload
+IDLE_AFTER_S = 0.5          # no mouse or key event for this long: nobody is working, steps may build for longer
+_NO_INPUT = {"NONE", "WINDOW_DEACTIVATE", "INBETWEEN_MOUSEMOVE"}
 
 
 class OGC3D_OT_ModalStream(Operator):
@@ -1685,6 +1695,7 @@ class OGC3D_OT_ModalStream(Operator):
     _drawn = 0.0
     _owed = False
     _status = None
+    _last = None        # the last step: (its start, its duration, it changed tiles), see budget.blender_ms
 
     def modal(self, context, event):
         props = context.scene.ogc3dtiles
@@ -1693,7 +1704,14 @@ class OGC3D_OT_ModalStream(Operator):
             return {"FINISHED"}
         if event.type == "TIMER" and bpy.app.is_job_running("RENDER"):
             return {"PASS_THROUGH"}     # F12: _render_handoff_tick streams for the frame; nothing changes while it renders
+        if not event.type.startswith("TIMER") and event.type not in _NO_INPUT:
+            _state["input_t"] = time.monotonic()     # someone is at the mouse or the keys: steps stay short
         if event.type == "TIMER":
+            t0 = time.perf_counter()
+            last = self._last
+            if last is not None and last[2]:         # what Blender took after the last step that changed tiles
+                _state["blender_ms"] = budget.blender_ms(t0 - last[0], last[1], self.INTERVAL,
+                                                         _state.get("blender_ms"))
             try:
                 changed = stream_tick(context)
             except Exception as e:                   # noqa: BLE001
@@ -1701,6 +1719,7 @@ class OGC3D_OT_ModalStream(Operator):
                 traceback.print_exc()
                 props.status_text = f"tick error: {e}"
                 changed = True
+            self._last = (t0, time.perf_counter() - t0, changed)
             now = time.monotonic()
             if changed or self._owed:
                 self._owed = now - self._drawn < self.REDRAW_S
@@ -1728,6 +1747,7 @@ class OGC3D_OT_ModalStream(Operator):
         props.is_streaming = True
         props.status_text = "Streaming…"
         _state["status"] = None
+        _state["blender_ms"] = 0.0
         self._timer = context.window_manager.event_timer_add(self.INTERVAL, window=context.window)
         context.window_manager.modal_handler_add(self)
         MODAL_RUNNING[0] = True
@@ -1735,6 +1755,7 @@ class OGC3D_OT_ModalStream(Operator):
 
     def _finish(self, context):
         MODAL_RUNNING[0] = False
+        _state.pop("blender_ms", None)      # steps driven without the window (renders, scripts): the plain budget
         if self._timer:
             context.window_manager.event_timer_remove(self._timer)
             self._timer = None
@@ -1746,7 +1767,15 @@ def stream_tick(context) -> bool:
     scene = context.scene
     props = scene.ogc3dtiles
     now = time.monotonic()
+    from .. import camera as _camera
     from .. import globe_nav
+    from .. import io as _io
+    # a render waits for these tiles (or there is no window): Disable in Renders is written with each change
+    _io.RENDER_NOW[0] = bool(bpy.app.background or _camera.RENDER_CAMERA[0] is not None
+                             or _state.get("render_req") is not None)
+    _io.REBUILD_DUE[0] = False
+    if _io.RENDER_NOW[0] and _io.render_visibility_pending():
+        _io.flush_render_visibility()
     globe_nav.sync_origin(scene)                     # an origin moved by a search or the fields: the Globe follows
     changed = _sync_streams(scene, props, now)
     _update_view(scene, props)
@@ -1789,11 +1818,19 @@ def stream_tick(context) -> bool:
     _state["last_tick_t"] = now
     if changed:
         _state["last_change_t"] = now
+    # Disable in Renders, kept back while tiles stream (io, "tile visibility"): written when this step rebuilds
+    # Blender's relations anyway, or once nothing has changed for RENDER_SETTLE_S
+    if _io.render_visibility_pending() and (
+            _io.REBUILD_DUE[0] or now - _state.get("last_change_t", now) >= RENDER_SETTLE_S):
+        _io.flush_render_visibility()
     return changed
 
 
 CAP_PERIOD_S = 0.5
 CAP_STUCK_STEPS = 4
+RENDER_SETTLE_S = 1.0       # no tile shown, hidden or built for this long: Disable in Renders catches up
+AUDIT_PERIOD_S = 2.0        # hidden tiles shown by Alt+H are hidden again this often
+POOL_SLOT_MS = 1.5          # about what one pool object takes to make (over Rome, 1,000 to 2,500 tiles loaded)
 
 
 def _elements(holder_name) -> int:
@@ -1942,14 +1979,18 @@ def _navigating(st, now) -> bool:
 
 
 def _build_budget_ms(props, navigating: bool) -> float:
+    """Tile building time for this step (tileset.budget): the Imports / tick budget; the small one while the
+    view moves; and, with *Longer steps while idle*, as long as Blender took after the last steps while
+    nobody is at the mouse or the keys."""
     full = max(4.0, 12.0 * props.imports_per_tick)
-    nav = float(getattr(props, "nav_build_ms", 0.0))
-    return min(full, nav) if navigating and nav > 0 else full
+    own = _state.get("blender_ms") if getattr(props, "idle_batches", True) else None
+    idle = own is not None and time.monotonic() - _state.get("input_t", 0.0) > IDLE_AFTER_S
+    return budget.build_budget_ms(full, float(getattr(props, "nav_build_ms", 0.0)), navigating, idle, own or 0.0)
 
 
 def _view_for(st):
     cam = _state["camera_adapter"]
-    return cam.get_view_state(bpy.data.objects.get(st["root_obj"] or ""), frame=st.get("frame"))
+    return cam.get_view_state(tile_object(st["root_obj"] or ""), frame=st.get("frame"))
 
 
 def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
@@ -2019,7 +2060,7 @@ def _evict(st, props, now) -> bool:
 
 
 def _root_and_coll(scene, st):
-    root = bpy.data.objects.get(st["root_obj"] or "")
+    root = tile_object(st["root_obj"] or "")
     if root is None:
         sub = _coll_name(st["name"])
         root = ensure_root_empty(scene, _root_name(st["name"]), sub)
@@ -2135,17 +2176,26 @@ def _tick_python(scene, props, st, now) -> bool:
 def _build_native_tile(scene, props, st, rt) -> bool:
     """Create the Blender object for a native ReadyTile. Returns True on success."""
     import numpy as np
-    from ..tileset.native_backend import blender_matrix_for_tile
+    from .. import io as _io
+    from ..tileset.native_backend import enu_matrix, tile_ecef_matrix
 
+    profile = _io.BUILD_PROFILE
+    lap = _Prof() if profile is not None else _no_prof
+    n_profiled = len(profile) if profile is not None else 0
     root_obj, coll = _root_and_coll(scene, st)
+    lap("around: root and collection by name")
     old = st["tiles"].pop(rt.key, None)
     if old is not None:
         # same content loaded a second time: without this the first object is
         # orphaned and stays visible over the finer tiles
-        remove_tiles([(old.holder, old.data)])
+        remove_tiles(pool_recycle([(old.holder, old.data)], scene))
     frame = _frame(props, st)
-    m = blender_matrix_for_tile(rt.transform_ecef, *frame, rt.rtc, rt.up_axis)
+    # the holder in ECEF (kept on the record for globe navigation), and in the scene: ENU_from_ECEF times it.
+    # The ECEF one used to be solved back out of the scene one for every tile
+    in_ecef = tile_ecef_matrix(rt.transform_ecef, rt.rtc, rt.up_axis)
+    m = enu_matrix(frame) @ in_ecef
     ecef = None
+    lap("around: tile matrix (numpy)")
     t_imp = time.perf_counter()
     if rt.mesh_payload is not None:
         # build_tile_from_payload folds payload["offset"] into the matrix (float64)
@@ -2153,21 +2203,30 @@ def _build_native_tile(scene, props, st, rt) -> bool:
             builder = build_voxel_lookup if props.voxel_display == "PROJECT" else build_voxel_volume
         else:
             builder = build_tile_from_payload
-            from ..io import apply_payload_offset
-            ecef = np.asarray(apply_payload_offset(m.tolist(), rt.mesh_payload), dtype=np.float64)
-        r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll)
+            ecef = in_ecef
+            off = rt.mesh_payload.get("offset")
+            if off:                                 # as apply_payload_offset does to the scene matrix
+                shift = np.eye(4)
+                shift[:3, 3] = off
+                ecef = in_ecef @ shift
+        if builder is build_tile_from_payload:      # a tile that moves under its dataset's Empty: not from the pool
+            moves = getattr(_markers_item(props, st), "dataset_empties", False) and                 getattr(st["backend"], "tile_dataset", {}).get(rt.key) is not None
+            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll, pool=not moves)
+        else:
+            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll)
     else:
-        ecef = np.asarray(m, dtype=np.float64)
+        ecef = in_ecef
         r = import_glb_file(rt.glb_path, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll)
     st["import_s"] = st.get("import_s", 0.0) + (time.perf_counter() - t_imp)
     st["import_n"] = st.get("import_n", 0) + 1
+    if profile is not None:
+        lap.t = time.perf_counter()                 # the build has its own laps
     if r:
         live = st.setdefault("live", {})
         live[rt.key] = live.get(rt.key, 0) + 1
         rec = st["tiles"][rt.key] = _Rec(r[0], r[1])
         if ecef is not None:
-            from ..tileset.native_backend import enu_from_ecef_matrix
-            rec.ecef = np.linalg.solve(enu_from_ecef_matrix(*frame), ecef)
+            rec.ecef = ecef
             box = getattr(st["backend"], "tile_boxes", {}).get(rt.key)
             if box is not None and rt.mesh_payload is not None and rt.mesh_payload.get("points"):
                 from ..io import set_octree_box
@@ -2176,28 +2235,40 @@ def _build_native_tile(scene, props, st, rt) -> bool:
                 masks = st.get("octree")
                 if masks is not None:                         # built again under shown children
                     st.setdefault("vis_changed", set()).update(masks.children.get(rt.key, ()))
+        lap("around: record, ECEF matrix (numpy solve)")
         st["dirty"] = True
         ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key) if getattr(_markers_item(props, st), "dataset_empties", False) else None
         if ds is not None:
             from .. import dataset_empties
             dataset_empties.adopt(scene, st, root_obj, coll, r[0], ds, frame)
+        lap("around: dataset Empty")
         try:
             from .. import blend, color_correct
-            color_correct.new_tile(props, st, bpy.data.objects.get(r[0]))
-            blend.new_tile(bpy.data.objects.get(r[0]))
+            built = tile_object(r[0])
+            # a tile from the pool has the materials of a tile these two calls already dressed, made for the
+            # same checkboxes and modes (its pool key): they would only find their nodes in place
+            if built is None or _io.POOL_KEY not in built:
+                color_correct.new_tile(props, st, built)
+                lap("around: color_correct.new_tile")
+                blend.new_tile(built)
+                lap("around: blend.new_tile")
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] color correction: {e}")
         info = getattr(st["backend"], "tile_info", {}).get(rt.key)
         if info:
             from ..io import set_tile_info
             set_tile_info(r[0], info, scene)
+        lap("around: set_tile_info")
         try:                                         # before the overlays: they are the tile's own
             from ..io import keep_templates
-            built = bpy.data.objects.get(r[0])
+            built = tile_object(r[0])
             if built is not None and built.type == "MESH" and built.data is not None:
                 keep_templates(built.data.materials)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] material template: {e}")
+        lap("around: keep_templates")
+        if profile is not None and len(profile) > n_profiled:
+            lap.into(profile[-1])
         waiting = st.get("pending_overlays", {}).pop(rt.key, None)
         if waiting:
             from .. import overlays as ovl
@@ -2218,6 +2289,28 @@ def _build_native_tile(scene, props, st, rt) -> bool:
     return False
 
 
+class _Prof:
+    """Times of the calls around a tile's build, for its io.BUILD_PROFILE record (measurements)."""
+    __slots__ = ("t", "laps")
+
+    def __init__(self):
+        self.t = time.perf_counter()
+        self.laps = []
+
+    def __call__(self, name):
+        t = time.perf_counter()
+        self.laps.append((name, (t - self.t) * 1e3))
+        self.t = t
+
+    def into(self, rec):
+        for name, ms in self.laps:
+            rec[name] = rec.get(name, 0.0) + ms
+
+
+def _no_prof(_name):
+    pass
+
+
 def _make_native_builder(scene, props, st):
     """Callback for CesiumNativeBackend.on_main_thread_ready: build immediately
     when the scene origin is known, otherwise let the backend queue it."""
@@ -2236,7 +2329,10 @@ def _tick_native(scene, props, st, now) -> bool:
         # one budget for the tick, shared by the tilesets that have tiles waiting to be built: each used to
         # get the whole of it, and two tilesets loading at once took Blender for twice as long
         busy = sum(1 for x in _state["streams"].values() if x.get("main_wait", 0) > 0)
-        backend.set_main_thread_budget(max(4.0, _build_budget_ms(props, _navigating(st, now)) / max(1, busy)))
+        ms = max(4.0, _build_budget_ms(props, _navigating(st, now)) / max(1, busy))
+        backend.set_main_thread_budget(ms)
+        from .. import io as _io                    # pool objects made at once when none waits: about a step's worth
+        _io.POOL_BATCH[0] = int(min(128, max(32, ms / POOL_SLOT_MS)))   # never few: each batch is a rebuild
     backend.tick()      # dispatches cesium-native main-thread work → builds tiles via callback
 
     if not st.get("frame_set"):
@@ -2285,10 +2381,15 @@ def _tick_native(scene, props, st, now) -> bool:
                 st.setdefault("vis_changed", set()).add(key)
         st.get("pending_overlays", {}).pop(key, None)
     if batch:
-        remove_tiles(batch)
+        remove_tiles(pool_recycle(batch, scene))
         changed = True
     if _process_overlay_events(scene, props, st):
         changed = True
+    if now - st.get("audit_t", 0.0) >= AUDIT_PERIOD_S:
+        st["audit_t"] = now
+        from ..io import audit_hidden
+        if audit_hidden([rec.holder for rec in tiles.values() if not rec.visible]):
+            changed = True
 
     # tiles that arrived before the origin was known (queued by the backend)
     imported = 0
@@ -3007,6 +3108,7 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             col = perf.column(align=True)
             col.prop(props, "imports_per_tick", text="Imports / tick")
             col.prop(props, "nav_build_ms", text="Build ms while navigating")
+            perf.prop(props, "idle_batches")
             col.prop(props, "max_elements_m", text="Max points / vertices (M, beta)")
             perf.prop(props, "tile_shaders")
             ad = context.preferences.addons.get(__package__.rpartition(".")[0])
@@ -3355,6 +3457,8 @@ class OGC3D_OT_RenderConverged(Operator):
         scene.render.filepath = path
         _state["render_progress"] = f"frame {frame}: rendering"
         try:
+            from ..io import flush_render_visibility
+            flush_render_visibility()                # Disable in Renders as the viewport shows the tiles
             bpy.ops.render.render("EXEC_DEFAULT", write_still=True)
         except Exception as e:                       # noqa: BLE001
             self.report({"ERROR"}, f"Render failed at frame {frame}: {e}")

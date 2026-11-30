@@ -31,7 +31,10 @@ def _tile_root(o):
 
 
 def _visible(o) -> bool:
-    p = o
+    from .io import tile_hidden
+    if tile_hidden(o):              # tiles are hidden by the eye (io, "tile visibility")
+        return False
+    p = o.parent
     while p is not None:
         if p.hide_viewport:
             return False

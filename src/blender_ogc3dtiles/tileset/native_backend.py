@@ -738,6 +738,7 @@ def _make_overlay(cs, spec, asys=None):
 
 
 _SHARED = {}          # cache_dir → (task_processor, async_system, accessor)
+TASK_THREADS = 0      # worker threads of cesium-native's task processor (requests and decoding); 0: its default
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
 
@@ -771,7 +772,7 @@ def _shared_externals(cs, cache_dir, max_loads):
     ent = _SHARED.get(key)
     if ent is not None:
         return ent
-    tp = cs.async_.NativeTaskProcessor()
+    tp = cs.async_.NativeTaskProcessor(int(TASK_THREADS)) if TASK_THREADS else cs.async_.NativeTaskProcessor()
     asys = cs.async_.AsyncSystem(tp)
     copts = cs.curl.CurlAssetAccessorOptions()
     copts.user_agent = "blender-ogc3dtiles/0.6.10 cesium-native-python"   # manifest version
@@ -1273,6 +1274,33 @@ def enu_from_ecef_matrix(lat_deg, lon_deg, h):
     M = np.eye(4)
     M[:3, :3] = R
     M[:3, 3] = -R @ np.array([ox, oy, oz])
+    return M
+
+
+_ENU = {}
+
+
+def enu_matrix(frame):
+    """``enu_from_ecef_matrix`` of an origin (lat, lon, height), kept: every tile of a stream asks for the same."""
+    frame = tuple(frame)
+    M = _ENU.get(frame)
+    if M is None:
+        if len(_ENU) > 64:
+            _ENU.clear()
+        M = _ENU[frame] = enu_from_ecef_matrix(*frame)
+    return M
+
+
+def tile_ecef_matrix(transform_ecef, rtc=None, up_axis=1):
+    """A tile's holder matrix in ECEF: T_tile · Translate(rtc), and Zup→Yup for legacy Z-up content (see
+    blender_matrix_for_tile, which is the scene's ENU_from_ECEF times this)."""
+    M = np.asarray(transform_ecef, dtype=np.float64).reshape(4, 4)
+    if rtc:
+        R = np.eye(4)
+        R[:3, 3] = rtc
+        M = M @ R
+    if up_axis == 2:
+        M = M @ _ZUP_TO_YUP
     return M
 
 
