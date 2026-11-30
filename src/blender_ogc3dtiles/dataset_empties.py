@@ -416,6 +416,19 @@ def find(name: str):
     return float(lat), float(lon), float(h) + dz
 
 
+radius_of: dict = {}                   # tileset name -> radius of its root volume, metres (views framed to it)
+
+
+def note_tileset(name: str, url: str, centre, radius=None) -> None:
+    """A streamed tileset as a dataset of its own (Scene Origin > Dataset), by its name in the list: a plain
+    tileset has no Empties, and its picker was empty. Globe-wide tilesets are left out."""
+    name = (name or "").strip()
+    if name and centre is not None and float(np.linalg.norm(centre)) >= 6.0e6:
+        known.setdefault(name, (url, tuple(float(v) for v in centre)))
+        if radius:
+            radius_of[name] = float(radius)
+
+
 def names_matching(text: str) -> list:
     live = {o.name for o in bpy.data.objects if CENTRE in o}
     t = (text or "").lower()

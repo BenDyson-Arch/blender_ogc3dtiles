@@ -722,7 +722,7 @@ def clear_templates() -> None:
         bpy.data.batch_remove(doomed)
 
 
-def _material_from_payload(mp: dict, img, key: str, tkey=None, maps=None):
+def _material_from_payload(mp: dict, img, key: str, tkey=None, maps=None, vcol=False):
     name = f"{mp.get('name') or 'mat'}_{abs(hash(key)) % 10_000_000}"[:60]
     maps = maps or {}
     if tkey:
@@ -755,9 +755,37 @@ def _material_from_payload(mp: dict, img, key: str, tkey=None, maps=None):
             bsdf.inputs["Emission Strength"].default_value = 1.0
     else:
         bsdf.inputs["Base Color"].default_value = bc
+    if vcol:
+        _wire_mesh_colors(nt, bsdf, bc)
     if maps:
         _wire_extra_maps(nt, bsdf, mp, maps)
     return mat
+
+
+MESH_COL_NODE = "OGC3D Vertex Colour"
+
+
+def _wire_mesh_colors(nt, bsdf, bc) -> None:
+    """A mesh's COLOR_0 times its base colour or texture, as glTF says (scans with ambient occlusion baked into
+    grey vertex colours and no texture, some CAD exports)."""
+    link = bsdf.inputs["Base Color"].links
+    src = link[0].from_socket if link else None
+    attr = nt.nodes.new("ShaderNodeAttribute")
+    attr.attribute_name = "Col"
+    attr.attribute_type = "GEOMETRY"
+    attr.location = (-700, 0)
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.name = mix.label = MESH_COL_NODE
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    mix.location = (-250, 200)
+    if src is not None:
+        nt.links.new(src, mix.inputs[6])
+    else:
+        mix.inputs[6].default_value = bc
+    nt.links.new(attr.outputs["Color"], mix.inputs[7])
+    nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
 
 
 def _wire_extra_maps(nt, bsdf, mp: dict, maps: dict) -> None:
@@ -1349,7 +1377,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                     image_cache[ck] = im
                     data_names.append(im.name)
                 maps[kind] = im
-        mat = _material_from_payload(mp, img, key, template_key(scene, root, mp, img, payload), maps)
+        vcol = me.color_attributes.get("Col") is not None and not (payload.get("points") or payload.get("voxel"))
+        mat = _material_from_payload(mp, img, key, template_key(scene, root, mp, img, payload), maps, vcol=vcol)
         if (payload.get("points") or payload.get("voxel")) and (cols is not None or point_source):
             _wire_point_colors(mat)
         me.materials.append(mat)
@@ -1396,9 +1425,9 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
     lap("scene settings on the tile")
-    obj.hide_viewport = hidden
-    obj.hide_render = hidden
-    obj.select_set(False)
+    if hidden:                          # a new object is shown and not selected: each write resyncs the view layer
+        obj.hide_viewport = True
+        obj.hide_render = True
     lap("hide")
     return obj.name, data_names
 

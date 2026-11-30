@@ -1256,8 +1256,8 @@ def _start_stream_in_view():
         print(f"[3DTiles] restart after place pick failed: {e}")
 
 
-def _look_at_origin(context):
-    """Point the 3D views at the new origin from 1.5 km, 60° down."""
+def _look_at_origin(context, distance: float = 1500.0):
+    """Point the 3D views at the new origin from 1.5 km (or ``distance``), 60° down."""
     import mathutils
     from .. import globe_nav
     globe_nav.sync_origin(context.scene)
@@ -1268,7 +1268,7 @@ def _look_at_origin(context):
             r3d = area.spaces.active.region_3d
             r3d.view_location = (0.0, 0.0, 0.0)
             r3d.view_rotation = mathutils.Euler((math.radians(60), 0, 0), "XYZ").to_quaternion()
-            r3d.view_distance = 1500.0
+            r3d.view_distance = distance
             area.tag_redraw()
 
 
@@ -1303,7 +1303,8 @@ def origin_to_dataset(context, props) -> None:
         pr.origin_place = name
         pr.place_status = f"Origin at {name}: {lla[0]:.5f}, {lla[1]:.5f}, {lla[2]:.0f} m"
         print(f"[3DTiles] Scene origin: dataset {name} lat={lla[0]:.5f} lon={lla[1]:.5f} h={lla[2]:.1f} m")
-        _look_at_origin(bpy.context)
+        r = dataset_empties.radius_of.get(name)
+        _look_at_origin(bpy.context, max(60.0, 3.0 * r) if r else 1500.0)   # a 100 m site was a speck at 1.5 km
         if was_streaming:
             _start_stream_in_view()
         for window in bpy.context.window_manager.windows:
@@ -2200,6 +2201,11 @@ def _tick_native(scene, props, st, now) -> bool:
             return False
         st["frame"] = _decide_origin(props, c, backend.root_radius_m())
         st["frame_set"] = True
+        try:                                        # Scene Origin > Dataset lists every tileset, not only datasets
+            from .. import dataset_empties
+            dataset_empties.note_tileset(st.get("name") or "", st.get("url") or "", c, backend.root_radius_m())
+        except Exception:                           # noqa: BLE001
+            pass
     _dataset_markers(scene, props, st)
     if props.meta_color and props.meta_source == "ELEVATION":
         from ..materials import update_elevation_frame

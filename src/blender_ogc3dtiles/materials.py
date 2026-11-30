@@ -827,7 +827,7 @@ def write_palette(scene):
     for item in props.meta_classes:
         if item.column == props.meta_column and 0 < item.code < _PALETTE_SIZE:
             px[item.code * 4:item.code * 4 + 4] = (*item.color, 1.0)
-            opacity[item.code * 4:item.code * 4 + 3] = (item.alpha,) * 3
+            opacity[item.code * 4:item.code * 4 + 3] = (item.alpha if getattr(item, "shown", True) else 0.0,) * 3
     for img, values in ((_palette_image(), px), (_opacity_image(), opacity)):
         img.pixels.foreach_set(values)
         img.update()
@@ -1588,6 +1588,26 @@ def current_look(props) -> str:
     return "SHADELESS" if props.shadeless else "LIT"
 
 
+class OGC3D_OT_MetaClassesShow(Operator):
+    """Show or hide every class of the metadata column, or swap them"""
+    bl_idname = "ogc3dtiles.meta_classes_show"
+    bl_label = "Show Classes"
+    bl_options = {"REGISTER", "UNDO"}
+
+    mode: bpy.props.EnumProperty(items=[("ALL", "All", "Show every class"), ("NONE", "None", "Hide every class"),
+                                        ("INVERT", "Invert", "Show the hidden classes, hide the shown ones")])
+
+    def execute(self, context):
+        props = context.scene.ogc3dtiles
+        for item in props.meta_classes:
+            if item.column == props.meta_column:
+                v = {"ALL": True, "NONE": False}.get(self.mode, not item.shown)
+                if item.shown != v:
+                    item["shown"] = v              # one palette write below, not one per class
+        write_palette(context.scene)
+        return {"FINISHED"}
+
+
 class OGC3D_OT_MaterialLook(Operator):
     """Material preset for every tile. Each one only sets the Shadeless and X-ray settings below"""
     bl_idname = "ogc3dtiles.material_look"
@@ -1811,16 +1831,25 @@ def _draw_metadata_columns(layout, props):
         return
     box = layout.column(align=True)
     rows = [c for c in props.meta_classes if c.column == props.meta_column]
+    if rows:
+        row = layout.row(align=True)
+        row.label(text="Filter")
+        row.operator("ogc3dtiles.meta_classes_show", text="All", icon="HIDE_OFF").mode = "ALL"
+        row.operator("ogc3dtiles.meta_classes_show", text="None", icon="HIDE_ON").mode = "NONE"
+        row.operator("ogc3dtiles.meta_classes_show", text="Invert", icon="ARROW_LEFTRIGHT").mode = "INVERT"
     for item in rows[:_MAX_LEGEND_ROWS]:
         row = box.row(align=True)
-        row.prop(item, "color", text="")
-        row.label(text=item.name)
-        row.prop(item, "alpha", text="", slider=True)
+        row.prop(item, "shown", text="", icon="HIDE_OFF" if item.shown else "HIDE_ON", emboss=False)
+        sub = row.row(align=True)
+        sub.active = item.shown
+        sub.prop(item, "color", text="")
+        sub.label(text=item.name)
+        sub.prop(item, "alpha", text="", slider=True)
     if len(rows) > _MAX_LEGEND_ROWS:
         layout.label(text=f"+ {len(rows) - _MAX_LEGEND_ROWS} more classes")
 
 
-_classes = [OGC3D_OT_RelightApply, OGC3D_OT_RelightRemove, OGC3D_OT_MaterialLook]
+_classes = [OGC3D_OT_RelightApply, OGC3D_OT_RelightRemove, OGC3D_OT_MaterialLook, OGC3D_OT_MetaClassesShow]
 
 
 def _persistent(fn):

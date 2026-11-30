@@ -285,9 +285,19 @@ What that says about the ways out:
 Whatever a load thread can work out from the tile's arrays is no longer done on Blender's main thread
 (30 November):
 
-- **Edges.** The unique edges and each face corner's edge, handed over as `intc` arrays: 0.16 ms on the main
-  thread instead of 0.87 for `update(calc_edges=True)` on 20,000 triangles, for about 3 ms of numpy in the
-  load thread. The same edges as Blender's.
+- **Edges.** The unique edges and each face corner's edge, handed over as `intc` arrays. Blender is not slow
+  at this: its own edge pass is about seven times faster than numpy's. It is the thread that matters. Medians
+  of 20 builds, background Blender:
+
+  | Triangles | Blender's edges (main thread) | Edges handed over (main thread) | numpy (load thread) |
+  |---|---|---|---|
+  | 4,802 | 0.21 ms | 0.009 ms | 1.0 ms |
+  | 20,000 | 0.67 ms | 0.03 ms | 4.3 to 4.9 ms |
+  | 79,202 | 2.3 to 2.4 ms | 0.14 ms | 18 to 20 ms |
+  | 318,402 | 11.6 to 13.2 ms | 0.9 to 1.2 ms | 96 to 110 ms |
+
+  A plain `me.update()` on a mesh without edges computes them as well, as `calc_edges=True` does. The same
+  edges as Blender's.
 - **Sharp edges** of tiles without normals (the skirts, see `SKIRT_SHARP_DEG`): an edge whose two faces meet
   at more than 50 degrees, or that more than two faces share. The same edges as `set_sharp_from_angle`, which
   took 0.9 ms on 20,000 triangles.
@@ -298,7 +308,8 @@ Whatever a load thread can work out from the tile's arrays is no longer done on 
   The load thread writes each JPEG and PNG to a file; the build loads it once it is 0.1 s old (most tiles wait
   longer in the build queue) and packs it, else makes the image from the bytes as before. No antivirus
   exclusion is needed. Files go once Blender has packed them; the folder is named like the streams' own, and
-  removed with them after the session ends.
+  removed with them after the session ends. In a window over Rome, 93% of the textures came from files after
+  50 s (1,627 of 1,744).
 
 Point tiles coloured by their own vertex colours now have a material template too: material 0.70 → 0.24 ms,
 scene settings 0.43 → 0.06 ms (the clip nodes come with the copy), and no `validate()` on a mesh without
@@ -327,6 +338,44 @@ run-to-run spread of earlier measurements (one run builds more of its tiles into
 A tile's material and image go when the tile is unloaded: the count follows the tiles loaded (about 1,100 on
 average here), there is nothing left over to clean up. Only fewer loaded tiles (a smaller cesium-native
 cache) would lower it.
+
+## Blender's update after each batch of tiles
+
+The build is not the main thread's largest cost any more. After each tick that adds, shows or hides a tile,
+Blender updates its dependency graph before the next redraw, and that update rebuilds its relations for the
+whole scene. Google over Rome, the same walk, 120 s in a window (handlers on `depsgraph_update_pre` / `post`):
+
+| Main thread, 120 s | Time |
+|---|---|
+| Tile builds (2,542 tiles) | 13.9 s |
+| Blender's updates (393) | 26.7 s |
+
+| Objects in the file | Median update |
+|---|---|
+| Under 500 | 2.3 ms |
+| 500 to 1,000 | 65 ms |
+| 1,000 to 2,000 | 118 ms |
+
+Measured alone (background Blender, an object per mesh, as tiles), the update after one change costs about
+the same whether one or ten tiles changed, and grows with the objects shown:
+
+| Objects shown | Add an object | Hide or show one | New geometry on one mesh |
+|---|---|---|---|
+| 300 | 14 ms | 11 ms | 2.2 ms |
+| 1,000 | 66 ms | 58 ms | 11 ms |
+| 2,000 | 107 ms | 120 ms | 26 ms |
+
+- Hidden objects add little: 1,000 shown and 1,000 hidden cost about what 1,000 shown do, whether hidden
+  one by one, in a hidden collection or in an excluded one.
+- Creating any datablock costs the full update, even an object not linked to the scene (56 ms at 1,000).
+  Building tiles unlinked and linking them later in a batch saves nothing.
+- Writing new arrays into an existing mesh costs only the geometry update (11 ms at 1,000): the reason for
+  pooled meshes, as in Ben Dyson's fork.
+- Objects sharing one mesh cost a fifth as much (11 ms at 1,000).
+- Tiles removed earlier leave nothing behind: after 6,000 objects made and deleted, 1,000 cost the same.
+
+A tile's build no longer calls `select_set(False)` (a new object is not selected; the call resynced the view
+layer) and writes the hide flags only when the tile is built hidden.
 
 ## Tile materials from a template
 

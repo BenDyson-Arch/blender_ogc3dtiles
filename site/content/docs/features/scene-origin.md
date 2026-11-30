@@ -76,8 +76,12 @@ The origin is put on the ground, so the ground sits near z = 0.
 A tileset that gathers other tilesets gives each of them a named Empty (cesium-native backend). Set the
 mode to *Dataset* and click the field: it lists the datasets loaded so far in this session, and typing
 filters them. Pick one and the origin goes to its centre, at its height plus the Empty's Location Z; a
-running stream restarts there. A dataset far from the view has not loaded yet, so it is not in the list
-until you have been near it.
+running stream restarts there. A dataset far from the
+view has not loaded yet, so it is not in the list until you have been near it.
+
+Each tileset streamed in the session is listed too, under its name in the tileset list, with its root's
+centre: a plain tileset can be picked the same way, and the view then frames it from three times its
+radius (1.5 km for a dataset).
 
 ## Terrain tiles and geoid grid
 

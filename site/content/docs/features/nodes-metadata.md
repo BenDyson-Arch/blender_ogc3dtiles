@@ -40,6 +40,7 @@ Clicking a source ticks *Color tiles by* if it was not.
 |---|---|
 | **Strength** | How much of the metadata colour replaces the tile's own. Lower it to see a raster overlay through the colours. |
 | **Legend** (classes) | One colour and one opacity per class. Opacity 0 hides the class: the ground of a LiDAR cloud, for one. |
+| **Filter** (classes) | An eye per class shows or hides its faces and points; *All*, *None* and *Invert* above the legend. With *Strength* at 0 the shown classes keep the tile's own colours: a filter rather than a colouring. |
 | **Color Ramp** (numbers) | Add, move and recolour its stops. Edits are kept. |
 | **Custom range** (numbers) | Sets both ends of the ramp by hand, live. |
 | **Keep every property as an attribute** | By default a tile only carries the property picked above, as a `meta_<name>` vertex attribute. This keeps them all, for your own shaders and Geometry Nodes. About 40 MB per property on 10 million vertices. Colouring does not need it. |

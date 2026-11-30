@@ -1109,8 +1109,10 @@ class OGC3D_PT_GlobeNav(Panel):
         layout.label(text="Globe Navigation (beta)", icon="WORLD")
         layout.operator("ogc3dtiles.globe_parent", icon="CON_CHILDOF")
         on = _nav["active"]
-        layout.operator("ogc3dtiles.globe_nav", text="Stop Globe Navigation" if on else "Globe Navigation",
-                        icon="PAUSE" if on else "WORLD", depress=on)
+        big = layout.row()
+        big.scale_y = 2.0                             # the panel's main action, twice as tall like Start
+        big.operator("ogc3dtiles.globe_nav", text="Stop Globe Navigation" if on else "Globe Navigation",
+                     icon="PAUSE" if on else "WORLD", depress=on)
         layout.operator("ogc3dtiles.globe_frame_selected", icon="ZOOM_SELECTED")
         props = context.scene.ogc3dtiles
         if on and props.origin_mode == "AUTO":        # flying to another site: a start there keeps this origin

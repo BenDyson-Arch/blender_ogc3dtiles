@@ -624,6 +624,11 @@ class MetaClassItem(PropertyGroup):
                                     "cloud, for one)",
         subtype="FACTOR", default=1.0, min=0.0, max=1.0, update=_on_meta_class_color,
     )
+    shown: BoolProperty(
+        name="Show", description="Show the faces and points of this class. Hidden classes are cut out of the "
+                                 "tiles; with Strength at 0 the shown ones keep the tile's own colors",
+        default=True, update=_on_meta_class_color,
+    )
 
 
 class TilesetItem(PropertyGroup):

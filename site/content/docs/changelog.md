@@ -8,6 +8,18 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Vertex colours on meshes.** A mesh tile's `COLOR_0` now multiplies its base colour or texture, as glTF says;
+  it was read only for points. Scans with ambient occlusion baked into grey vertex colours and no texture came
+  out flat white.
+- **Filter metadata classes.** An eye per class in the Metadata legend, with *All*, *None* and *Invert*: hidden
+  classes are cut out of the tiles, and with *Strength* at 0 the others keep their own colours.
+- **Scene Origin > Dataset lists every tileset.** A plain tileset had no entry, and the list stayed empty; each
+  streamed tileset is now listed by its name, and the view frames it (three times its radius) instead of
+  looking from 1.5 km.
+- **Globe Navigation button twice as tall**, like Start.
+- **Blender's own update measured.** Over Rome it takes twice the time of the tile builds; see
+  [Performance](/dev/performance#blenders-update-after-each-batch-of-tiles). A tile's build no longer selects
+  or hides an object that does not need it.
 - **Tiles build a quarter faster.** A tile's edges, sharp edges, array checks and unit normals are worked out
   in the load thread; the main thread only writes them (Google over Rome: 6.1 to 6.2 ms per tile before, 4.4 to
   4.7 after). Textures reach Blender as files the load thread wrote, loaded without the walk through every
