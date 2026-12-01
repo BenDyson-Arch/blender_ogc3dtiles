@@ -29,6 +29,43 @@ main branch and not in a release zip yet.
   - *Longer steps while idle* (Viewport Performance, on): while nobody touches the mouse or the keys and the
     view is at rest, a step builds for as long as Blender took to update and redraw after the last ones, up to
     five times the *Imports / tick* budget.
+- **Overlays, terrain, splats and clipped tiles build faster; Ctrl+Z no longer stops a stream.** The paths
+  the tile pool left out, each measured on a real stream, old and new code alternated; see
+  [Performance](/dev/performance#the-other-kinds-of-tiles-and-what-a-redraw-costs). Over Rome (Google, 120 s):
+  5,339 and 5,575 tiles built instead of 4,992 and 5,137, a click waiting 150 ms for the main thread instead of 160 (medians).
+  - *Raster overlays as slots.* A tileset's overlays have their nodes in its material template, each material
+    with an overlay image of its own that a raster's bytes are packed into: attaching a raster takes 0.9 ms
+    instead of 3.0, no longer rebuilds Blender's relations, and tiles with overlays come from the pool. Google
+    with an imagery overlay: 2,370 tiles built in 50 s instead of 1,785, Blender's update 40 ms instead of 99
+    (medians). Terrain with imagery: 3,749 tiles instead of 2,361, a tile built in 0.52 ms instead of 8.33, the
+    three views loaded where they were still loading. A raster shown on several tiles is held once per tile.
+  - *Tiles without a texture* (terrain, plain colours) have a material template and come from the pool.
+  - *Splat tiles* have a material template, and their attributes are prepared in the load thread: 2.2 ms per
+    tile on the main thread instead of 9.1.
+  - *Clipping that cuts the geometry*: the material templates are made again when the clip volumes change;
+    a tile took 7.9 ms, and takes 3.4.
+  - *A tileset of tilesets*: each dataset has a small pool under its Empty. A tile's build takes 2.1 ms
+    instead of 3.0 to 3.5; as many tiles are built, the main thread is not the limit there.
+  - *Undo during a stream.* With *Undo Steps* above 0, a Ctrl+Z stopped the stream for good ("StructRNA of type
+    Scene has been removed" at every step). The stream now puts its tiles back after an undo or a redo: the
+    ones the undo took away are built again from what cesium-native holds, without a download. A tileset with
+    raster overlays starts again.
+  - *F12 keeps the pool.* The render's switch of *Stream for* to the camera emptied it: 812 tiles deleted
+    in one run instead of given back.
+  - *The pool keeps what it is given*: up to 2,048 objects per kind of tile instead of 384, the ones beyond 192
+    parked out of Blender's dependency graph. Over Rome 12 tiles are deleted per run instead of 1,065 to 1,360,
+    so `remove_tiles` (150 ms per call, nearly all of it Blender's own removal of each datablock) is hardly
+    called. Tiles hidden for 15 s are parked the same way.
+  - *While the view moves, tiles are gathered for 150 ms* and built and shown together: with the view turning,
+    5,800 to 6,607 tiles are built in 120 s instead of 3,572 to 4,370, a step with its update and redraw taking 120 ms (median) and 290 ms (p90) instead of 96 to 128 and 225 to 301.
+  - *Gather tiles for ms* (Viewport Performance, 0): the same with the view at rest. Off by default: it built
+    as many tiles and made a click wait longer, since a redraw costs per tile shown (6.5 ms in Material
+    Preview with *Instant switches*, 2 ms with *Lighter tiles*) and not per step.
+  - *Longer steps while idle* no longer stop when the mouse moves: a click, the wheel or a key still brings the
+    short steps back. Counting mouse motion built 8 % fewer tiles for a wait 17 ms shorter (median) when a
+    click comes.
+  - *The colour correction group* of *Instant switches* is made of Vector Math nodes, 17 instead of 33, for the
+    same picture to the last bit: a tile's first draw is 0.7 ms shorter.
 - **Less work per tile.** Objects are no longer looked up by name six times per tile (Blender goes through
   the list each time); removing tiles reaches their data from the objects (150 ms instead of 770 to 900 for a
   batch of unloaded tiles); a tile's ECEF matrix is no longer solved back out of its scene matrix; back-face

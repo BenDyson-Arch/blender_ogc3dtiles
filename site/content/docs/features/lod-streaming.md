@@ -108,11 +108,20 @@ tile whatever these are.
   interface. Higher fills the view faster but makes navigation stutter while tiles pour in; lower
   keeps the interface smooth and fills more slowly.
 
-- **Longer steps while idle** (on by default): while nobody touches the mouse or the keys and the view is at
-  rest, a step builds tiles for as long as Blender took to update and redraw after the last ones, up to five
-  times the *Imports / tick* budget. The view fills faster and updates about twice a second; any mouse or key
-  event brings the short steps back. Over Rome: 4,640 tiles built in two minutes instead of 4,031 to 4,082,
-  and 5,091 to 5,499 with the tile pool ([Performance](/dev/performance#longer-steps-while-idle)).
+- **Longer steps while idle** (on by default): while nobody clicks, turns the wheel or presses a key and the
+  view is at rest, a step builds tiles for as long as Blender took to update and redraw after the last ones,
+  up to five times the *Imports / tick* budget. The view fills faster and updates about twice a second; a
+  click, the wheel or a key brings the short steps back. Moving the mouse does not: counting it built 8 %
+  fewer tiles for a wait 17 ms shorter when a click comes. Over Rome: 4,640 tiles built in two minutes instead
+  of 4,031 to 4,082, and 5,091 to 5,499 with the tile pool
+  ([Performance](/dev/performance#longer-steps-while-idle)).
+
+- **Gather tiles for ms** (0 by default): with the view at rest, tiles that finish loading wait this long and
+  are then built and shown together, in fewer and longer steps. Measured over Rome it builds as many tiles and
+  makes a click wait longer, since a redraw costs per tile shown and not per step: leave it at 0 unless a
+  scene of yours says otherwise. While the view moves, tiles are gathered for 150 ms whatever this says, which
+  builds half as many tiles again
+  ([Performance](/dev/performance#fewer-larger-steps)).
 
 - **Tile materials from a template** (on by default): a textured tile starts from a copy of a finished
   material of its tileset and only takes its own image, about 3 ms less per tile. It is an add-on

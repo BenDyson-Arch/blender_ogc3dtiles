@@ -451,18 +451,21 @@ in a material.
   deleted as before. Over Rome 5,482 of 5,499 tiles came from the pool, a quarter of them from objects given
   back. A step that only takes pool objects is followed by a 47 ms update (median, 2,000 to 2,700 objects
   in the file), one that rebuilds the relations by a 227 ms one: 49 of 327 steps in one run.
-- Not from the pool: points, splats, voxels, tiles with metadata or extra maps, tiles that move under a
-  dataset's Empty, and tilesets whose tiles get a modifier (shared geometry nodes, clipping that cuts the
-  geometry). Any change of a checkbox or a mode of the panel deletes the waiting pool objects, as it starts a
-  new material template. *Preferences > Developer > Tile pool* turns the pool and the eye off.
+- Not from the pool: points, splats, voxels, tiles with metadata or extra maps, and tilesets whose tiles get
+  a modifier (shared geometry nodes, clipping that cuts the geometry). Tiles under a dataset's Empty, tiles
+  without a texture and tiles with raster overlays were not either at first; they are now
+  ([below](#each-kind-of-tile)). Any change of a checkbox or a mode of the panel deletes the waiting pool
+  objects, as it starts a new material template. *Preferences > Developer > Tile pool* turns the pool and the
+  eye off.
 - A tile from the pool is named `tile 12`, not after its file: renaming an object costs 0.22 ms with 2,500
   objects (Blender puts it back in its sorted list). Its `tile_url` property says which tile it is.
 
 ### Longer steps while idle
 
 Each step that changes tiles is followed by Blender's update and by a redraw: 50 and 150 ms here, whatever
-the step built. A step limited to 48 ms of building leaves most of the time to them. While no mouse or key
-event has come for half a second and the view is at rest, a step now builds for as long as Blender took
+the step built. A step limited to 48 ms of building leaves most of the time to them. While no click, wheel
+or key event has come for half a second (mouse motion counted too at first, see
+[below](#mouse-motion-and-the-longer-steps)) and the view is at rest, a step now builds for as long as Blender took
 after the last ones, up to five times the *Imports / tick* budget (*Longer steps while idle*, Viewport
 Performance). Each change alone, one run each, against 4,031 to 4,082 tiles before:
 
@@ -535,24 +538,253 @@ Around the tiles, per call:
 Per tile built over Rome, the main thread now spends about 22 ms: 12 in redraws, 5 in Blender's updates, 2 in
 the build (1.2 of it making pool objects), 1.4 inside cesium-native and the rest in selection and visibility.
 
-- Redraws: one after every step that changes a tile, 150 ms with 1,800 tiles in Material Preview. Fewer steps
-  with more tiles each is what the longer steps do; while the view moves they stay short.
-- Tiles hidden but loaded stay in the depsgraph (about 14 us each per update): parking the ones hidden for
-  long with `hide_viewport`, when a step rebuilds anyway, would take a quarter off each update, at the price
-  of a rebuild when they come back.
-- The image tag after a swap (`update_tag`) costs about 0.35 ms per tile at the next draw in a small test; a
-  pooled tile drew its new texture without it, which was not checked on real tiles.
-- Raster overlay images still go through `images.new` and a `source` write (the walk through every material);
-  point tiles are not pooled.
+The leads this list held were each measured next, in the section below: fewer and larger steps to cut the
+redraws (the redraw turned out to cost per tile shown, not per step), parking the tiles hidden for long, the
+image tag after a swap, raster overlay images, pooling point tiles.
+
+## The other kinds of tiles, and what a redraw costs
+
+Measured in the night of 1 December, the code of the section above (*before*) and the new code (*after*)
+alternated, one run at a time, Blender 5.3. Two other applications each kept one of the machine's 20 logical
+cores busy all night, for the old runs and the new ones alike: compare the columns of a table, not these
+figures with the tables above.
+
+### Each kind of tile
+
+One run each unless two figures are given, 50 to 75 s per run, Material Preview. *Steps*: the main thread's
+time in the streaming loop; *update*: Blender's own update after a step that changed something, median.
+
+| Tiles | | Built | One tile's build, median | Steps | Update | Shown at the end of each view |
+|---|---|---|---|---|---|---|
+| Terrain with an imagery overlay (Cesium World Terrain, 30, 10 then 3 km) | before | 2,361 | 8.33 ms | 43.0 s | 134 ms | 664 / 501 / 439, still loading |
+| | after | 3,749 | 0.52 ms | 21.7 s | 36 ms | 1,283 / 804 / 835, loaded |
+| Google 3D Tiles with an imagery overlay (Rome, 3000 then 1200 m) | before | 1,785 | 0.57 ms, and 3.0 ms per raster attached | 28.7 s | 99 ms | 708 / 784 |
+| | after | 2,370 | 0.64 ms, and 0.9 ms per raster | 21.7 s | 40 ms | 853 / 1,163 |
+| Gaussian splats (a church interior, SPZ, 50,000 splats per tile) | before | 969 | 9.09 ms | 10.7 s | 26 ms | 235 / 215 / 194 |
+| | after | 975 | 2.23 ms | 3.4 s | 18 ms | the same: the splats' own redraw, 0.55 to 0.6 s, is the limit |
+| Clipping that cuts the geometry (Google, a box added while it streams) | before | 1,518 | 7.86 ms | 19.0 s | 51 ms | 202 / 819 |
+| | after | 1,692 | 3.43 ms | 13.3 s | 56 ms | 202 / 971 |
+| A tileset of tilesets with dataset Empties (30 datasets in view; meshes and points) | before | 1,388 and 1,534 | 3.51 and 2.98 ms | 7.7 and 7.3 s | 35 and 50 ms | 233 / 399 / 473 and 665 |
+| | after | 1,471 | 2.07 ms | 7.1 s | 38 ms | 233 / 399 / 576 |
+| A point cloud (a temple, 27,000 points per tile) | before | 320 | 1.29 ms | 1.7 s | 6 ms | 32 / 140 / 256 |
+| | after | 320 | 1.06 ms | 1.6 s | 6 ms | the same: 320 tiles in all, drawing them is the cost |
+
+What changed for each:
+
+- **Raster overlays: slots.** Attaching a raster to a tile made five nodes in its material the first time and
+  wrote the raster's image into its Image Texture node each time: 3.0 ms per raster over Rome (4.6 ms on
+  terrain), each one also a rebuild of Blender's relations, and a tile with overlay nodes could not go back to
+  the pool. A tileset's overlays are now slots: the nodes of each are in the material template, with an image of
+  the material's own, transparent until a raster comes. A raster is attached by packing its bytes into that
+  image and writing the mapping (0.9 ms, the two mapping writes; no rebuild), detached by packing one
+  transparent pixel. cesium-native's rasters are no longer Blender images at all (1.0 ms each: an image made
+  from bytes has its `source` written, which walks every material): their bytes are kept, and an image is made
+  only for the uses that need one (a clip mask, a tile built the long way). Opacity, order, Match Colors, Scatter
+  and Water read the same nodes as before. The price is memory: a raster shown on four tiles is four packed
+  copies of its bytes, where it was one image.
+- **Tiles without a texture** (terrain, plain colours) have a material template and come from the pool like
+  textured ones; their base colour is written on the copy when it differs.
+- **Splats**: their material was built node by node for every tile (1.9 ms, and 1.7 ms more in the hooks and the
+  colour group): they have a template now. Their attributes (the harmonics' DC term from the colours, rotation
+  and scale as single precision) are worked out in the load thread: 4.0 ms on the main thread before, 0.6 ms.
+- **Clipping**: a template made before the clip volumes reached the tileset's root had every later tile add the
+  volume nodes itself, 3.4 ms per material. The templates are made again when the clip configuration changes.
+  What is left of a clipped tile's build is its Geometry Nodes modifier, which also keeps it out of the pool.
+- **Datasets of an aggregate**: a tile that moves under its dataset's Empty could not come from the pool (the
+  move is a new parent and a new collection: a rebuild). Each dataset now has a small pool of its own, under its
+  Empty and in its collection, made 8 objects at a time with 24 waiting at most: with batches of 32, 660
+  objects waited for 870 tiles and Blender's update took 85 ms. The build is a third shorter and as many tiles
+  are built: the run differs by more from one time to the next (1,388 and 1,534 with the same code) than the
+  change is worth, and the main thread is not the limit there (7 s of steps in 75 s).
+- **Points**: nothing to gain on the main thread: 1.1 to 1.3 ms per tile. They are not pooled: hidden by the
+  eye their Geometry Nodes would follow the view, and with `hide_viewport` each show or hide is a rebuild
+  whatever the object came from.
+
+### Undo, F12, Render Converged
+
+- **Ctrl+Z while a stream runs stopped it for good**, with *Undo Steps* above 0 (the preference is 32 by
+  default): an undo gives the file new objects, the streaming loop kept the Scene it was started with, and every
+  step then failed with "StructRNA of type Scene has been removed". The loop now looks the scene up, and after
+  an undo or a redo puts its tiles back as it has them: a tile the undo took away is built again from what
+  cesium-native still holds of it (no download), a tile the undo brought back is deleted, visibility is
+  written again; the pool is emptied. Tested with a real Ctrl+Z ten seconds after an undo step, twice: 507 of
+  995 tiles gone after the first, all back at the next step, no record without its object at the end. A tileset
+  with raster overlays starts again instead (its rasters are gone with the undo). An undo to before *Start* no
+  longer stops the stream either.
+- **F12** during a stream: rendered after its wait for tiles (12 to 15 s), every tile shown and none twice. The
+  render switches *Stream for* to the camera while it waits, which counted as a changed setting: the pool was
+  emptied and the 812 tiles unloaded during that run were deleted instead of given back. *Stream for* no
+  longer starts a new template: 927 given back, 3 deleted.
+- **Render Converged**: two frames rendered, tiles and render flags right.
+
+### What a redraw costs: per tile shown, not per step
+
+The redraw after a step, by the number of tiles the step showed or hid (medians, ms; Rome, 4K viewport):
+
+| Tiles shown or hidden in the step | 0 | 1 to 9 | 10 to 24 | 25 to 49 | 50 to 99 | 100 and more |
+|---|---|---|---|---|---|---|
+| Material Preview, *Instant switches* (the default) | 49 to 64 | 100 to 129 | 170 to 215 | 295 to 356 | 520 to 626 | 900 to 1,200 |
+| Material Preview, *Lighter tiles* | 39 | 64 | 76 | 103 | 193 | |
+| Solid, *Color: Texture* | 28 | 28 | 62 | 92 | 174 | 220 |
+| Solid | 20 | 22 | 22 | 33 | 41 | 57 |
+
+About 6.5 ms per tile with *Instant switches*, 2 ms with *Lighter tiles* or in Solid with textures, 0.3 ms in
+Solid. It is the tile's first draw: its texture (2 ms: Solid with textures pays it too) and, in Material
+Preview, Blender working out the shader of a material it has not drawn yet. Switching EEVEE's shadows off, or
+handing the textures over decoded, changed nothing. A material that comes back from the pool with another tile
+is not worked out again: only objects made new pay it, about half of the tiles of the walk below.
+
+In a small scene (800 tiles shown ten per step, 512 px textures), the first draw of a tile added per tile:
+
+| Colour correction group in the material | New pool object | Recycled |
+|---|---|---|
+| None (*Lighter tiles*) | 1.07 ms | 0.71 ms |
+| The group as it was: 33 nodes, a Math node per channel | 2.28 ms | 0.67 ms |
+| The group with Vector Math: 17 nodes | 1.56 ms | |
+| An empty group | 1.23 ms | |
+
+The group is now made with Vector Math nodes, three channels at once. The rendered picture is the same to
+the last bit (largest difference between the two, 0.0). Over Rome, *Lighter tiles* built 6,148 tiles in 120 s
+with 1,000 shown after 19 s, against 5,340 to 5,580 and 27 s with *Instant switches*: when a scene needs no
+colour correction, exposure or blending slider, *Lighter tiles* is the faster mode by more than any change
+of this section.
+
+### Fewer, larger steps
+
+Since each step that changes a tile is followed by an update and a redraw, building the tiles of several steps
+together looked like a saving. *Gather tiles for ms* (Viewport Performance) does it: tiles that finish loading
+are queued, nothing changes in Blender (such a step takes a few ms and still asks cesium-native for the next
+tiles), and every so often they are built, shown and hidden together. Over Rome, 120 s, one or two runs each:
+
+| Gather | Tiles built | Steps that changed something | Tiles per step | Blender's updates | Redraw per step, median (p90) | Wait for the main thread, median / p90 |
+|---|---|---|---|---|---|---|
+| 0: every step | 5,482 | 424 | 14 | 30.6 s | 97 (313) ms | 149 / 456 ms |
+| 250 ms | 5,386 | 293 | 18 | 24.8 s | 151 (374) ms | 156 / 519 ms |
+| 400 ms | 5,191 and 5,490 | 217 and 219 | 20 | 21.1 and 22.3 s | 168 (561) and 182 (519) ms | 167 / 639 and 164 / 609 ms |
+| 700 ms | 5,335 | 154 | 28 | 16.5 s | 226 (680) ms | 164 / 730 ms |
+
+*Wait for the main thread*: how long a click, a hover or the start of an orbit arriving at a random moment
+waits for the step, update and redraw in progress to end.
+
+As many tiles, and longer waits: the updates do shrink (their part that does not depend on the tiles, 33 ms
+per 1,000 objects, is paid less often), but the redraw grows by as much, since it costs per tile shown. In
+Solid, where a redraw is cheap, gathering for 400 ms built fewer tiles (5,881 against 6,938). So gathering is
+off by default with the view at rest (0), and stays as a setting.
+
+While the view moves it is on, 150 ms, whatever the setting: the steps are short then, each tile or two came
+with its own update and redraw, and the view only shows the tiles between two redraws anyway. With the view
+turning 20 degrees a second over Rome for 120 s:
+
+| | Tiles built, four runs | Steps that changed something | Tiles per step | A step with its update and redraw, median (p90) | Wait for the main thread, median / p90 / p99 |
+|---|---|---|---|---|---|
+| Before | 3,572 to 4,370 | 732 to 930 | 4 to 6 | 96 to 128 (225 to 301) ms | 60 to 88 / 193 to 301 / 339 to 1,007 ms |
+| After | 5,800 to 6,607 | 660 to 708 | 9 to 10 | 119 to 121 (282 to 296) ms | 66 to 71 / 248 to 265 / 535 to 762 ms |
+| After, without the gathering (one run) | 3,895 | 1,026 | 5 | 94 (185) ms | 54 / 161 / 358 ms |
+
+Half as many tiles again, and 1,000 tiles shown after 38 to 72 s where the old code did not reach 1,000 in
+any of its four runs. The price is the cadence: the view is redrawn every 120 ms (median) either way, but the
+slow tenth of the steps takes 290 ms where the old code took 225 to 300 and the new code without gathering
+185. The 150 ms is the constant `GATHER_NAV_S` (ui); nothing in the panel sets it yet.
+
+Asking for more tiles at once does build more, at the price of longer waits: 40 *Concurrent Requests* (and 40
+worker threads) built 6,143 tiles against 5,191 to 5,490, and 5,684 against 5,048 to 5,071 with the old code,
+with a wait of 292 ms (median) and 821 ms (p90) instead of 165 and 620. It stays at 20.
+
+### Rome, the same walk
+
+Google over Rome, 3000, 1200 then 400 m, 40 s each, alternated, two runs each of the finished code:
+
+| Main thread, 120 s | Before | After |
+|---|---|---|
+| Tiles built | 4,992 and 5,137 | 5,339 and 5,575 |
+| One tile's build, mean | 2.37 and 2.18 ms | 1.75 and 1.75 ms |
+| Blender's update, median (p90) | 56 (141) and 55 (127) ms | 50 (217) and 50 (223) ms |
+| Redraw per step, median (p90) | 120 (354) and 116 (324) ms | 112 (292) and 97 (278) ms |
+| Wait for the main thread, median / p90 | 165 / 514 and 158 / 465 ms | 151 / 428 and 147 / 446 ms |
+| Tiles shown at the end of each view | 1,567 / 1,767 / 1,678 and 1,551 / 1,845 / 1,714 | 1,570 / 1,910 / 1,799 and 1,596 / 1,976 / 1,916 |
+| 1,000 tiles shown after | 27.1 and 27.4 s | 26.7 and 26.7 s |
+| Tiles given back to the pool / deleted | 1,438 / 1,065 and 1,320 / 1,265 | 2,656 / 12 and 2,715 / 12 |
+
+Seven to eight per cent more tiles: this walk was what the section above was tuned on, and what is left of it
+is Blender's redraw and update. The update's slow tenth is longer (a step that parks pool objects or brings
+them back rebuilds the relations); its total over the run is 31 to 33 s against 27 to 28. Two earlier pairs
+of the same night, before the last changes: 4,773 and 5,167 before, 5,336 and 5,439 after.
+
+Zooming in and out (3000, 600, 3000, 600 m, 30 s each): 5,484 tiles before, 5,992 and 6,228 after.
+
+- **The pool keeps what it is given.** Up to 2,048 objects wait per pool key instead of 384, of which 192 in
+  Blender's dependency graph; the others are parked with `hide_viewport` in a step that rebuilds the relations
+  anyway, and come back a batch at a time, in one rebuild, instead of new ones being made (1.5 ms each).
+- **Tiles hidden for 15 s are parked** the same way, and all come back together when one of them is shown
+  again. On Google it changes nothing measurable (a third of the loaded tiles are hidden, few for long); on
+  terrain, where every ancestor stays loaded, 1,500 of 3,400 tiles were parked.
+- **No image tag after a texture swap**: the tile's mesh is written in the same step and Blender reads the
+  image again when it draws it (checked on a screenshot, pooled tiles drawing the texture they were given):
+  0.3 ms less per tile at its first draw.
+
+### Removing tiles
+
+`remove_tiles` took 150 ms per call for about 700 tiles. Taken apart in a file of 3,600 tiles, 700 of them
+removed (in background mode, one run each, so with the update but no redraw):
+
+| How | The call | Blender's update after it |
+|---|---|---|
+| `remove_tiles` as it is: objects, meshes, materials and images in one `batch_remove` | 1,296 ms | 254 ms |
+| `batch_remove` alone, the names already found | 911 ms | 217 ms |
+| Objects now, their data in a later step | 250 ms, then 503 ms | 150 ms, then 112 ms |
+| 50 tiles at a time, 14 calls | 173 ms each, 2,428 ms in all | |
+| The same tiles given back to the pool | 121 ms | 49 ms |
+
+Nearly all of it is Blender's own: 0.33 ms per datablock removed (four per tile), each removal going through
+what may still use it. Spreading the calls over steps costs more in total, and deleting the objects first only
+moves the time. What works is not deleting: with the larger pool a tile that is unloaded is given back (0.09 ms
+each, 119 ms for 1,250 tiles, no rebuild), and over Rome 12 tiles are deleted per run instead of 1,065 to
+1,360. Tiles that cannot be pooled (points, clipped geometry, metadata) are still deleted, in one call.
+
+### Mouse motion and the longer steps
+
+The longer steps stopped at any event, a mouse move included. Measured over Rome with the mouse moving all
+along (a move every 50 ms) and the view at rest:
+
+| Mouse motion | Tiles built | A step, p90 / p99 | Wait when a click comes, median / p90 / p99 |
+|---|---|---|---|
+| counts as input | 4,954 | 88 / 210 ms | 133 / 433 / 770 ms |
+| does not | 5,365 | 124 / 429 ms | 150 / 481 / 1,042 ms |
+
+Most of the wait is Blender's update and redraw, which follow the short steps too: counting mouse motion took
+17 ms off the median wait and cost 8 % of the tiles. Mouse motion no longer counts; a click, the wheel or a
+key still brings the short steps back at once, and an orbit is a moving view, which has its own short steps.
+The 1 % longest steps (0.4 to 0.8 s) were pool objects made 128 at a time inside a long step: a batch is now
+96 at most, and half the step's worth.
+
+### Tried, did not help
+
+- **Gathering tiles with the view at rest**: above.
+- **Parking hidden tiles on Google 3D Tiles**: 5,429 tiles without, 5,191 and 5,490 with.
+- **EEVEE's shadows off**, **decoded textures**: the redraw per tile shown did not move (183 / 269 / 514 ms and
+  178 / 341 / 516 ms for 10 to 24 / 25 to 49 / 50 to 99 tiles, against 191 to 213 / 287 to 328 / 478 to 522).
+- **Deleting tiles a few at a time, or objects first**: above.
+- **Pooling point tiles**: not done, see above.
+
+### What is left
+
+- The first draw of a tile in Material Preview, 6.5 ms with *Instant switches*: three times what the main
+  thread spends building it. Half of it is the shader of a new material. A pool filled before the first view
+  would not avoid it (the shader is worked out at the first draw, not when the material is made); compiling
+  fewer distinct shaders would, which is Blender's side.
+- Blender's update, 33 ms per 1,000 objects of the file whatever the step changed.
+- The splats' redraw, 0.55 to 0.6 s per frame at a million splats and more, far above everything else there.
+- Clipped tiles and point tiles are not pooled.
 
 ## Tile materials from a template
 
 The first textured tile of a tileset gets its material built node by node and dressed by every setting
 that is on (clip, color correction, terrain blending). A copy of it is kept. Each later tile starts from a
 copy of that copy (0.2 ms) and takes its own image. The settings still run on it and find their nodes in
-place. Points, splats, voxels, tiles with metadata, and scenes with Shared shader nodes, X-ray or Shadeless
-are built the long way, and so is every tile when *Tile materials from a template* is off (LOD / Streaming >
-Viewport Performance; also in Preferences > Developer).
+place. Voxels, tiles with metadata, and scenes with Shared shader nodes, X-ray or Shadeless are built the
+long way, and so is every tile when *Tile materials from a template* is off (LOD / Streaming > Viewport
+Performance; also in Preferences > Developer). Point tiles, splat tiles and tiles without a texture have
+templates of their own, and a tileset's raster overlays have their nodes in its templates.
 
 Materials are not compared node by node. A template is filed under a key: the tileset, every checkbox and
 mode of the panel (one hash, read at most four times a second), whether the material is double-sided and
