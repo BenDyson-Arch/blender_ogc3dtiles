@@ -132,30 +132,52 @@ def _insert_mix(nt, mix, points=False) -> None:
         nt.links.new(acc, sock)
 
 
+def _differs(socket_value, xy) -> bool:
+    """A socket holds single precision: the same number read back is not equal to the double it came from."""
+    return any(abs(float(a) - float(b)) > 1e-6 * max(1.0, abs(float(b))) for a, b in zip(socket_value, xy))
+
+
 def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0, points=False) -> bool:
     """Overlays sharing a projection share a texture coordinate set, so the
     nodes are keyed by overlay uid. ``order``: position in the overlay list,
     later layers mix over earlier ones. ``points``: a tile without faces."""
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return False
-    img = bpy.data.images.get(image_name)
-    if img is None:
-        return False
+    from .tileset.native_backend import RASTER_BYTES, raster_image
     nt = mat.node_tree
     nm = _names(uid)
     tex = nt.nodes.get(nm["tex"])
     mp = nt.nodes.get(nm["map"])
+    own = tex.image if tex is not None and tex.image is not None and tex.image.get(OWN) else None
+    data = RASTER_BYTES.get(image_name) if own is not None else None
+    img = None
+    if data is None:                                # not a slot, or a raster that is an Image already
+        img = raster_image(image_name) or bpy.data.images.get(image_name)
+        if img is None:
+            return False
+        if own is not None and img.packed_file is not None:
+            data = img.packed_file.data
     if tex is not None and mp is not None:          # re-attach: finer raster for the same layer
-        tex.image = img
-        mp.inputs["Location"].default_value = (translation[0], translation[1], 0.0)
-        mp.inputs["Scale"].default_value = (scale[0], scale[1], 1.0)
+        # each write has Blender go through every node tree of the file: only what changed
+        if own is not None and data is not None:    # an overlay slot: the raster's bytes into the material's image
+            if own.get("ogc_raster") != image_name:
+                own.pack(data=data, data_len=len(data))
+                own.buffers_free()
+                own["ogc_raster"] = image_name
+        elif img is not None and tex.image != img:
+            tex.image = img
+        loc, sc = mp.inputs["Location"], mp.inputs["Scale"]
+        if _differs(loc.default_value, translation):
+            loc.default_value = (translation[0], translation[1], 0.0)
+        if _differs(sc.default_value, scale):
+            sc.default_value = (scale[0], scale[1], 1.0)
         uv = nt.nodes.get(nm["uv"])
         if uv is not None and uv.type == "UVMAP" and uv.uv_map != f"{OVERLAY_UV_PREFIX}{tex_id}":
             uv.uv_map = f"{OVERLAY_UV_PREFIX}{tex_id}"
         elif uv is not None and uv.type == "ATTRIBUTE":
             for n in (uv, nt.nodes.get(nm["uv"] + " Instance")):
                 n.attribute_name = f"{OVERLAY_UV_PREFIX}{tex_id}"
-        return True
+        return False                                # attached, no node made
     y = 700 + 260 * order
     if points:
         coords = _point_coords(nt, nm["uv"], f"{OVERLAY_UV_PREFIX}{tex_id}", y)
@@ -208,8 +230,44 @@ def detach(mat, uid) -> bool:
     tex = mat.node_tree.nodes.get(_names(uid)["tex"])
     if tex is None:
         return False
+    own = tex.image if tex.image is not None and tex.image.get(OWN) else None
+    if own is not None:                             # an overlay slot: its image goes transparent, no node is touched
+        if own.get("ogc_raster"):
+            from .io import overlay_blank
+            blank = overlay_blank()
+            own.pack(data=blank, data_len=len(blank))
+            own.buffers_free()
+            own["ogc_raster"] = ""
+        return True
     tex.image = None
     return True
+
+
+# ── overlay slots ────────────────────────────────────────────────────────────
+# Attaching a raster to a tile made five nodes in its material the first time, and wrote the raster's image
+# into its Image Texture node each time (3 ms per raster over Rome with one overlay, a third of the main
+# thread's time; each such write is also a rebuild of Blender's relations, and a tile with overlay nodes
+# could not go back to the pool). A tileset's raster overlays are now slots: the nodes of each are in the
+# material template, with an image of the material's own, transparent until a raster comes. A raster is
+# attached by packing its bytes into that image and writing the mapping; detached by packing one transparent
+# pixel. No node is made or relinked after the template, and the tile can be given back to the pool.
+OWN = "ogc3d_overlay_own"       # io.OVERLAY_OWN
+
+
+def ensure_slots(mat, slots, alpha_for_uid) -> list:
+    """The nodes of the tileset's overlays (``slots``: [(uid, order)]) in a tile material built the long way,
+    each with an own transparent image. Returns the names of the images made."""
+    from .io import overlay_image
+    made = []
+    if mat is None or mat.node_tree is None:
+        return made
+    for uid, order in slots:
+        if mat.node_tree.nodes.get(_names(uid)["tex"]) is not None:
+            continue
+        own = overlay_image()
+        attach(mat, 0, uid, own.name, (0.0, 0.0), (1.0, 1.0), alpha_for_uid(uid), order)
+        made.append(own.name)
+    return made
 
 
 def set_alpha(mat, uid, alpha) -> bool:
@@ -221,15 +279,22 @@ def set_alpha(mat, uid, alpha) -> bool:
 
 
 def set_overlay_alpha(uid, alpha) -> int:
-    """Live opacity: every tile material carrying this overlay."""
+    """Live opacity: every tile material carrying this overlay, the pool objects that wait and the material
+    templates included (overlay slots: the nodes are there before a raster is)."""
     n = 0
+    seen = set()
     for o in bpy.data.objects:
-        ids = o.get("overlay_ids")
-        if not ids or o.type != "MESH" or uid not in ids:
+        if o.type != "MESH" or o.data is None or not ("tile_url" in o or "ogc3d_pool" in o):
             continue
         for m in o.data.materials:
-            if set_alpha(m, uid, alpha):
-                n += 1
+            if m is not None and m.name not in seen:
+                seen.add(m.name)
+                n += bool(set_alpha(m, uid, alpha))
+    from .io import MAT_TEMPLATES
+    for name in MAT_TEMPLATES.values():
+        m = bpy.data.materials.get(name)
+        if m is not None:
+            set_alpha(m, uid, alpha)
     return n
 
 
@@ -397,7 +462,8 @@ def relink_clip_chain(mat, tileset_uid=None) -> None:
 def attach_clip(mat, tex_id, uid, image_name, translation, scale) -> bool:
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return False
-    img = bpy.data.images.get(image_name)
+    from .tileset.native_backend import raster_image
+    img = raster_image(image_name)
     if img is None:
         return False
     if img.colorspace_settings.name != "Non-Color":
@@ -494,27 +560,31 @@ def _shader_clipped(obj) -> bool:
     return obj.type == "MESH" and len(obj.data.polygons) > 0
 
 
-def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
-    """An ("attach"/"detach") event from the native backend on a tile object."""
+def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> bool:
+    """An ("attach"/"detach") event from the native backend on a tile object. True when a material got new
+    nodes (an overlay's first raster on the tile)."""
     if ev[0] == "attach":
         _, key, tid, uid, image, tr, sc = ev
         ids = dict(obj.get("overlay_ids") or {})
-        ids[uid] = tid
-        obj["overlay_ids"] = ids
+        if ids.get(uid) != tid:
+            ids[uid] = tid
+            obj["overlay_ids"] = ids
         if is_clip_uid(uid):
             if _shader_clipped(obj):
                 for m in obj.data.materials:
                     attach_clip(m, tid, uid, image, tr, sc)
-            return
+            return True
         order = order_for_uid(uid) if order_for_uid is not None else 0
         points = obj.type == "MESH" and not obj.data.polygons
+        made = False
         for m in obj.data.materials:
-            attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points)
+            made |= bool(attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points))
         from . import scatter, water
         if scatter.active():
             scatter.on_attach(obj, uid)
         if water.active():
             water.on_attach(obj, uid)
+        return made
     elif ev[0] == "detach":
         uid = ev[3] if len(ev) > 3 else ""
         if is_clip_uid(uid):
@@ -530,3 +600,4 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> None:
             detach(m, uid)
         from . import scatter
         scatter.on_detach(obj, uid)
+    return False

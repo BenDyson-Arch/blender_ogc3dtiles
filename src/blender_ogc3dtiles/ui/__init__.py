@@ -79,9 +79,11 @@ def _refresh_cesium_status():
 
 # ── Stream state ──────────────────────────────────────────────────────────────
 class _Rec:
-    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef")
+    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef", "hidden_t", "parked")
 
     def __init__(self, holder, data, tile=None):
+        self.hidden_t = time.monotonic()    # hidden since (a tile is built hidden)
+        self.parked = False                 # hidden for long: out of the depsgraph (see "parking")
         self.count = -1         # points + vertices, counted when the cap first needs it
         self.ecef = None        # holder matrix in ECEF, float64: globe navigation places the tile again from it
         self.holder = holder
@@ -380,15 +382,14 @@ def _process_overlay_events(scene, props, st) -> bool:
     pending = st.setdefault("pending_overlays", {})
     alpha_for = _overlay_alpha_lookup(props)
     order_for = _overlay_order_lookup(props)
+    freed = []
     for ev in events:
         if ev[0] == "free":
-            img = bpy.data.images.get(ev[1])
-            if img is not None and img.users == 0:
-                bpy.data.images.remove(img)
+            freed.append(ev[1])                      # after the detaches of this batch, and in one go (below)
             continue
         key, uid = ev[1], ev[3]
         rec = tiles.get(key)
-        obj = bpy.data.objects.get(rec.holder) if rec is not None else None
+        obj = tile_object(rec.holder) if rec is not None else None
         if obj is None or obj.type != "MESH":
             if ev[0] == "attach":
                 pending.setdefault(key, {})[uid] = ev
@@ -396,12 +397,16 @@ def _process_overlay_events(scene, props, st) -> bool:
                 pending.get(key, {}).pop(uid, None)
             continue
         try:
-            ovl.apply_event(obj, ev, alpha_for, order_for)
-            if ev[0] == "attach":                    # the overlay is this tile's color: corrected at once
-                from .. import color_correct
+            if ovl.apply_event(obj, ev, alpha_for, order_for):   # new nodes: the overlay is this tile's color,
+                from .. import color_correct                      # corrected at once
                 color_correct.new_tile(props, st, obj)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] overlay {ev[0]} failed on {key}: {e}")
+    if freed:
+        # rasters cesium-native dropped: one removal for all of them (each images.remove went through the file)
+        doomed = [im for im in (bpy.data.images.get(n) for n in freed) if im is not None and im.users == 0]
+        if doomed:
+            bpy.data.batch_remove(doomed)
     return True
 
 
@@ -764,7 +769,15 @@ def _refresh_clip(scene, props, st, item) -> None:
             cfg = clip_nodes.make_cfg(item.uid, op, outside, boxes, len(loops),
                                       helper.name if helper else "",
                                       [s["uid"] for s in specs], item.clip_geometry, volumes)
+        before = root.get(clip_nodes.CFG_PROP)
+        before = before.to_dict() if hasattr(before, "to_dict") else before
         st["clip_todo"] = clip_nodes.apply_to_tileset(root, cfg)
+        if before != cfg:
+            # the tiles built from now on take the clip nodes of this configuration from their template: the
+            # templates (and the pool objects) made for the one before are dropped. A template made before the
+            # volumes reached the root had every later tile add the volume nodes itself: 3.4 ms per material
+            from ..io import clear_templates
+            clear_templates()
     except Exception as e:                           # noqa: BLE001
         import traceback
         traceback.print_exc()
@@ -956,6 +969,7 @@ class OGC3D_OT_StartStream(Operator):
             from .extras import trim_cache_once
             trim_cache_once(_state["cache"].root)
         _state["camera_adapter"] = CesiumCameraAdapter(scene)
+        _state["scene"] = scene.name
         # CUSTOM: the user's lat/lon/h is the origin; AUTO: decided per tileset in _decide_origin()
         if props.origin_mode == "CUSTOM":
             props.origin_valid = True
@@ -1084,7 +1098,7 @@ def _start_stream(scene, props, st, choice, cache) -> None:
         # the ion token goes to Cesium ion through the Tileset constructor,
         # never as a header to other servers
         backend.main_thread_ms = max(4.0, 12.0 * props.imports_per_tick)
-        backend.on_main_thread_ready = _make_native_builder(scene, props, st)
+        backend.on_main_thread_ready = _make_native_builder(st)
         backend.load_tileset(url=st["url"], ion_token=st["token"],
                              options={"request_headers": headers,
                                       "overlays": st.get("overlays") or []})
@@ -1682,8 +1696,11 @@ class OGC3D_OT_ClearCache(Operator):
 # ── Modal operator ────────────────────────────────────────────────────────────
 
 MODAL_RUNNING = [False]     # scripts/dev_watch.py waits for this before a reload
-IDLE_AFTER_S = 0.5          # no mouse or key event for this long: nobody is working, steps may build for longer
-_NO_INPUT = {"NONE", "WINDOW_DEACTIVATE", "INBETWEEN_MOUSEMOVE"}
+IDLE_AFTER_S = 0.5          # no button, wheel or key for this long: nobody is working, steps may build for longer
+# Not input: the mouse moving. Measured over Rome with the mouse moving all along and the view at rest: counting
+# its moves as input built 8 % fewer tiles (4,954 against 5,365) for a wait of 133 ms instead of 150 (median),
+# 433 instead of 481 (p90), when a click comes; a click, a wheel turn or a key still brings the short steps back
+_NO_INPUT = {"NONE", "WINDOW_DEACTIVATE", "INBETWEEN_MOUSEMOVE", "MOUSEMOVE"}
 
 
 class OGC3D_OT_ModalStream(Operator):
@@ -1774,6 +1791,8 @@ def stream_tick(context) -> bool:
     # a render waits for these tiles (or there is no window): Disable in Renders is written with each change
     _io.RENDER_NOW[0] = bool(bpy.app.background or _camera.RENDER_CAMERA[0] is not None
                              or _state.get("render_req") is not None)
+    if _state.pop("undone", False):
+        _after_undo(scene, props)                    # before anything reads an object the undo replaced
     _io.REBUILD_DUE[0] = False
     if _io.RENDER_NOW[0] and _io.render_visibility_pending():
         _io.flush_render_visibility()
@@ -1821,6 +1840,8 @@ def stream_tick(context) -> bool:
         _state["last_change_t"] = now
     # Disable in Renders, kept back while tiles stream (io, "tile visibility"): written when this step rebuilds
     # Blender's relations anyway, or once nothing has changed for RENDER_SETTLE_S
+    if _io.REBUILD_DUE[0]:
+        _io.pool_park()                              # waiting pool objects beyond the ready ones: out of the depsgraph
     if _io.render_visibility_pending() and (
             _io.REBUILD_DUE[0] or now - _state.get("last_change_t", now) >= RENDER_SETTLE_S
             or now - _io.RENDER_PENDING_SINCE[0] >= RENDER_MAX_AGE_S):
@@ -1997,7 +2018,7 @@ def _view_for(st):
 
 
 def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
-    changed = False
+    changed = unpark = False
     for k, rec in st["tiles"].items():
         vis = k in render_keys
         if vis or (rec.tile is not None and id(rec.tile) in keep_ids):
@@ -2007,8 +2028,55 @@ def _apply_visibility(st, render_keys, keep_ids, now) -> bool:
             rec.visible = vis
             changed = True
             st.setdefault("vis_changed", set()).add(k)
+            if vis:
+                unpark |= rec.parked
+                rec.parked = False
+            else:
+                rec.hidden_t = now
     st["render_keys"] = render_keys
+    if unpark:
+        _unpark_tiles(st, now)
     return changed
+
+
+# ── parking ──────────────────────────────────────────────────────────────────
+# A tile hidden by the eye stays in Blender's dependency graph, and every update of it goes through every
+# object in it (about 14 us each over Rome, where a third of the loaded tiles are hidden: 12 of the 47 ms of
+# an update). So a tile hidden for PARK_AFTER_S gets hide_viewport on top, which takes it out, in a step that
+# rebuilds Blender's relations anyway (a hide_viewport write is such a rebuild). Shown again, it costs a
+# rebuild: when one parked tile comes back, the view is moving back to tiles it had left, and all the parked
+# tiles of the tileset come back with it, in that one rebuild. They are parked again PARK_AFTER_S later.
+PARK_AFTER_S = 15.0         # 0: tiles are never parked
+
+
+def _park_tiles(st, now) -> int:
+    if PARK_AFTER_S <= 0 or now - st.get("unparked_t", 0.0) < PARK_AFTER_S:
+        return 0
+    n = 0
+    for rec in st["tiles"].values():
+        if rec.visible or rec.parked or now - rec.hidden_t < PARK_AFTER_S:
+            continue
+        o = tile_object(rec.holder)
+        if o is not None and o.type == "MESH" and not o.hide_viewport and not len(o.modifiers):
+            o.hide_viewport = True
+            rec.parked = True
+            n += 1
+    st["parked_n"] = st.get("parked_n", 0) + n
+    return n
+
+
+def _unpark_tiles(st, now) -> int:
+    n = 0
+    for rec in st["tiles"].values():
+        if rec.parked:
+            rec.parked = False
+            o = tile_object(rec.holder)
+            if o is not None and o.hide_viewport and not rec.visible:
+                o.hide_viewport = False             # the eye still hides it
+                n += 1
+    st["unparked_t"] = now
+    st["unparked_n"] = st.get("unparked_n", 0) + n
+    return n
 
 
 def _octree_links(st, backend) -> None:
@@ -2212,9 +2280,13 @@ def _build_native_tile(scene, props, st, rt) -> bool:
                 shift = np.eye(4)
                 shift[:3, 3] = off
                 ecef = in_ecef @ shift
-        if builder is build_tile_from_payload:      # a tile that moves under its dataset's Empty: not from the pool
-            moves = getattr(_markers_item(props, st), "dataset_empties", False) and                 getattr(st["backend"], "tile_dataset", {}).get(rt.key) is not None
-            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll, pool=not moves)
+        if builder is build_tile_from_payload:
+            under = None                            # in a tileset of tilesets: the dataset Empty of the tile, made
+            ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key)                 if getattr(_markers_item(props, st), "dataset_empties", False) else None
+            if ds is not None:                      # now, so that a pool object under it can take the tile
+                from .. import dataset_empties
+                under = dataset_empties.home(scene, st, root_obj, coll, ds, frame)
+            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll, under=under)
         else:
             r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll)
     else:
@@ -2227,6 +2299,7 @@ def _build_native_tile(scene, props, st, rt) -> bool:
     if r:
         live = st.setdefault("live", {})
         live[rt.key] = live.get(rt.key, 0) + 1
+        st.setdefault("rts", {})[rt.key] = rt        # what it was built from: to build it again after an undo
         rec = st["tiles"][rt.key] = _Rec(r[0], r[1])
         if ecef is not None:
             rec.ecef = ecef
@@ -2262,6 +2335,22 @@ def _build_native_tile(scene, props, st, rt) -> bool:
             from ..io import set_tile_info
             set_tile_info(r[0], info, scene)
         lap("around: set_tile_info")
+        if st.get("slots"):                          # before the template is kept: its overlays' nodes are in it
+            try:
+                built = tile_object(r[0])
+                if built is not None and built.type == "MESH" and _io.POOL_KEY not in built:
+                    from .. import color_correct, overlays as ovl
+                    alpha_for = _overlay_alpha_lookup(props)
+                    made = []
+                    for mat in built.data.materials:
+                        if mat is not None and mat.get(_io.TEMPLATE_KEY):
+                            made += ovl.ensure_slots(mat, st["slots"], alpha_for)
+                    if made:
+                        rec.data.extend(made)
+                        color_correct.new_tile(props, st, built)
+            except Exception as e:                   # noqa: BLE001
+                print(f"[3DTiles] overlay slots: {e}")
+            lap("around: overlay slots")
         try:                                         # before the overlays: they are the tile's own
             from ..io import keep_templates
             built = tile_object(r[0])
@@ -2314,28 +2403,202 @@ def _no_prof(_name):
     pass
 
 
-def _make_native_builder(scene, props, st):
-    """Callback for CesiumNativeBackend.on_main_thread_ready: build immediately
-    when the scene origin is known, otherwise let the backend queue it."""
+def _overlay_slots(props, st) -> None:
+    """The tileset's raster overlays as [(uid, order)], and on its root (io.SLOTS_PROP): tile materials get
+    their nodes from the template (overlays, "overlay slots"). A change empties the pool."""
+    from .. import io as _io
+    from .. import overlays as ovl
+    order = _overlay_order_lookup(props)
+    slots = [(s["uid"], order(s["uid"])) for s in (st.get("overlays") or []) if not ovl.is_clip_uid(s["uid"])]
+    st["slots"] = slots
+    root = tile_object(st.get("root_obj") or "")
+    text = ",".join(f"{uid}:{o}" for uid, o in slots)
+    if root is not None and root.get(_io.SLOTS_PROP, "") != text:
+        root[_io.SLOTS_PROP] = text
+        _io.pool_clear()                             # made for the overlays of before
+
+
+def _stream_scene():
+    """The scene that streams, looked up each time: an undo gives the file another Scene object."""
+    return bpy.data.scenes.get(_state.get("scene") or "") or bpy.context.scene
+
+
+def _make_native_builder(st):
+    """Callback for CesiumNativeBackend.on_main_thread_ready: build immediately when the scene origin is
+    known and this step builds (see "gathering"), otherwise let the backend queue the tile."""
     def cb(rt):
-        if not _state["origin_set"] or not st.get("frame_set"):
+        if not _state["origin_set"] or not st.get("frame_set") or st.get("hold"):
             return False
-        return _build_native_tile(scene, props, st, rt)
+        scene = _stream_scene()
+        return _build_native_tile(scene, scene.ogc3dtiles, st, rt)
     return cb
+
+
+# ── undo ─────────────────────────────────────────────────────────────────────
+# Ctrl+Z gives the file the objects of an earlier moment: the tiles built since are gone, the tiles unloaded
+# since are back, pool objects that became tiles wait in the pool again, and every Python reference to a
+# datablock is dead (the Scene the stream was started with, for one: each step then failed with
+# "StructRNA of type Scene has been removed", for good). The stream is not part of the file: after an undo or
+# a redo it goes on, and the next step puts its tiles back as it has them. cesium-native still holds what each
+# tile was built from, so a tile that is gone is built again from that, without a download; tiles the stream
+# no longer has are deleted; visibility is written again. A tileset with raster overlays starts again instead
+# (its overlay images are gone with the undo, and only cesium-native could hand them over again).
+def _undo_post(*_args):
+    if not _state.get("streams"):
+        return
+    _state["undone"] = True
+    try:                                             # an undo to before Start must not stop the stream
+        if MODAL_RUNNING[0] and any(st.get("backend") is not None for st in _state["streams"].values()):
+            sc = _stream_scene()
+            if sc is not None and not sc.ogc3dtiles.is_streaming:
+                sc.ogc3dtiles.is_streaming = True
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] undo: {e}")
+
+
+_undo_post._bpy_persistent = True
+
+
+def _after_undo(scene, props) -> None:
+    from .. import io as _io
+    _io._forget_objects()
+    _io._render_pending.clear()
+    _state["camera_adapter"] = CesiumCameraAdapter(scene)
+    _state["scene"] = scene.name
+    _io.clear_templates()                            # and the waiting pool objects
+    _io.pool_clear(everything=True)                  # ... and the ones the undo brought back
+    for key, st in list(_state["streams"].items()):
+        if st.get("backend") is None or st.get("mode") != "native":
+            continue
+        ok = False
+        try:
+            ok = not st.get("overlays") and _put_tiles_back(scene, props, st)
+        except Exception as e:                       # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            print(f"[3DTiles] undo, {st.get('name')}: {e}")
+        if not ok:                                   # started again by _sync_streams, from the disk cache
+            _state["streams"].pop(key, None)
+            _teardown_stream(st, remove_objects=True)
+    print(f"[3DTiles] undo: {len(_state['streams'])} stream(s) go on")
+
+
+def _put_tiles_back(scene, props, st) -> bool:
+    """After an undo: every record gets its object back (built again from what cesium-native holds when it is
+    gone), objects without a record go. False when a tile cannot be built again."""
+    from .. import io as _io
+    objs = bpy.data.objects
+    root, _coll = _root_and_coll(scene, st)
+    rts, live = st.get("rts") or {}, st.setdefault("live", {})
+    holders = set()
+    for key, rec in list(st["tiles"].items()):
+        o = objs.get(rec.holder)
+        if o is None or _io.POOL_PROP in o or o.get("tile_url", key) != key:
+            rt = rts.get(key)
+            if rt is None:
+                return False
+            n = live.get(key, 1)
+            st["tiles"].pop(key)
+            if not _build_native_tile(scene, props, st, rt):
+                return False
+            live[key] = n                            # built again, not loaded again
+            new = st["tiles"][key]
+            new.last_wanted = rec.last_wanted
+            if rec.visible:
+                set_tile_visible(new.holder, True)
+                new.visible = True
+            rec = new
+        else:
+            set_tile_visible(rec.holder, rec.visible)
+            rec.parked = bool(o.hide_viewport) and not rec.visible
+        holders.add(rec.holder)
+    stale = []
+    for o in objs:                                   # tiles of this tileset the stream has no more
+        if "tile_url" not in o or o.name in holders:
+            continue
+        p = o.parent
+        for _ in range(4):
+            if p is None or p == root:
+                break
+            p = p.parent
+        if p == root and (o.parent is None or o.parent.name not in holders):
+            stale.append((o.name, _io.tile_data_names(o)))
+    if stale:
+        remove_tiles(stale)
+    st["last_sig"] = None                            # a selection, and its visibility, at the next step
+    st["dirty"] = True
+    return True
+
+
+# ── gathering ────────────────────────────────────────────────────────────────
+# After every step that builds, shows or hides a tile, Blender updates its dependency graph and redraws the
+# viewport: 50 and 150 ms over Rome with 1,800 tiles in Material Preview, whatever the step changed. And
+# cesium-native starts the next downloads only when it is asked for a selection, once per step. So tiles that
+# finish loading are gathered (the backend queues them: nothing changes in Blender, the step takes a few ms
+# and comes 10 times a second), then built, shown and hidden together every Gather tiles for ms.
+#   Order within the step that builds: the gathered tiles; then the tiles cesium-native unloaded meanwhile
+# (after the builds: a tile unloaded and loaded again must lose its old object, not its new one); then the
+# overlay events; then a selection, and its visibility. cesium-native takes a gathered tile for shown as soon
+# as it has handed it over: when the budget ends before the gathered tiles are all built, the step shows and
+# removes nothing and asks for no selection, and the next step goes on building, so no tile is hidden before
+# the ones that replace it exist.
+GATHER_NAV_S = 0.15         # while the view moves: batches at most this far apart
+GATHER_MIN_TILES = 24       # a stream's first tiles are built as they come
+
+
+def _gather_s(props, st, now, navigating: bool) -> float:
+    """Seconds between the steps that build this stream's tiles; 0: every step."""
+    from .. import io as _io
+    if bpy.app.background or _io.RENDER_NOW[0] or len(st["tiles"]) < GATHER_MIN_TILES:
+        return 0.0                       # a render waits for these tiles, or the first image
+    return GATHER_NAV_S if navigating else max(0.0, float(getattr(props, "gather_ms", 0.0)) / 1000.0)
+
+
+def _build_gathered(scene, props, st, backend, budget_ms: float) -> bool:
+    """Build the tiles the backend queued, for at most ``budget_ms``. True when none is left."""
+    queue = backend.pop_ready()
+    if not queue:
+        return True
+    t0 = time.perf_counter()
+    done = 0
+    for rt in queue:
+        try:
+            _build_native_tile(scene, props, st, rt)
+        except Exception as e:                       # noqa: BLE001
+            import traceback
+            traceback.print_exc()
+            print(f"[3DTiles] tile build failed for {rt.key}: {e}")
+        done += 1
+        if (time.perf_counter() - t0) * 1e3 >= budget_ms:
+            break
+    if done < len(queue):
+        (backend.push_back_all if hasattr(backend, "push_back_all") else
+         lambda rest: [backend.push_back_ready(rt) for rt in reversed(rest)])(queue[done:])
+        return False
+    return True
 
 
 # ---------------------------------------------------------- native
 def _tick_native(scene, props, st, now) -> bool:
     backend, tiles = st["backend"], st["tiles"]
     changed = False
+    ms = 48.0
+    navigating = _navigating(st, now)
     if hasattr(backend, "set_main_thread_budget") and _state["origin_set"]:
         # one budget for the tick, shared by the tilesets that have tiles waiting to be built: each used to
         # get the whole of it, and two tilesets loading at once took Blender for twice as long
         busy = sum(1 for x in _state["streams"].values() if x.get("main_wait", 0) > 0)
-        ms = max(4.0, _build_budget_ms(props, _navigating(st, now)) / max(1, busy))
+        ms = max(4.0, _build_budget_ms(props, navigating) / max(1, busy))
         backend.set_main_thread_budget(ms)
         from .. import io as _io                    # pool objects made at once when none waits: about a step's worth
-        _io.POOL_BATCH[0] = int(min(128, max(32, ms / POOL_SLOT_MS)))   # never few: each batch is a rebuild
+        # never few (each batch is a rebuild), never more than half the step's worth: the batches of 128 of a
+        # long idle step made steps of 0.4 to 0.8 s (the 1 % longest)
+        _io.POOL_BATCH[0] = int(min(96, max(32, ms / (2.0 * POOL_SLOT_MS))))
+    _overlay_slots(props, st)
+    # gathering: does this step build, show and hide, or only ask cesium-native for the next tiles?
+    gather = _gather_s(props, st, now, navigating)
+    build = gather <= 0 or st.get("draining") or now - st.get("built_t", 0.0) >= gather
+    st["hold"] = not build or bool(st.get("draining"))
     backend.tick()      # dispatches cesium-native main-thread work → builds tiles via callback
 
     if not st.get("frame_set"):
@@ -2364,6 +2627,28 @@ def _tick_native(scene, props, st, now) -> bool:
             if not bpy.app.background:
                 fit_clip_range(r)
 
+    held = hasattr(backend, "ready_count")
+    if build and st.get("frame_set") and _state["origin_set"]:
+        t_b = time.perf_counter()
+        n_tiles = len(tiles)
+        drained = _build_gathered(scene, props, st, backend, ms)
+        if len(tiles) != n_tiles or st.pop("dirty", False):
+            changed = True
+        st["draining"] = not drained
+        st["hold"] = not drained                    # this step's own arrivals: built at once when none waits
+        if drained:
+            st["built_t"] = now
+            if hasattr(backend, "set_main_thread_budget"):      # what is left of the step's budget
+                backend.set_main_thread_budget(max(4.0, ms - (time.perf_counter() - t_b) * 1e3))
+    if st.get("hold"):
+        # nothing is shown, hidden or removed in this step: only a selection, when no gathered tile waits to
+        # be built (cesium-native would hand over more, faster than they are built)
+        if not st.get("draining"):
+            changed |= _select(scene, props, st, now, backend, apply=False)
+        elif held:
+            st["pending"] = max(int(st.get("pending", 0)), backend.ready_count())
+        return changed
+
     batch = []
     live = st.setdefault("live", {})
     freed_now = backend.pop_freed()
@@ -2376,6 +2661,7 @@ def _tick_native(scene, props, st, now) -> bool:
             live[key] = n
             continue
         live.pop(key, None)
+        st.get("rts", {}).pop(key, None)
         rec = tiles.pop(key, None)
         if rec is not None:
             batch.append((rec.holder, rec.data))
@@ -2394,32 +2680,22 @@ def _tick_native(scene, props, st, now) -> bool:
         if audit_hidden([rec.holder for rec in tiles.values() if not rec.visible]):
             changed = True
 
-    # tiles that arrived before the origin was known (queued by the backend)
-    imported = 0
-    later = []
-    gone = set(freed_now)
-    for rt in backend.pop_ready():
-        if rt.key in gone:                           # freed while it waited: building it would leave an orphan
-            continue
-        if imported >= max(1, props.imports_per_tick):
-            later.append(rt)
-            continue
-        try:
-            _build_native_tile(scene, props, st, rt)
-        except Exception as e:                       # noqa: BLE001
-            import traceback
-            traceback.print_exc()
-            print(f"[3DTiles] tile build failed for {rt.key}: {e}")
-        imported += 1
-        changed = True
-    for rt in reversed(later):                       # back at the front, in their order
-        backend.push_back_ready(rt)
     if st.pop("dirty", False):
         changed = True
+    changed |= _select(scene, props, st, now, backend, apply=True, changed=changed)
+    from .. import io as _io
+    if _io.REBUILD_DUE[0] and _io.FAST.get("eye") is not False and addon_pref("tile_pool", True):
+        _park_tiles(st, now)                        # this step rebuilds Blender's relations anyway
+    return changed
 
+
+def _select(scene, props, st, now, backend, apply: bool, changed: bool = False) -> bool:
+    """Ask cesium-native for a selection when one is due (it finishes loaded tiles and starts the next
+    downloads only then). ``apply``: show and hide the tiles as it says; else the tiles it finishes are
+    queued, and nothing changes in Blender (see "gathering")."""
     view = _view_for(st)
     if view is None:
-        return changed
+        return False
     offsets, off_sig, hidden = (), (), ()
     if st.get("datasets"):                 # datasets moved by their Empty: selected for a camera moved back
         t_now = time.monotonic()           # read twice a second: it looks every dataset's Empty up by name
@@ -2432,8 +2708,9 @@ def _tick_native(scene, props, st, now) -> bool:
         offsets, off_sig, hidden = st["offsets_read"]
     # cesium-native finishes loaded tiles and starts the next downloads only inside update_view: with tiles
     # pending and a still view, a tick that built nothing left them waiting up to SELECTION_MAX_AGE_S
+    changed_here = False
     need = (view.signature != st["last_sig"] or changed or off_sig != st.get("offsets_sig", ())
-            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S
+            or now - st["last_sel_t"] > SELECTION_MAX_AGE_S or (apply and st.get("unapplied"))
             or (st.get("pending", 0) > 0 and now - st["last_sel_t"] > PENDING_SEL_S))
     if need:
         st["offsets_sig"] = off_sig
@@ -2442,16 +2719,19 @@ def _tick_native(scene, props, st, now) -> bool:
                                   view.fov_x, view.fov_y, dt=now - st["last_sel_t"],
                                   ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
                                   extra=view.extra, hidden=hidden)
-        changed |= _apply_visibility(st, set(res.to_render), set(), now)
-        _octree_links(st, backend)
-        _octree_update(st)
+        if apply:
+            changed_here = _apply_visibility(st, set(res.to_render), set(), now)
+            _octree_links(st, backend)
+            _octree_update(st)
+        st["unapplied"] = not apply                 # a selection Blender does not show yet
         st["stats"] = res.stats
         st["last_sig"] = view.signature
         st["last_sel_t"] = now
     s = st["stats"]
-    st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
-    st["main_wait"] = int(s.get("main_queue", 0))
-    return changed
+    waiting = backend.ready_count() if hasattr(backend, "ready_count") else 0
+    st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0)) + waiting
+    st["main_wait"] = int(s.get("main_queue", 0)) + waiting
+    return changed_here
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -3111,6 +3391,7 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
             col = perf.column(align=True)
             col.prop(props, "imports_per_tick", text="Imports / tick")
             col.prop(props, "nav_build_ms", text="Build ms while navigating")
+            col.prop(props, "gather_ms", text="Gather tiles for ms")
             perf.prop(props, "idle_batches")
             col.prop(props, "max_elements_m", text="Max points / vertices (M, beta)")
             perf.prop(props, "tile_shaders")
@@ -3817,6 +4098,9 @@ def register():
     for h in (bpy.app.handlers.render_complete, bpy.app.handlers.render_cancel):
         if _render_release not in h:
             h.append(_render_release)
+    for h in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
+        if _undo_post not in h:
+            h.append(_undo_post)
     if not bpy.app.background and not bpy.app.timers.is_registered(_render_handoff_tick):
         bpy.app.timers.register(_render_handoff_tick, first_interval=1.0, persistent=True)
 
@@ -3833,6 +4117,9 @@ def unregister():
     for h in (bpy.app.handlers.render_complete, bpy.app.handlers.render_cancel):
         if _render_release in h:
             h.remove(_render_release)
+    for h in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
+        if _undo_post in h:
+            h.remove(_undo_post)
     if bpy.app.timers.is_registered(_render_handoff_tick):
         bpy.app.timers.unregister(_render_handoff_tick)
     for st in _state["streams"].values():

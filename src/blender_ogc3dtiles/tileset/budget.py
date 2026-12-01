@@ -49,7 +49,7 @@ def blender_ms(gap_s: float, step_s: float, interval_s: float, previous=None) ->
 def build_budget_ms(full: float, nav: float = 0.0, navigating: bool = False, idle: bool = False,
                     blender: float = 0.0) -> float:
     """Milliseconds of tile building for one streaming step. ``full``: the Imports / tick budget; ``nav``:
-    the budget while the view moves (0: none); ``idle``: no mouse or key for a while and the view at rest;
+    the budget while the view moves (0: none); ``idle``: no click, wheel or key for a while and the view at rest;
     ``blender``: ``blender_ms``."""
     if navigating and nav > 0:
         return min(full, nav)

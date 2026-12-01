@@ -401,22 +401,16 @@ class _GlbPreparer:
             return None
 
     def prepare_raster_in_main_thread(self, raster_tile, load_result):
-        """Main thread (inside tick): the raster becomes a bpy Image."""
+        """Main thread (inside tick): the raster gets a name, and its bytes are kept under it (RASTER_BYTES).
+        It used to become a bpy Image here (1 ms each: an image made from bytes needs its ``source`` written,
+        which walks every material of the file). Most rasters never need one: a tile with overlay slots packs
+        the bytes into its own image (overlays). ``raster_image`` makes the Image for the uses that do (a clip
+        mask, a tile built the long way)."""
         if not load_result or self._retired:
             return None
-        try:
-            import bpy  # noqa: PLC0415
-            name = "OGC3D Overlay %s" % self._owner._next_id()
-            data = load_result["tiff"]
-            img = bpy.data.images.new(name, 8, 8)
-            img.pack(data=data, data_len=len(data))     # packed: survives save / reload of the .blend
-            img.source = "FILE"
-            if img.colorspace_settings.name != "sRGB":  # an 8-bit TIFF is read as sRGB already; each write
-                img.colorspace_settings.name = "sRGB"   # walks every material of the file
-            return {"image": img.name}
-        except Exception as exc:          # noqa: BLE001
-            print("[3DTiles/native] raster image failed: %r" % (exc,))
-            return None
+        name = "OGC3D Overlay %s" % self._owner._next_id()
+        RASTER_BYTES[name] = load_result["tiff"]
+        return {"image": name}
 
     def _note_links(self, tile, key) -> None:
         """Point tiles only. The tile's box, and who is whose parent among the tiles that have content: looked
@@ -485,6 +479,7 @@ class _GlbPreparer:
 
     def free_raster(self, raster_tile, load_result, main_result):
         if main_result:
+            RASTER_BYTES.pop(main_result["image"], None)
             with self._owner._lock:
                 self._owner._overlay_events.append(("free", main_result["image"]))
 
@@ -738,6 +733,24 @@ def _make_overlay(cs, spec, asys=None):
 
 
 _SHARED = {}          # cache_dir → (task_processor, async_system, accessor)
+RASTER_BYTES = {}     # name of a raster overlay tile -> its TIFF bytes, while cesium-native holds it
+
+
+def raster_image(name: str):
+    """The bpy Image of a raster overlay tile, made from its bytes the first time it is asked for."""
+    import bpy  # noqa: PLC0415
+    img = bpy.data.images.get(name)
+    data = RASTER_BYTES.get(name)
+    if img is not None or data is None:
+        return img
+    img = bpy.data.images.new(name, 8, 8)
+    img.pack(data=data, data_len=len(data))         # packed: survives save / reload of the .blend
+    img.source = "FILE"
+    if img.colorspace_settings.name != "sRGB":      # an 8-bit TIFF is read as sRGB already; each write
+        img.colorspace_settings.name = "sRGB"       # walks every material of the file
+    if img.name != name:                            # the name was taken: the events know the raster by it
+        RASTER_BYTES[img.name] = data
+    return img
 TASK_THREADS = 0      # worker threads of cesium-native's task processor (requests and decoding); 0: its default
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
@@ -1119,6 +1132,16 @@ class CesiumNativeBackend:
         """Re-queue a ReadyTile the caller could not import this tick."""
         with self._lock:
             self._ready.insert(0, rt)
+
+    def push_back_all(self, rts):
+        """Re-queue, in their order, the ReadyTiles the caller could not build this step."""
+        if rts:
+            with self._lock:
+                self._ready[:0] = rts
+
+    def ready_count(self):
+        """Tiles cesium-native has finished and the caller has not built yet."""
+        return len(self._ready)
 
     def last_selection(self):
         return None

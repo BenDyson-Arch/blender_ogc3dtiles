@@ -91,3 +91,22 @@ def test_splat_unboost_partial_keep_is_between():
     f1, g1, _ = nm.splat_unboost(alpha, ratio, 0.75, kept=1.0)
     assert f1[0] < f5[0] < f0[0] and g1[0] < g5[0] < g0[0]
     assert 0.0 < d5[0] <= 1.0
+
+
+def test_splat_attributes_are_ready_from_the_load_thread():
+    import numpy as np
+    from blender_ogc3dtiles.tileset import native_mesh as nm
+    rng = np.random.default_rng(5)
+    n = 70
+    cols = rng.random((n, 4))
+    p = nm.finalize_payload({"verts": rng.random((n, 3)), "faces": np.zeros((0, 3), np.int32), "points": True,
+                             "splats": True, "colors": cols, "splat_rotation": rng.random((n, 4)),
+                             "splat_scale": rng.random((n, 3)), "splat_sh": [rng.random((n, 3))], "materials": []})
+    want = np.concatenate([(cols[:, :3] - 0.5) / nm.SPLAT_SH_C0, cols[:, 3:4]], axis=1).astype(np.float32)
+    assert np.allclose(p["splat_base"], want, atol=1e-6) and p["splat_base"].dtype == np.float32
+    for key in ("splat_rotation", "splat_scale"):
+        assert p[key].dtype == np.float32 and p[key].flags["C_CONTIGUOUS"]
+    assert p["splat_sh"][0].dtype == np.float32
+    q = nm.finalize_payload({"verts": rng.random((n, 3)), "faces": np.zeros((0, 3), np.int32), "points": True,
+                             "colors": cols, "materials": []})
+    assert "splat_base" not in q

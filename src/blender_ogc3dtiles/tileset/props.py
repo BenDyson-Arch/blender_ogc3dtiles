@@ -920,12 +920,23 @@ class TilesSceneProps(PropertyGroup):
                     "stays fluid; loading catches up once the view rests. 0 = no change",
         default=8.0, min=0.0, max=200.0,
     )
+    gather_ms: FloatProperty(
+        name="Gather tiles for (ms)",
+        description="With the view at rest, tiles that finish loading are gathered for this long, then built "
+                    "and shown together: Blender updates the scene and redraws once for the batch, in fewer and "
+                    "longer steps. Measured over Rome it builds as many tiles and makes each wait for the mouse "
+                    "longer (the redraw costs per tile shown, not per step): 0, the default, builds tiles at "
+                    "every step. While the view moves, tiles are gathered for 150 ms whatever this says. "
+                    "Renders are not affected",
+        default=0.0, min=0.0, max=2000.0, step=1000, precision=0,
+    )
     idle_batches: BoolProperty(
         name="Longer steps while idle",
-        description="While nobody touches the mouse or the keys and the view is at rest, a step of the "
-                    "streaming loop builds tiles for as long as Blender took to update and redraw after "
+        description="While nobody clicks, turns the wheel or presses a key and the view is at rest, a step of "
+                    "the streaming loop builds tiles for as long as Blender took to update and redraw after "
                     "the last ones (up to five times the Imports / tick budget): the view fills faster "
-                    "and updates about twice a second. Any mouse or key event brings the short steps back",
+                    "and updates about twice a second. A click, the wheel or a key brings the short steps "
+                    "back; moving the mouse does not",
         default=True,
     )
     auto_relight: BoolProperty(

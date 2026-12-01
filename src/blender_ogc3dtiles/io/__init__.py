@@ -588,6 +588,9 @@ NORMAL_MAP = "OGC3D Tile Normal Map"         # the Normal Map node (Strength: th
 MR_ROUGH, MR_METAL = "OGC3D Tile Roughness Factor", "OGC3D Tile Metallic Factor"
 EMIT_FACTOR = "OGC3D Tile Emission Factor"
 _toggles = {"t": 0.0, "sig": None}
+# settings no material depends on: an F12 switches Stream for to the camera while it waits for its tiles, which
+# started a new template, emptied the pool and had every tile unloaded since deleted instead of given back
+_NOT_MATERIAL = {"rna_type", "view_source", "is_streaming", "idle_batches"}
 
 
 def _toggle_sig(scene):
@@ -602,7 +605,7 @@ def _toggle_sig(scene):
             for p in pg.bl_rna.properties:
                 # the sidebar's fold toggles (show_*) change no material: opening a section kept new tiles
                 # off their template until the next one was made
-                if p.type in ("BOOLEAN", "ENUM") and p.identifier != "rna_type" and not p.identifier.startswith("show_"):
+                if p.type in ("BOOLEAN", "ENUM") and p.identifier not in _NOT_MATERIAL                         and not p.identifier.startswith("show_"):
                     try:
                         v = getattr(pg, p.identifier)
                     except Exception:               # noqa: BLE001
@@ -618,19 +621,28 @@ def _toggle_sig(scene):
     return _toggles["sig"]
 
 
+PLAIN = "|plain"                     # ends the template key of a material without a texture (terrain, plain colour)
+SLOTS_PROP = "ogc_overlay_slots"     # on a tileset's root: its raster overlays, "uid:order,uid:order" (ui)
+
+
 def template_key(scene, root, mp: dict, img, payload: dict):
-    """The key of the template a plain textured mesh tile can start from, or None: points, splats, voxels,
-    tiles with metadata, and the display modes whose hooks are not known to leave a finished material alone
-    are built the long way. ``img``: the tile's image, or True for "it has one"."""
+    """The key of the template a plain mesh tile can start from, or None: points, splats, voxels, tiles with
+    metadata, and the display modes whose hooks are not known to leave a finished material alone are built the
+    long way. ``img``: the tile's image, True for "it has one", or None for a material without a texture
+    (its base colour is written on each copy). The key also holds the tileset's raster overlays: their
+    nodes are in the template (overlays, "overlay slots")."""
     props = scene.ogc3dtiles
-    if img is None or root is None or not addon_pref("material_templates", True):
+    if root is None or not addon_pref("material_templates", True):
         return None
     if any(payload.get(k) for k in ("points", "voxel", "splats", "texels", "features", "vertex_columns")):
         return None
     if payload.get("colors") is not None or not _hooks_known(props):
         return None
     maps = "".join(k[0] for k in EXTRA_MAPS if mp.get(k) is not None)     # the texture set: n, m, e
-    return f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}|{maps}"
+    if img is None and (mp.get("image") is not None or maps):
+        return None                                  # a texture that could not be read, or maps without one
+    return (f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}"
+            f"|{maps}|{root.get(SLOTS_PROP, '') or ''}{PLAIN if img is None else ''}")
 
 
 def _hooks_known(props) -> bool:
@@ -647,11 +659,13 @@ def point_template_key(scene, root, payload: dict, point_source: bool):
         return None
     if payload.get("colors") is None or not payload.get("points"):
         return None
-    if any(payload.get(k) for k in ("voxel", "splats", "texels", "features", "vertex_columns")):
+    if any(payload.get(k) for k in ("voxel", "texels", "features", "vertex_columns")):
         return None
     if not _hooks_known(scene.ogc3dtiles):
         return None
-    return f"points|{root.name}|{_toggle_sig(scene)}"
+    # splat tiles have a template of their own: their material was built node by node for every tile (1.1 ms,
+    # and 1.1 ms more in the hooks that dress it)
+    return f"points|{'splats|' if payload.get('splats') else ''}{root.name}|{_toggle_sig(scene)}"
 
 
 def _set_map_values(nt, mp: dict, maps: dict) -> None:
@@ -679,7 +693,7 @@ def _material_from_template(tkey: str, img, name: str, mp=None, maps=None):
         return None
     mat = tmpl.copy()
     tex = mat.node_tree.nodes.get(TILE_TEX) if mat.node_tree is not None else None
-    if tex is None and not tkey.startswith("points|"):
+    if tex is None and not (tkey.startswith("points|") or tkey.endswith(PLAIN)):
         bpy.data.materials.remove(mat)
         MAT_TEMPLATES.pop(tkey, None)
         return None
@@ -687,9 +701,81 @@ def _material_from_template(tkey: str, img, name: str, mp=None, maps=None):
     del mat[TEMPLATE_MARK]
     if tex is not None:
         tex.image = img
+    elif tkey.endswith(PLAIN):
+        _plain_color(mat, mp or {})
+    _own_overlay_images(mat)                         # a copy shares nothing with the template
     if maps or (mp and any(mp.get(k) is not None for k in EXTRA_MAPS)):
         _set_map_values(mat.node_tree, mp or {}, maps or {})
     return mat
+
+
+def _plain_color(mat, mp: dict) -> bool:
+    """The base colour of a material without a texture, on a copy of its template: under the overlays when the
+    tileset has some (their Base colour node), else on the shader. Written only when it differs."""
+    col = tuple(float(v) for v in mp.get("base_color", (0.8, 0.8, 0.8, 1.0)))
+    nt = mat.node_tree
+    from ..overlays import NODE_TAG
+    base = nt.nodes.get(NODE_TAG + " Base")
+    bsdf = _node_of_type(nt, "BSDF_PRINCIPLED")
+    changed = False
+    for sock in ([base.outputs[0]] if base is not None else []) + \
+            ([bsdf.inputs["Base Color"]] if bsdf is not None and not bsdf.inputs["Base Color"].links else []):
+        if tuple(round(v, 5) for v in sock.default_value) != tuple(round(v, 5) for v in col):
+            sock.default_value = col
+            changed = True
+    return changed
+
+
+OVERLAY_OWN = "ogc3d_overlay_own"    # on an image: a material's own overlay image, rasters are written into it
+_overlay_seed = []
+
+
+def overlay_blank() -> bytes:
+    """One transparent pixel: an overlay slot without a raster shows the colour below."""
+    import numpy as np
+    from ..tileset.native_mesh import rgba_tiff
+    if not _overlay_seed:
+        _overlay_seed.append(bytes(rgba_tiff(1, 1, np.zeros((1, 1, 4), np.uint8))))
+    return _overlay_seed[0]
+
+
+def overlay_image():
+    """A material's own image for one of its tileset's raster overlays (see overlays, "overlay slots")."""
+    blank = overlay_blank()
+    seed = bpy.data.images.get(_overlay_seed[1]) if len(_overlay_seed) > 1 else None
+    if seed is None or seed.packed_file is None or seed.source != "FILE":
+        seed = bpy.data.images.new("tile overlay", 8, 8, alpha=True)
+        seed.pack(data=blank, data_len=len(blank))
+        seed.source = "FILE"
+        seed.alpha_mode = "STRAIGHT"
+        seed[OVERLAY_OWN] = 1
+        del _overlay_seed[1:]
+        _overlay_seed.append(seed.name)
+    return seed.copy()
+
+
+def _overlay_nodes(mat) -> list:
+    """The Image Texture nodes of a material's overlay slots."""
+    from ..overlays import NODE_TAG
+    if mat is None or mat.node_tree is None:
+        return []
+    return [n for n in mat.node_tree.nodes if n.type == "TEX_IMAGE" and n.name.startswith(NODE_TAG)
+            and n.name.endswith(" Tex")]
+
+
+def _own_overlay_images(mat) -> list:
+    """Give each overlay slot of a material copied from a template an image of its own. Their names."""
+    out = []
+    for n in _overlay_nodes(mat):
+        if n.image is None or not n.image.get(OVERLAY_OWN) or n.image.users > 1:
+            n.image = overlay_image()
+        out.append(n.image.name)
+    return out
+
+
+def own_overlay_names(mats) -> list:
+    """The names of the own overlay images of these materials: a tile's data, deleted with it."""
+    return [n.image.name for m in mats for n in _overlay_nodes(m) if n.image is not None and n.image.get(OVERLAY_OWN)]
 
 
 def keep_templates(mats) -> None:
@@ -700,7 +786,7 @@ def keep_templates(mats) -> None:
         if not tkey or tkey in MAT_TEMPLATES or m.node_tree is None:
             continue
         tex = m.node_tree.nodes.get(TILE_TEX)
-        if tex is None and not tkey.startswith("points|"):
+        if tex is None and not (tkey.startswith("points|") or tkey.endswith(PLAIN)):
             continue
         if len(MAT_TEMPLATES) >= 24:                 # settings changed many times: start again
             clear_templates()
@@ -709,6 +795,8 @@ def keep_templates(mats) -> None:
         tmpl[TEMPLATE_MARK] = tkey
         if tex is not None:
             tmpl.node_tree.nodes[TILE_TEX].image = None
+        for n in _overlay_nodes(tmpl):               # the tile's own overlay images stay the tile's
+            n.image = None
         for node_name in MAP_NODE.values():
             n = tmpl.node_tree.nodes.get(node_name)
             if n is not None:
@@ -1216,12 +1304,15 @@ POOL_SIG = "ogc3d_pool_sig"         # ... and _pool_signature() once built
 POOL_NAME = "tile"                  # pool objects ("tile 12", a new number each time one waits) and meshes ...
 POOL_MATERIAL = "tile material"     # ... their materials and images: remove_tiles looks a name up in each kind
 POOL_IMAGE = "tile image"           # of data, so no two kinds share a name
-POOL_MAX = 384                      # objects waiting per key: each is in the depsgraph (about 10 us per update)
+POOL_MAX = 2048                     # objects waiting per key, parked ones included: more are deleted
+POOL_READY = 192                    # ... of which in the depsgraph, hidden by the eye (about 14 us per update
+#                                     each); the others are parked with hide_viewport (pool_park), out of it
 POOL_MATERIALS = 4                  # a tile with more materials than this is built the long way
 POOL_BATCH = [16]                   # made at once when a build finds none (the streaming step sets it)
-POOL_STATS = {"made": 0, "taken": 0, "recycled": 0, "deleted": 0}
+POOL_STATS = {"made": 0, "taken": 0, "recycled": 0, "deleted": 0, "parked": 0, "unparked": 0}
 FAST = {"pool": None, "eye": None}  # None: the Tile pool preference; True / False: forced (measurements)
 _POOL: dict = {}                    # pool key -> names of the objects waiting
+_RESERVE: dict = {}                 # pool key -> names of the parked ones (hide_viewport: a rebuild to take one)
 _pool_count = [0]
 
 
@@ -1289,6 +1380,10 @@ def _pool_parts(o, root=None):
         out = []
         for mat in me.materials:
             tex = mat.node_tree.nodes.get(TILE_TEX) if mat is not None and mat.node_tree is not None else None
+            if tex is None and mat is not None and mat.node_tree is not None \
+                    and str(mat.get(TEMPLATE_KEY, "")).endswith(PLAIN):
+                out.append((mat, None))              # no texture: only its colour is the tile's
+                continue
             if tex is None or tex.image is None or tex.image.packed_file is None:
                 return None
             out.append((mat, tex.image))
@@ -1306,14 +1401,14 @@ def _pool_signature(o, mats) -> str:
 POOL_LAPS = None                    # a dict: seconds spent in each step of _pool_make (measurements)
 
 
-def _pool_make(pkey: str, root, coll, n: int) -> int:
+def _pool_make(pkey: str, root, coll, n: int, inverse=None) -> int:
     """n more pool objects for a pool key, the template keys of a tile's materials joined by newlines (one
-    relations rebuild for all of them)."""
+    relations rebuild for all of them). ``inverse``: their parent inverse, when ``root`` is a dataset's Empty."""
     tmpls = []
-    for tkey in pkey.split("\n"):
+    for tkey in _pool_templates(pkey):
         tmpl = bpy.data.materials.get(MAT_TEMPLATES.get(tkey, ""))
         if tmpl is None or tmpl.get(TEMPLATE_MARK) != tkey or tmpl.node_tree is None \
-                or tmpl.node_tree.nodes.get(TILE_TEX) is None:
+                or (tmpl.node_tree.nodes.get(TILE_TEX) is None and not tkey.endswith(PLAIN)):
             return 0
         tmpls.append(tmpl)
     laps = POOL_LAPS
@@ -1322,7 +1417,7 @@ def _pool_make(pkey: str, root, coll, n: int) -> int:
     for _ in range(n):
         t0 = pc()
         me = bpy.data.meshes.new(POOL_NAME + " mesh")
-        imgs = [_pool_image() for _tmpl in tmpls]
+        imgs = [_pool_image() if tmpl.node_tree.nodes.get(TILE_TEX) is not None else None for tmpl in tmpls]
         t1 = pc()
         mats = []
         for tmpl in tmpls:
@@ -1332,7 +1427,9 @@ def _pool_make(pkey: str, root, coll, n: int) -> int:
             mats.append(mat)
         t2 = pc()
         for mat, img in zip(mats, imgs):
-            mat.node_tree.nodes[TILE_TEX].image = img
+            if img is not None:
+                mat.node_tree.nodes[TILE_TEX].image = img
+            _own_overlay_images(mat)
         t3 = pc()
         for mat in mats:
             me.materials.append(mat)
@@ -1341,6 +1438,8 @@ def _pool_make(pkey: str, root, coll, n: int) -> int:
         o[POOL_PROP] = 1
         coll.objects.link(o)
         o.parent = root                              # Blender resets the parent inverse itself when it sets a parent
+        if inverse is not None:
+            o.matrix_parent_inverse = inverse
         made.append(o)
         if laps is not None:
             t5 = pc()
@@ -1362,7 +1461,7 @@ def _pool_make(pkey: str, root, coll, n: int) -> int:
     return len(made)
 
 
-def _pool_take(pkey: str, root, coll):
+def _pool_take(pkey: str, root, coll, inverse=None):
     """A pool object for this pool key (a batch of them is made when none waits), or None."""
     for attempt in (0, 1):
         names = _POOL.get(pkey) or []
@@ -1374,9 +1473,59 @@ def _pool_take(pkey: str, root, coll):
             if o is not None and POOL_PROP in o:     # not as the pool made it (Unpack Resources, a new root)
                 _POOL.setdefault(POOL_REJECTED, []).append(o.name)
                 pool_clear_key(POOL_REJECTED)
-        if attempt or not _pool_make(pkey, root, coll, max(1, int(POOL_BATCH[0]))):
+        n = max(1, int(POOL_BATCH[0]))
+        if inverse is not None:
+            n = min(n, POOL_UNDER_BATCH)             # per dataset: small batches
+        if attempt or not (_pool_unpark(pkey, n) or _pool_make(pkey, root, coll, n, inverse)):
             return None
     return None
+
+
+def _pool_unpark(pkey: str, n: int) -> int:
+    """Up to n parked pool objects back among the ones that wait in the depsgraph: one relations rebuild for
+    all of them, as for a batch of new ones, and nothing to make (1.5 ms each)."""
+    names = _RESERVE.get(pkey) or []
+    back = []
+    while names and len(back) < n:
+        o = tile_object(names.pop())
+        if o is None or POOL_PROP not in o:
+            continue
+        if o.hide_viewport:
+            o.hide_viewport = False
+        back.append(o.name)
+    if back:
+        _POOL.setdefault(pkey, []).extend(back)
+        POOL_STATS["unparked"] += len(back)
+        REBUILD_DUE[0] = True
+    return len(back)
+
+
+def pool_park() -> int:
+    """The pool objects that wait beyond POOL_READY per key leave the depsgraph (hide_viewport), the oldest
+    first. Each write makes Blender rebuild its relations: called in a step that rebuilds them anyway."""
+    n = 0
+    for pkey, names in _POOL.items():
+        extra = len(names) - (POOL_UNDER_READY if POOL_UNDER in pkey else POOL_READY)
+        if extra <= 0 or pkey == POOL_REJECTED:
+            continue
+        reserve = _RESERVE.setdefault(pkey, [])
+        for name in names[:extra]:
+            o = tile_object(name)
+            if o is not None and POOL_PROP in o:
+                if not o.hide_viewport:
+                    o.hide_viewport = True
+                reserve.append(name)
+                n += 1
+        del names[:extra]
+    if n:
+        POOL_STATS["parked"] += n
+        REBUILD_DUE[0] = True
+    return n
+
+
+IMAGE_TAG = False       # tag the image after its bytes are swapped: not needed, the tile's mesh is written in the same
+#                         step and Blender reads the image again when it draws it (checked on a screenshot); the tag
+#                         cost 0.3 ms per tile at the next draw
 
 
 def _swap_image(img, ip: dict) -> None:
@@ -1387,7 +1536,8 @@ def _swap_image(img, ip: dict) -> None:
     img.buffers_free()
     if ip.get("ext") not in ("jpg", "tif") and img.alpha_mode != "CHANNEL_PACKED":
         img.alpha_mode = "CHANNEL_PACKED"
-    img.update_tag()
+    if IMAGE_TAG:
+        img.update_tag()
     path = ip.get("path")
     if path:                                         # the file the load thread wrote for images.load: not needed
         from ..tileset.native_mesh import texture_done
@@ -1407,9 +1557,9 @@ def pool_recycle(records, scene) -> list:
         key = o.get(POOL_KEY) if o is not None else None
         parts = _pool_parts(o) if key else None
         names = _POOL.setdefault(key, []) if parts is not None else None
-        if parts is None or len(names) >= POOL_MAX or o.parent is None \
-                or parts[0].users != 1 or any(m.users != 1 or i.users != 1 for m, i in parts[1]) \
-                or any(k not in MAT_TEMPLATES or sig_now not in k for k in key.split("\n")) \
+        if parts is None or len(names) + len(_RESERVE.get(key, ())) >= POOL_MAX or o.parent is None \
+                or parts[0].users != 1 or any(m.users != 1 or (i is not None and i.users != 1) for m, i in parts[1]) \
+                or any(k not in MAT_TEMPLATES or sig_now not in k for k in _pool_templates(key)) \
                 or o.get(POOL_SIG) != _pool_signature(o, [m for m, _i in parts[1]]):
             left.append((holder, data))
             POOL_STATS["deleted"] += 1
@@ -1418,9 +1568,16 @@ def pool_recycle(records, scene) -> list:
         me.clear_geometry()
         for k in list(me.keys()):
             del me[k]
-        for _mat, img in parts[1]:
-            img.pack(data=blank, data_len=len(blank))    # the tile's texture leaves the memory, and the GPU
-            img.buffers_free()
+        for mat, img in parts[1]:
+            if img is not None:
+                img.pack(data=blank, data_len=len(blank))    # the tile's texture leaves the memory, and the GPU
+                img.buffers_free()
+            for n in _overlay_nodes(mat):            # and its rasters
+                if n.image is not None and n.image.get(OVERLAY_OWN) and n.image.get("ogc_raster"):
+                    clear = overlay_blank()
+                    n.image.pack(data=clear, data_len=len(clear))
+                    n.image.buffers_free()
+                    n.image["ogc_raster"] = ""
         for k in list(o.keys()):
             del o[k]
         o[POOL_PROP] = 1
@@ -1431,32 +1588,47 @@ def pool_recycle(records, scene) -> list:
         if layers is None:
             layers = _layers()
         _set_hidden(o, True, layers, render=False)
-        names.append(o.name)
+        (_RESERVE.setdefault(key, []) if o.hide_viewport else names).append(o.name)   # a parked tile stays parked
         POOL_STATS["recycled"] += 1
     return left
 
 
 POOL_REJECTED = "(rejected)"       # not a template key: those hold "|"
+POOL_UNDER = "\t"                  # in a pool key: after it, the name of the Empty its objects are under
+
+
+POOL_UNDER_BATCH = 8                # a tileset of tilesets has a pool per dataset: with batches of 32 an aggregate
+POOL_UNDER_READY = 24               # of 30 datasets kept 660 objects waiting for 870 tiles, and Blender's update
+#                                     took 85 ms instead of 35 (medians): few are made at once, few wait unparked
+
+
+def _pool_templates(pkey: str) -> list:
+    """The template keys of a pool key, one per material."""
+    return pkey.split(POOL_UNDER, 1)[0].split("\n")
 
 
 def pool_clear_key(pkey: str) -> int:
     """pool_clear for the objects of one pool key only."""
     mine = _POOL.get(pkey) or []
     keep = {k: v for k, v in _POOL.items() if k != pkey}
+    parked = dict(_RESERVE)
     _POOL.clear()
+    _RESERVE.clear()
     _POOL[pkey] = mine
     try:
         return pool_clear()
     finally:
         _POOL.update(keep)
+        _RESERVE.update(parked)
 
 
 def pool_clear(everything: bool = False) -> int:
     """Delete the pool objects that wait for a tile. ``everything``: also the ones a file saved while streaming
     brought back, which no list knows."""
     objs = bpy.data.objects
-    found = [objs.get(n) for names in _POOL.values() for n in names]
+    found = [objs.get(n) for store in (_POOL, _RESERVE) for names in store.values() for n in names]
     _POOL.clear()
+    _RESERVE.clear()
     if everything:
         found += [o for o in objs if POOL_PROP in o]
     ids, seen, gone = [], set(), []
@@ -1476,6 +1648,8 @@ def pool_clear(everything: bool = False) -> int:
                 tex = mat.node_tree.nodes.get(TILE_TEX) if mat.node_tree is not None else None
                 if tex is not None and tex.image is not None and tex.image.users == 1:
                     ids.append(tex.image)
+                ids.extend(n.image for n in _overlay_nodes(mat)
+                           if n.image is not None and n.image.get(OVERLAY_OWN) and n.image.users == 1)
     if ids:
         for name in gone:
             _render_pending.pop(name, None)
@@ -1508,9 +1682,12 @@ def _no_lap(_name):
 def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                             root: bpy.types.Object, matrix_rows, hidden: bool = True,
                             coll: Optional[bpy.types.Collection] = None,
-                            image_cache: Optional[dict] = None, pool: bool = True) -> Optional[Tuple[str, List[str]]]:
+                            image_cache: Optional[dict] = None, pool: bool = True,
+                            under=None) -> Optional[Tuple[str, List[str]]]:
     """Create one mesh object from a native_mesh payload (no glTF importer).
-    Returns (object_name, data_names). ``pool``: the tile may take a pool object (see "tile pool")."""
+    Returns (object_name, data_names). ``pool``: the tile may take a pool object (see "tile pool").
+    ``under``: (an Empty under ``root``, its collection or None) a pool object for this tile is parented to and
+    linked in, a dataset's Empty in a tileset of tilesets; a tile built the long way is left under ``root``."""
     import numpy as np
     from mathutils import Matrix
 
@@ -1533,10 +1710,11 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if pool and n_f and 1 <= len(p_mats) <= POOL_MATERIALS and _fast("pool"):
         keys = []
         for mp in p_mats:
-            if p_images.get(mp.get("image")) is None or any(mp.get(k) is not None for k in EXTRA_MAPS):
+            textured = mp.get("image") is not None
+            if (textured and p_images.get(mp["image"]) is None) or any(mp.get(k) is not None for k in EXTRA_MAPS):
                 why = "no image or extra maps"
                 break
-            tkey = template_key(scene, root, mp, True, payload)
+            tkey = template_key(scene, root, mp, True if textured else None, payload)
             if tkey not in MAT_TEMPLATES:           # a key's first tile is built the long way
                 why = "no template key" if tkey is None else "no template yet"
                 break
@@ -1545,7 +1723,12 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             why = "tileset with modifiers"
             if _pool_ok(scene, root):
                 slot_key = "\n".join(keys)
-                slot = _pool_take(slot_key, root, coll)
+                if under is None:
+                    slot = _pool_take(slot_key, root, coll)
+                else:                               # a pool of its own under the dataset's Empty, in its collection
+                    slot_key += POOL_UNDER + under[0].name
+                    slot = _pool_take(slot_key, under[0], under[1] or coll,
+                                      under[0].matrix_parent_inverse.inverted())
                 why = "none to take"
     elif pool and n_f and _fast("pool"):
         why = f"{len(p_mats)} materials"
@@ -1674,8 +1857,13 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if slot is not None:                             # its materials are there: only the images' bytes change
         lap("material")
         for (mat, img), mp in zip(_pool_parts(slot)[1], p_mats):
-            _swap_image(img, images[mp["image"]])
-            data_names += [img.name, mat.name]
+            if img is not None:
+                _swap_image(img, images[mp["image"]])
+                data_names.append(img.name)
+            else:
+                _plain_color(mat, mp)
+            data_names.append(mat.name)
+            data_names += own_overlay_names([mat])
         lap("image")
     for mp in (payload.get("materials") or []) if slot is None else ():
         img = None
@@ -1708,6 +1896,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             _wire_point_colors(mat)
         me.materials.append(mat)
         data_names.append(mat.name)
+        data_names += own_overlay_names([mat])      # of a template copy with overlay slots
     if payload.get("points") and not me.materials and (cols is not None or point_source):
         mat = _material_from_payload({"name": "points", "double_sided": True}, None, key,
                                      point_template_key(scene, root, payload, point_source))
@@ -1739,7 +1928,12 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         lap("object: collection link")
         obj.parent = root               # (no matrix_parent_inverse write: setting a parent resets it, 0.006 ms)
         lap("object: parent")
-    obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
+    if slot is not None and under is not None:
+        # under a dataset's Empty, whose parent inverse the pool object undoes: the tile's matrix in the
+        # tileset's frame is its own matrix (the Empty may have been made in this step, its world matrix not yet)
+        obj.matrix_basis = Matrix(apply_payload_offset(matrix_rows, payload))
+    else:
+        obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
     lap("object: matrix_world")
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
@@ -1757,7 +1951,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         for m in me.materials:
             apply_relight(m)
     lap("settings: relight")
-    _new_tile_hooks(scene, [obj], list(me.materials))
+    _new_tile_hooks(scene, [obj], list(me.materials), root)
     lap("settings: tile hooks")
     from .. import xray
     xray.new_tiles(scene, [obj])        # last: in front of whatever the hooks put before the output
@@ -1936,11 +2130,13 @@ def _store_splat_attributes(me, payload) -> None:
     cols = payload.get("colors")
     if rot is None or scl is None or len(rot) != n or len(scl) != n:
         return
-    if cols is not None and len(cols) == n:
-        rgb, alpha = cols[:, :3], cols[:, 3:4]
-    else:
-        rgb, alpha = np.full((n, 3), 0.5, np.float32), np.ones((n, 1), np.float32)
-    base = np.concatenate([(rgb - 0.5) / SPLAT_SH_C0, alpha], axis=1).astype(np.float32)
+    base = payload.get("splat_base")            # worked out in the load thread (native_mesh._splat_ready)
+    if base is None or len(base) != n:
+        if cols is not None and len(cols) == n:
+            rgb, alpha = cols[:, :3], cols[:, 3:4]
+        else:
+            rgb, alpha = np.full((n, 3), 0.5, np.float32), np.ones((n, 1), np.float32)
+        base = np.concatenate([(rgb - 0.5) / SPLAT_SH_C0, alpha], axis=1).astype(np.float32)
     for name, dtype, key, arr in (("radiance:base", "FLOAT4", "vector", base),
                                   ("scale", "FLOAT_VECTOR", "vector", scl),
                                   ("rotation", "QUATERNION", "value", rot)):
@@ -2499,8 +2695,9 @@ def set_tile_geometry(enabled: bool) -> int:
     return n
 
 
-def _new_tile_hooks(scene, objs, mats):
-    """Per-scene toggles that every newly built tile must honour."""
+def _new_tile_hooks(scene, objs, mats, root=None):
+    """Per-scene toggles that every newly built tile must honour. ``root``: the tileset's root, when the tile
+    is not parented to it (a pool tile under its dataset's Empty)."""
     props = scene.ogc3dtiles
     if getattr(props, "clip_materials", False):
         from ..materials import apply_clip
@@ -2528,10 +2725,12 @@ def _new_tile_hooks(scene, objs, mats):
     if getattr(props, "tile_geometry", False):
         for o in objs:
             apply_tile_geometry(o)
-    from ..clip_nodes import CFG_PROP, apply_to_tile
+    from ..clip_nodes import CFG_PROP, _cfg, apply_to_tile
     for o in objs:
         if o is not None and o.parent is not None and CFG_PROP in o.parent:
             apply_to_tile(o)
+        elif o is not None and root is not None and CFG_PROP in root:
+            apply_to_tile(o, _cfg(root))
 
 
 def _add_points_modifier(obj, radius: float = 0.04, mesh_mode=False):
@@ -2650,7 +2849,8 @@ def _set_hidden(o, hidden: bool, layers=None, now: bool = False, render: bool = 
             on_a_layer = True
         except RuntimeError:                         # not in that view layer (an excluded collection)
             pass
-    slow = hidden and not (eye and on_a_layer)
+    # hidden with hide_viewport already (a parked tile, see ui "parking"): it stays out of the depsgraph
+    slow = hidden and (not (eye and on_a_layer) or o.hide_viewport)
     wrote = o.hide_viewport != slow
     if wrote:
         o.hide_viewport = slow
@@ -2730,6 +2930,7 @@ def audit_hidden(holder_names) -> int:
 def _forget_file(_dummy=None):
     """Another file was loaded: the names kept here were its objects'."""
     _POOL.clear()
+    _RESERVE.clear()
     _render_pending.clear()
     _OBJECTS.clear()
     del _placeholder[1:]
@@ -2840,6 +3041,25 @@ def remove_tiles(records, extra_objects=()) -> int:
         bpy.data.batch_remove(ids)
         REBUILD_DUE[0] = True
     return len(roots)
+
+
+def tile_data_names(o) -> list:
+    """The names of a tile object's own data, as its record keeps them: its mesh, its materials, and the
+    images of its own texture nodes (not the overlay rasters, which other tiles share)."""
+    out = []
+    me = o.data if o.type == "MESH" else None
+    if me is None:
+        return out
+    out.append(me.name)
+    own = {TILE_TEX, *MAP_NODE.values()}
+    for m in me.materials:
+        if m is None:
+            continue
+        out.append(m.name)
+        for node in (m.node_tree.nodes if m.node_tree is not None else ()):
+            if node.type == "TEX_IMAGE" and node.name in own and node.image is not None:
+                out.append(node.image.name)
+    return out
 
 
 def remove_tile(holder_name: str, data_names: List[str]) -> None:

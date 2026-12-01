@@ -168,7 +168,18 @@ def adopt(scene, st, root, coll, obj_name: str, dataset, frame) -> None:
     """Parent the tile object to its dataset's Empty, making the Empty on the dataset's first tile."""
     obj = bpy.data.objects.get(obj_name)
     if obj is None or root is None or obj.parent is not root:
-        return
+        return                                       # (a tile from the pool is under its Empty already)
+    e, own = home(scene, st, root, coll, dataset, frame)
+    obj.parent = e
+    obj.matrix_parent_inverse = e.matrix_parent_inverse.inverted()
+    if own is not None:
+        from .io import tile_family
+        for o in (e, *tile_family(obj)):
+            _move(o, own)
+
+
+def home(scene, st, root, coll, dataset, frame):
+    """(the dataset's Empty, its collection or None), made on the dataset's first tile."""
     url, centre = dataset
     centre = ground_centre(centre)
     names = st.setdefault("datasets", {})
@@ -201,13 +212,10 @@ def adopt(scene, st, root, coll, obj_name: str, dataset, frame) -> None:
             e.matrix_basis = Matrix([saved[i:i + 4] for i in range(0, 16, 4)])
         names[url] = e.name
         known[e.name] = (url, tuple(float(v) for v in centre))
-    obj.parent = e
-    obj.matrix_parent_inverse = e.matrix_parent_inverse.inverted()
     own = _collection(coll, e)
     if own is not None:
-        from .io import tile_family
-        for o in (e, *tile_family(obj)):
-            _move(o, own)
+        _move(e, own)
+    return e, own
 
 
 COLL = "ogc3dtiles_dataset_coll"       # on the Empty: the name of the dataset's collection

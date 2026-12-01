@@ -742,6 +742,7 @@ def finalize_payload(payload):
     _drop_degenerate(payload)
     _unit_normals(payload)
     _topology(payload)
+    _splat_ready(payload)
     _write_textures(payload)
     return payload
 
@@ -871,6 +872,38 @@ def _topology(payload) -> None:
         cos = np.einsum("ij,ij->i", fn[c1 // 3], fn[c2 // 3])
         sharp[two] = cos < np.cos(np.radians(SKIRT_SHARP_DEG))
     payload["sharp_edge"] = sharp
+
+
+SPLAT_SH_C0 = 0.28209479177387814          # Y00: colour = 0.5 + C0 * dc
+
+
+def _splat_ready(payload) -> None:
+    """A splat tile's attributes as Blender takes them, worked out here in the load thread: ``splat_base``
+    (the spherical-harmonic DC term and the opacity, from the colours), and rotation, scale and harmonics as
+    contiguous float32. The main thread only copies them (io._store_splat_attributes)."""
+    rot, scl = payload.get("splat_rotation"), payload.get("splat_scale")
+    if not payload.get("splats") or rot is None or scl is None:
+        return
+    n = len(payload["verts"])
+    if len(rot) != n or len(scl) != n:
+        return
+    cols = payload.get("colors")
+    if cols is not None and len(cols) == n:
+        cols = np.asarray(cols, dtype=np.float32)
+        base = np.empty((n, 4), dtype=np.float32)
+        np.subtract(cols[:, :3], 0.5, out=base[:, :3])
+        base[:, :3] /= SPLAT_SH_C0
+        base[:, 3] = cols[:, 3]
+    else:
+        base = np.empty((n, 4), dtype=np.float32)
+        base[:, :3] = 0.0
+        base[:, 3] = 1.0
+    payload["splat_base"] = base
+    payload["splat_rotation"] = np.ascontiguousarray(rot, dtype=np.float32)
+    payload["splat_scale"] = np.ascontiguousarray(scl, dtype=np.float32)
+    sh = payload.get("splat_sh")
+    if sh:
+        payload["splat_sh"] = [np.ascontiguousarray(c, dtype=np.float32) for c in sh]
 
 
 def _drop_degenerate(payload) -> None:

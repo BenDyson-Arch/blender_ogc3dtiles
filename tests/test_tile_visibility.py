@@ -155,8 +155,8 @@ def pool_tile(objs, name, key, nodes=4, links=3):
     img = types.SimpleNamespace(packed_file=object(), packed=[], freed=0, users=1)
     img.pack = lambda data=None, data_len=0: img.packed.append(bytes(data))
     img.buffers_free = lambda: setattr(img, "freed", img.freed + 1)
-    tex = types.SimpleNamespace(name=io.TILE_TEX, image=img)
-    nt = types.SimpleNamespace(nodes=Coll([tex] + [types.SimpleNamespace(name=f"n{i}") for i in range(nodes - 1)]),
+    tex = types.SimpleNamespace(name=io.TILE_TEX, image=img, type="TEX_IMAGE")
+    nt = types.SimpleNamespace(nodes=Coll([tex] + [types.SimpleNamespace(name=f"n{i}", type="MATH") for i in range(nodes - 1)]),
                                links=list(range(links)))
     mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False, users=1)
     me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [], users=1)
@@ -172,6 +172,7 @@ def pool(scene, monkeypatch):
     monkeypatch.setattr(io, "_toggle_sig", lambda _scene: 42)
     monkeypatch.setattr(io, "MAT_TEMPLATES", {"root|42|10|": "OGC3D Template"})
     monkeypatch.setattr(io, "_POOL", {})
+    monkeypatch.setattr(io, "_RESERVE", {})
     return scene
 
 
@@ -188,7 +189,7 @@ def test_a_tile_as_built_goes_back_to_the_pool(pool):
 
 def test_a_tile_something_changed_is_deleted_as_before(pool):
     key = "root|42|10|"
-    pool_tile(pool, "nodes", key)[2].node_tree.nodes.append(types.SimpleNamespace(name="overlay"))
+    pool_tile(pool, "nodes", key)[2].node_tree.nodes.append(types.SimpleNamespace(name="more", type="MATH"))
     pool_tile(pool, "modifier", key)[0].modifiers.append("Geometry")
     pool_tile(pool, "old settings", "root|41|10|")
     add(pool, "not from the pool")
@@ -251,3 +252,62 @@ def test_a_tile_whose_data_the_user_shares_is_not_recycled(pool):
     pool_tile(pool, "shift d", key)[3].users = 2    # Shift+D: the image is shared
     records = [("alt d", []), ("shift d", [])]
     assert io.pool_recycle(records, None) == records
+
+
+def test_a_parked_tile_stays_out_of_the_depsgraph_until_it_is_shown(scene):
+    o = add(scene, "a")
+    io.set_tile_visible("a", False)
+    io.flush_render_visibility()                     # long hidden: Disable in Renders has caught up
+    o.hide_viewport = True                           # parked by the stream (ui._park_tiles): the eye stays
+    io.REBUILD_DUE[0] = False
+    io._set_hidden(o, True, ["vl"], render=False)    # hidden again, or given back to the pool: no write
+    assert o.hide_viewport and o.eye == {"vl": True} and not io.REBUILD_DUE[0]
+    io.set_tile_visible("a", True)
+    assert not o.hide_viewport and o.eye == {"vl": False} and io.REBUILD_DUE[0]
+
+
+def test_pool_objects_beyond_the_ready_ones_are_parked_and_come_back_in_batches(pool, monkeypatch):
+    monkeypatch.setattr(io, "POOL_READY", 2)
+    key = "root|42|10|"
+    for n in range(5):
+        pool_tile(pool, f"t{n}", key)
+    assert io.pool_recycle([(f"t{n}", []) for n in range(5)], None) == []
+    waiting = list(io._POOL[key])
+    assert io.pool_park() == 3 and io._POOL[key] == waiting[3:] and io._RESERVE[key] == waiting[:3]
+    assert all(io.tile_object(n).hide_viewport for n in waiting[:3]) and io.REBUILD_DUE[0]
+    assert io.pool_park() == 0
+    io._POOL[key].clear()
+    assert io._pool_unpark(key, 2) == 2 and len(io._POOL[key]) == 2 and len(io._RESERVE[key]) == 1
+    assert not any(io.tile_object(n).hide_viewport for n in io._POOL[key])
+
+
+def test_a_parked_tile_given_back_waits_parked(pool):
+    o, _me, _mat, _img = pool_tile(pool, "t1", "root|42|10|")
+    o.eye["vl"] = True
+    o.hide_viewport = True
+    assert io.pool_recycle([("t1", [])], None) == []
+    assert io._RESERVE["root|42|10|"] == [o.name] and io._POOL["root|42|10|"] == [] and o.hide_viewport
+
+
+def test_the_pool_bound_counts_the_parked_ones(pool, monkeypatch):
+    monkeypatch.setattr(io, "POOL_MAX", 1)
+    io._RESERVE["root|42|10|"] = ["tile 99"]
+    pool_tile(pool, "t1", "root|42|10|")
+    assert io.pool_recycle([("t1", [])], None) == [("t1", [])]
+
+
+def test_template_keys_tell_textured_from_plain_and_carry_the_overlays(monkeypatch):
+    monkeypatch.setattr(io, "_toggle_sig", lambda _scene: 42)
+    scene = types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace())
+    root = Obj("root")
+    mp = {"double_sided": True}
+    textured = io.template_key(scene, root, {**mp, "image": 0}, True, {})
+    plain = io.template_key(scene, root, mp, None, {})
+    assert textured == "root|42|10||" and plain == "root|42|10||" + io.PLAIN
+    assert io.template_key(scene, root, {**mp, "image": 0}, None, {}) is None     # a texture that could not be read
+    assert io.template_key(scene, root, {**mp, "normal": 1}, None, {}) is None    # maps without a base texture
+    assert io.template_key(scene, root, mp, None, {"colors": [1]}) is None        # vertex colours: the long way
+    root[io.SLOTS_PROP] = "ov_1:0,ov_2:1"                                         # the tileset has two overlays
+    with_overlays = io.template_key(scene, root, {**mp, "image": 0}, True, {})
+    assert with_overlays == "root|42|10||ov_1:0,ov_2:1" and "|42|" in with_overlays
+    assert io._pool_templates(with_overlays + "\n" + plain + io.POOL_UNDER + "Empty") == [with_overlays, plain]
