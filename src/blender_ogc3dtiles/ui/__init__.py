@@ -2282,7 +2282,8 @@ def _build_native_tile(scene, props, st, rt) -> bool:
                 ecef = in_ecef @ shift
         if builder is build_tile_from_payload:
             under = None                            # in a tileset of tilesets: the dataset Empty of the tile, made
-            ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key)                 if getattr(_markers_item(props, st), "dataset_empties", False) else None
+            ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key) \
+                if getattr(_markers_item(props, st), "dataset_empties", False) else None
             if ds is not None:                      # now, so that a pool object under it can take the tile
                 from .. import dataset_empties
                 under = dataset_empties.home(scene, st, root_obj, coll, ds, frame)
@@ -2911,7 +2912,8 @@ class OGC3D_UL_Tilesets(UIList):
                 sub.label(text=f"{len(st['render_keys'])}/{len(st['tiles'])}/{st.get('pending', 0)}")
         elif st is not None and st.get("error"):
             row.label(text="", icon="ERROR")
-        lc = _layer_collection(context.view_layer.layer_collection, st["coll"])             if st and st.get("coll") else None
+        lc = _layer_collection(context.view_layer.layer_collection, st["coll"]) \
+            if st and st.get("coll") else None
         if lc is not None:       # same eye as the outliner (per view layer)
             row.prop(lc, "hide_viewport", text="", emboss=False)
 

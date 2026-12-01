@@ -605,7 +605,8 @@ def _toggle_sig(scene):
             for p in pg.bl_rna.properties:
                 # the sidebar's fold toggles (show_*) change no material: opening a section kept new tiles
                 # off their template until the next one was made
-                if p.type in ("BOOLEAN", "ENUM") and p.identifier not in _NOT_MATERIAL                         and not p.identifier.startswith("show_"):
+                if p.type in ("BOOLEAN", "ENUM") and p.identifier not in _NOT_MATERIAL \
+                        and not p.identifier.startswith("show_"):
                     try:
                         v = getattr(pg, p.identifier)
                     except Exception:               # noqa: BLE001
