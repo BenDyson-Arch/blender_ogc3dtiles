@@ -1,6 +1,6 @@
 ---
 title: "Slide decks"
-description: "Two presentations of the add-on, live with a presenter view, and as PDFs"
+description: "Two presentations of the add-on, live in the page with a presenter view, and as PDFs"
 ---
 
 Two decks, written as React pages with [open-slide](https://github.com/1weiho/open-slide) in the
@@ -10,16 +10,20 @@ They reuse this site's screenshots and are deployed with it. The PDFs are on the
 
 | Deck | What it covers | Live | PDF |
 |---|---|---|---|
-| **3D Tiles, streamed into Blender** · 29 pages | why, how it works, tiles as Blender objects, what streams, the sidebar, level of detail and tile bounds, the scene origin, the shared shader (albedo, clay, relight, X-ray), clipping, point clouds and the height reveal demo, splats, the beauty pass, cameras seen from above, converged animation, files and export, raster overlays, metadata, voxels, datasets tested, install | [present](https://blender-3dtiles.iconem.com/slides/s/blender-3dtiles/) | [blender-3dtiles.pdf](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/blender-3dtiles.pdf) |
-| **Under the hood** · 12 pages | the three layers, one tick of the modal operator, where the time goes, the two backends, the tile preparer, shared node groups, clipping in three layers, view states for each camera, the cesium-native-python wheels, tests and releases | [present](https://blender-3dtiles.iconem.com/slides/s/under-the-hood/) | [under-the-hood.pdf](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/under-the-hood.pdf) |
+| **3D Tiles, streamed into Blender** · 36 pages | why, how it works, tiles as Blender objects, what streams, the sidebar, level of detail and tile bounds, the scene origin, the shared shader (albedo, clay, relight, X-ray), clipping, point clouds and the height reveal demo, splats, the beauty pass, cameras seen from above, converged animation, files and export, raster overlays, metadata, voxels, datasets tested, install | [present](https://blender-3dtiles.iconem.com/slides/s/blender-3dtiles/) | [blender-3dtiles.pdf](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/blender-3dtiles.pdf) |
+| **Under the hood** · 15 pages | the three layers, one tick of the modal operator, where the time goes, the two backends, the tile preparer, shared node groups, clipping in three layers, view states for each camera, the cesium-native-python wheels, tests and releases | [present](https://blender-3dtiles.iconem.com/slides/s/under-the-hood/) | [under-the-hood.pdf](https://github.com/Iconem/blender_ogc3dtiles/releases/download/slide-decks/under-the-hood.pdf) |
 
-![3D Tiles, streamed into Blender: the cover](/img/slides-blender-3dtiles.jpg)
+Each deck is also live below, as open-slide shows it: the pages down the side, the current one large,
+and **Present** at the top to play it full screen. Click a deck to give it the keys, then the arrows
+move through it. A deck loads only when you scroll near it; a cover opens its deck in a new tab.
 
-[3D Tiles, streamed into Blender](https://blender-3dtiles.iconem.com/slides/s/blender-3dtiles/)
+## 3D Tiles, streamed into Blender
 
-![Under the hood: the cover](/img/slides-under-the-hood.jpg)
+<iframe src="/slides/s/blender-3dtiles/" title="3D Tiles, streamed into Blender"></iframe>
 
-[Under the hood](https://blender-3dtiles.iconem.com/slides/s/under-the-hood/)
+## Under the hood
+
+<iframe src="/slides/s/under-the-hood/" title="Under the hood"></iframe>
 
 ## Presenting
 
