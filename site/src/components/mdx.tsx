@@ -21,7 +21,7 @@ export function getMDXComponents(components?: MDXComponents) {
       if (deck) {
         return (
           <a href={`${basePath}/slides/s/${deck}/`} target="_blank" rel="noopener" title="Open the slide deck in a new tab">
-            <img {...(props as React.ComponentProps<'img'>)} src={withBase(src)} style={{ borderRadius: 8 }} />
+            <img {...(props as React.ComponentProps<'img'>)} src={withBase(src)} style={{ borderRadius: 8, width: '100%', height: 'auto', margin: 0 }} />
           </a>
         );
       }
