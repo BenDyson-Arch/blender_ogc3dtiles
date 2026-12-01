@@ -96,7 +96,9 @@ def _E(lla) -> np.ndarray:
 
 # ── the Globe Empty ────────────────────────────────────────────────────────────────────────────────────────────
 def globe(create_in=None):
-    """The Globe Empty, or None. ``create_in`` = a scene: make it and adopt the tileset roots."""
+    """The Globe Empty, or None. ``create_in`` = a scene: make it and adopt the tileset roots. It is made with the
+    first tileset root (io.ensure_root_empty), whether Globe Navigation is used or not, in the 3D Tiles
+    collection."""
     g = bpy.data.objects.get(GLOBE)
     if g is not None or create_in is None:
         return g
@@ -104,7 +106,8 @@ def globe(create_in=None):
     g.empty_display_type = "SPHERE"
     g.empty_display_size = 1.0
     g["ogc3dtiles_globe"] = True
-    create_in.collection.objects.link(g)
+    from .io import ensure_collection
+    ensure_collection(create_in).objects.link(g)
     _mark_origin(g, create_in.ogc3dtiles)
     for o in bpy.data.objects:
         if o.get("ogc3dtiles_root") and o.parent is None:
@@ -1048,7 +1051,8 @@ class OGC3D_OT_GlobeFrameSelected(Operator):
 
 
 def _view_menu(self, context) -> None:
-    if globe() is not None:
+    g = globe()                                      # always there with a tileset: shown once navigation used it
+    if g is not None and (_nav["active"] or not np.allclose(_np(g.matrix_world), np.eye(4), atol=1e-9)):
         self.layout.separator()
         self.layout.operator("ogc3dtiles.globe_frame_selected", icon="ZOOM_SELECTED")
 

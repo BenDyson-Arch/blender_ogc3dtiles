@@ -421,7 +421,10 @@ def ensure_root_empty(scene: bpy.types.Scene, name: str,
         obj.empty_display_type = "PLAIN_AXES"
         obj.empty_display_size = 10.0
         obj["ogc3dtiles_root"] = True
-        from .. import globe_nav                 # globe navigation: a new root rides the Globe Empty
+        # every tileset root rides one Globe Empty, made with the first root and left at the identity unless
+        # Globe Navigation moves it: moving it moves every tileset, and the outliner shows them under it
+        from .. import globe_nav
+        globe_nav.globe(create_in=scene)
         globe_nav.adopt_root(obj, fresh=True)
     if coll.objects.get(obj.name) is None:
         coll.objects.link(obj)

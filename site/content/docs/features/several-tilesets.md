@@ -31,6 +31,8 @@ Ion, globe and terrain entries need the cesium-native backend.
 - Editing the URL of a running entry restarts it with the new URL.
 - Each tileset has a root Empty, `3D Tiles · <name>`, and a collection, `Tiles · <name>`. Move, rotate
   or scale the Empty to place the tileset; streaming follows.
+- Every root Empty is parented to one Empty, *OGC3D Globe*, in the `3D Tiles` collection. It stays where
+  it is unless [Globe Navigation](/features/beta) moves it; move it yourself to move every tileset at once.
 - Under the entry's fields, each of *Raster overlays*, *Clipping*, *Color correction* and *Terrain blending
   (beta)* is a box with a checkbox. Once ticked, the arrow at the right of its first row folds the box
   without switching it off.

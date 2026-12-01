@@ -8,6 +8,9 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **One Empty above every tileset.** The root Empties of all tilesets are parented to *OGC3D Globe*, in the
+  `3D Tiles` collection, whether or not Globe Navigation is used: moving it moves them all.
+
 ## 0.6.11 (2026-12-01)
 
 - **A fallback 3dtiled server.** *Preferences > Fallback Server*, `http://localhost:3001` by default (the
