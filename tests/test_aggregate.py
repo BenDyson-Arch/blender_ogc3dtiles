@@ -78,3 +78,28 @@ def test_max_km_hides_the_wide_datasets():
     assert url == "https://k.example/aggregate/tileset.json?set=open&nest=geodetic&hide=wide,unknown"
     assert ag.tileset_url("https://k.example", "open", "nest=geodetic&max_km=20", opener=open_) == url
     assert len(seen) == 1
+
+
+def test_the_fallback_server_is_used_when_the_server_does_not_answer():
+    import urllib.error
+    ag._alive.clear()
+    asked = []
+
+    def open_(req, timeout=0):
+        asked.append(req.full_url)
+        if "down.example" in req.full_url:
+            raise urllib.error.URLError("timed out")
+        if "proxy.example" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 502, "Bad gateway", {}, None)
+        return _Resp(b"ok")
+
+    assert ag.pick_server("https://up.example", "http://localhost:3001", opener=open_) == "https://up.example"
+    assert ag.pick_server("https://down.example/", "http://localhost:3001", opener=open_) == "http://localhost:3001"
+    assert ag.pick_server("https://proxy.example", "http://localhost:3001", opener=open_) == "http://localhost:3001"
+    n = len(asked)
+    assert ag.pick_server("https://down.example", "http://localhost:3001", probe=False) == "http://localhost:3001"
+    assert ag.pick_server("https://down.example", "http://localhost:3001", opener=open_) == "http://localhost:3001"
+    assert len(asked) == n                            # remembered: a step never waits for a server
+    assert ag.pick_server("https://down.example", "", opener=open_) == "https://down.example"
+    assert ag.pick_server("https://never.example", "http://localhost:3001", probe=False) == "https://never.example"
+    ag._alive.clear()

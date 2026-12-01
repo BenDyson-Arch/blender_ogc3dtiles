@@ -15,6 +15,10 @@ The share links of a manifest are sent to that server and nowhere else; they nev
 One parameter is the add-on's own: ``max_km=20`` keeps the datasets up to 20 km wide. The server has no such
 filter, so on Start the add-on reads the set's ``index.json`` (each dataset's radius) and hides the wider ones
 with the server's ``hide=<ids>``. Datasets whose size the server does not know are kept.
+
+Two servers can be set in the preferences: the 3dtiled server and a fallback, by default the 3D Tiled desktop app
+on this computer (``http://localhost:3001``, which serves the same sets and takes the same manifests). On Start the
+first one is asked whether it answers (``pick_server``); when it does not, the fallback is used if it does.
 """
 from __future__ import annotations
 
@@ -27,6 +31,10 @@ import urllib.request
 from urllib.parse import quote
 
 DEFAULT_SERVER = "https://3dtiled.iconem.com"
+FALLBACK_SERVER = "http://localhost:3001"   # the 3D Tiled desktop app's tile server
+ALIVE_TTL_S = 60.0                   # a server's answer (or its silence) is remembered this long
+ALIVE_TIMEOUT_S = 3.0
+_alive: dict = {}                    # server -> (when asked, answered)
 SET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 MAX_BYTES = 10 * 1024 * 1024         # the server's own limit
 _posted: dict = {}                   # (server, path, mtime, size) -> set name, this session
@@ -42,6 +50,41 @@ def is_set_name(value: str) -> bool:
 
 def _server(server: str) -> str:
     return (server or DEFAULT_SERVER).strip().rstrip("/")
+
+
+def alive(server: str, timeout: float = ALIVE_TIMEOUT_S, opener=urllib.request.urlopen) -> bool:
+    """Does the server answer? Any answer below 500 counts (a 404 on its root is a server that is up); a
+    timeout, a refused connection or a 5xx (a proxy in front of a server that is down) does not."""
+    s = _server(server)
+    now = time.monotonic()
+    hit = _alive.get(s)
+    if hit is not None and now - hit[0] < ALIVE_TTL_S:
+        return hit[1]
+    try:
+        with opener(urllib.request.Request(s + "/"), timeout=timeout) as resp:
+            ok = int(getattr(resp, "status", 200) or 200) < 500
+    except urllib.error.HTTPError as e:
+        ok = e.code < 500
+    except (urllib.error.URLError, OSError, ValueError):
+        ok = False
+    _alive[s] = (now, ok)
+    return ok
+
+
+def pick_server(primary: str, fallback: str = "", probe: bool = True, opener=urllib.request.urlopen) -> str:
+    """The server an aggregate entry uses: ``primary`` when it answers, else ``fallback`` when that answers, else
+    ``primary`` (its error then says what is wrong). ``probe``: ask them (on Start); otherwise go by what the last
+    Start found, so a streaming step never waits for a server."""
+    p = _server(primary)
+    f = (fallback or "").strip().rstrip("/")
+    if not f or f == p:
+        return p
+    if not probe:
+        hp, hf = _alive.get(p), _alive.get(f)
+        return f if hp is not None and not hp[1] and hf is not None and hf[1] else p
+    if alive(p, opener=opener):
+        return p
+    return f if alive(f, opener=opener) else p
 
 
 def set_url(server: str, name: str, params: str = "") -> str:

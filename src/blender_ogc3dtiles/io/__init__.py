@@ -1299,6 +1299,9 @@ def _fill(me, attribute: str, field: str, values, slow) -> None:
 # cesium-native unloads gives its object back, when nothing changed its material or added a modifier since it
 # was built; else it is deleted as before. Pool objects carry POOL_PROP and no ``tile_url``: nothing that
 # looks for tiles sees them. Stop, Clear, and any change of a checkbox or a mode of the panel delete them.
+#   The idea of reusing datablocks instead of making new ones for each tile is Ben Dyson's: his fork pools tile
+# meshes (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental, issue 6 on jo-chemla's
+# repository). The pool here is built differently (whole objects with their materials and images, the eye, parking).
 POOL_PROP = "ogc3d_pool"            # on a pool object waiting for a tile
 POOL_KEY = "ogc3d_pool_key"         # on a tile built from one: its pool key (its materials' template keys)
 POOL_SIG = "ogc3d_pool_sig"         # ... and _pool_signature() once built

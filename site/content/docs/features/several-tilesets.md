@@ -150,9 +150,12 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
 **Parameters** is more of the server's query, as in a URL: `nest=geodetic` (the default here) or
 `nest=mercator` choose how the datasets are grouped, `only=`, `exclude=` and `format=` choose among them.
 
-The server is *3dtiled Server* in the add-on preferences, `https://3dtiled.iconem.com` by default. A
-manifest's links are sent to that server and to no one else, and are not kept in the add-on or in the
-.blend, which holds the file's path. A library entry of this type holds the path too.
+The server is *3dtiled Server* in the add-on preferences, `https://3dtiled.iconem.com` by default. When it
+does not answer within 3 seconds on Start, *Fallback Server* is used instead: by default
+`http://localhost:3001`, the tile server of the 3D Tiled desktop app on your computer while the app is open,
+which serves the same sets and takes the same manifests. Empty it for no fallback. A manifest's links are
+sent to the server in use and to no one else, and are not kept in the add-on or in the .blend, which holds
+the file's path. A library entry of this type holds the path too.
 
 ## Level of detail
 

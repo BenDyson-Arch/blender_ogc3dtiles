@@ -131,6 +131,13 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "manifest file is sent to it on Start: it holds your share links",
         default="https://3dtiled.iconem.com",
     )
+    aggregate_fallback: StringProperty(
+        name="3dtiled fallback server",
+        description="Used on Start when the 3dtiled server does not answer within 3 seconds. Default: the 3D "
+                    "Tiled desktop app on this computer, which serves the same sets and takes the same manifests "
+                    "while it is open. Empty: no fallback",
+        default="http://localhost:3001",
+    )
     geoid_url: StringProperty(
         name="EGM96 geoid grid",
         description="WW15MGH.DAC (2 MB, downloaded once into the cache): sea level to "
@@ -312,6 +319,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         col.prop(self, "terrain_tiles_url", text="Terrain Tiles")
         col.prop(self, "geoid_url", text="Geoid Grid")
         boxp.prop(self, "aggregate_server", text="3dtiled Server")
+        boxp.prop(self, "aggregate_fallback", text="Fallback Server")
 
         # ── Beta features ──────────────────────────────────────────────────────
         boxb = layout.box()

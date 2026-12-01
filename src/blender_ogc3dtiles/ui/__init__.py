@@ -240,7 +240,11 @@ def item_url(item, post: bool = False) -> str:
         value = item.url.strip()
         if value.startswith("//") and not value.startswith("///"):
             value = bpy.path.abspath(value)
-        server = addon_pref("aggregate_server", aggregate.DEFAULT_SERVER)
+        main = addon_pref("aggregate_server", aggregate.DEFAULT_SERVER)
+        # on Start: the fallback (the desktop app on this computer) when the server does not answer
+        server = aggregate.pick_server(main, addon_pref("aggregate_fallback", aggregate.FALLBACK_SERVER), probe=post)
+        if post and server != aggregate._server(main):
+            print(f"[3DTiles] 3dtiled server {aggregate._server(main)} does not answer: using {server}")
         u = aggregate.tileset_url(server, value, item.agg_params, post=post)
         return u or (f"aggregate:{value}" if value else "")   # not sent yet: Start sends it
     if kind == "ION":

@@ -8,6 +8,11 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A fallback 3dtiled server.** *Preferences > Fallback Server*, `http://localhost:3001` by default (the
+  3D Tiled desktop app): a 3dtiled aggregate uses it on Start when *3dtiled Server* does not answer within 3
+  seconds.
+- **Slide decks live in the docs.** The [Slide decks](/guide/slide-decks) page shows each deck in the page,
+  as open-slide presents it; a deck's cover opens it in a new tab.
 - **Origin at 3D Cursor.** A Scene Origin button turns the 3D cursor's position into latitude, longitude and
   ellipsoid height in the *Custom* fields; the view stays on the same place and a running stream restarts there.
 - **Views fill faster, and navigating while tiles load builds twice the tiles.** Three changes to what
