@@ -35,6 +35,7 @@ from ..io import (
     default_cache_dir,
     ensure_collection,
     ensure_root_empty,
+    eye_ok,
     http_get,
     build_tile_from_payload,
     build_voxel_lookup,
@@ -1798,6 +1799,7 @@ def stream_tick(context) -> bool:
     if _state.pop("undone", False):
         _after_undo(scene, props)                    # before anything reads an object the undo replaced
     _io.REBUILD_DUE[0] = False
+    _io.POINT_MODS_FOLLOW[0] = _io.points_follow_view(props)
     if _io.RENDER_NOW[0] and _io.render_visibility_pending():
         _io.flush_render_visibility()
     globe_nav.sync_origin(scene)                     # an origin moved by a search or the fields: the Globe follows
@@ -2061,7 +2063,7 @@ def _park_tiles(st, now) -> int:
         if rec.visible or rec.parked or now - rec.hidden_t < PARK_AFTER_S:
             continue
         o = tile_object(rec.holder)
-        if o is not None and o.type == "MESH" and not o.hide_viewport and not len(o.modifiers):
+        if o is not None and not o.hide_viewport and eye_ok(o):
             o.hide_viewport = True
             rec.parked = True
             n += 1

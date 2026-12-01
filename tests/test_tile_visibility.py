@@ -47,6 +47,9 @@ class Store(dict):
     def get(self, name, default=None):          # bpy.data.objects.get: by the name the object has now
         return next((o for o in self.values() if o.name == name), default)
 
+    def __iter__(self):                         # bpy.data.objects: the objects, not their names
+        return iter(list(self.values()))
+
 
 @pytest.fixture
 def scene(monkeypatch):
@@ -54,6 +57,7 @@ def scene(monkeypatch):
     monkeypatch.setattr(io.bpy, "data", types.SimpleNamespace(objects=objs), raising=False)
     monkeypatch.setattr(io, "_layers", lambda: ["vl"])
     monkeypatch.setattr(io, "FAST", {"pool": True, "eye": True})
+    monkeypatch.setattr(io, "POINT_MODS_FOLLOW", [True])
     monkeypatch.setattr(io, "_render_pending", {})
     monkeypatch.setattr(io, "RENDER_NOW", [False])
     monkeypatch.setattr(io, "REBUILD_DUE", [False])
@@ -311,3 +315,134 @@ def test_template_keys_tell_textured_from_plain_and_carry_the_overlays(monkeypat
     with_overlays = io.template_key(scene, root, {**mp, "image": 0}, True, {})
     assert with_overlays == "root|42|10||ov_1:0,ov_2:1" and "|42|" in with_overlays
     assert io._pool_templates(with_overlays + "\n" + plain + io.POOL_UNDER + "Empty") == [with_overlays, plain]
+
+
+# ── pool objects that carry modifiers: point tiles, clipped tiles ────────────────────────────────────────────
+class Mods(list):
+    def get(self, name, default=None):
+        return next((m for m in self if m.name == name), default)
+
+
+def modifier(name, group=True, kind="NODES"):
+    return types.SimpleNamespace(name=name, type=kind, node_group=object() if group else None, show_viewport=True)
+
+
+def point_tile(objs, name, key="points|root|42|", mods=("Points",)):
+    nt = types.SimpleNamespace(nodes=Coll([types.SimpleNamespace(name="attr", type="ATTRIBUTE")]), links=[0])
+    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False, users=1,
+                                get=lambda k, d=None: key if k == io.TEMPLATE_KEY else d)
+    me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [], users=1)
+    me.clear_geometry = lambda: setattr(me, "cleared", me.cleared + 1)
+    o = add(objs, name)
+    o.data, o.modifiers = me, Mods(modifier(m) for m in mods)
+    o.props.update({"tile_url": "u/" + name, io.POOL_KEY: key, io.POOL_SIG: io._pool_signature(o, [mat])})
+    return o, me, mat
+
+
+def test_a_point_tile_from_the_pool_is_hidden_by_the_eye_its_modifiers_off(pool):
+    o, _me, _mat = point_tile(pool, "p", mods=("Points", "OGC3D Clip"))
+    io.set_tile_visible("p", False)
+    assert o.eye == {"vl": True} and not o.hide_viewport and not io.REBUILD_DUE[0]
+    assert [m.show_viewport for m in o.modifiers] == [False, False]     # hidden by the eye it would stay evaluated
+    io.set_tile_visible("p", True)
+    assert o.eye == {"vl": False} and [m.show_viewport for m in o.modifiers] == [True, True]
+
+
+def test_a_hidden_point_tile_is_shown_with_its_modifiers_on_after_the_pool_is_turned_off(pool):
+    o = point_tile(pool, "p")[0]
+    o.modifiers.append(modifier("Decimate"))         # the user's own, switched off by the user
+    o.modifiers[1].show_viewport = False
+    io.set_tile_visible("p", False)
+    assert not o.modifiers[0].show_viewport
+    io.FAST["eye"] = io.FAST["pool"] = False         # Preferences > Developer > Tile pool, mid-stream
+    io.set_tile_visible("p", True)
+    assert o.modifiers[0].show_viewport and not o.hide_viewport and o.eye == {"vl": False}
+    assert not o.modifiers[1].show_viewport          # not the pool's: left as the user set it
+    io.set_tile_visible("p", False)
+    assert o.hide_viewport and o.modifiers[0].show_viewport              # the old way: out of the depsgraph
+
+
+def test_point_modifiers_stay_on_when_the_groups_do_not_follow_the_view(pool, monkeypatch):
+    props = types.SimpleNamespace(point_radius_mode="AUTO", point_display="POINTS")
+    assert not io.points_follow_view(props) and io.points_follow_view(types.SimpleNamespace())
+    assert io.points_follow_view(types.SimpleNamespace(point_radius_mode="UNIFORM", point_display="DISCS"))
+    monkeypatch.setattr(io, "POINT_MODS_FOLLOW", [False])
+    o = point_tile(pool, "p")[0]
+    io.set_tile_visible("p", False)
+    assert o.eye == {"vl": True} and o.modifiers[0].show_viewport         # shown again for nothing
+    props.point_radius_mode = "ADAPTIVE"                                   # the setting changes while it is hidden
+    assert io.sync_point_mods(types.SimpleNamespace(ogc3dtiles=props)) == 1
+    assert io.POINT_MODS_FOLLOW[0] and not o.modifiers[0].show_viewport
+
+
+def test_a_clipped_mesh_tile_from_the_pool_keeps_its_modifier_on(pool):
+    o = pool_tile(pool, "c", "root|42|10|")[0]
+    o.modifiers = Mods([modifier("OGC3D Clip")])
+    io.set_tile_visible("c", False)
+    assert o.eye == {"vl": True} and not o.hide_viewport and o.modifiers[0].show_viewport
+
+
+def test_a_point_tile_built_the_long_way_keeps_hide_viewport(pool):
+    o = point_tile(pool, "p")[0]
+    del o[io.POOL_KEY]
+    io.set_tile_visible("p", False)
+    assert o.hide_viewport and o.modifiers[0].show_viewport
+
+
+def test_point_and_clipped_tiles_go_back_to_the_pool_with_their_modifiers(pool):
+    io.MAT_TEMPLATES["points|root|42|"] = "OGC3D Template.001"
+    o, me, _mat = point_tile(pool, "p")
+    assert io.pool_recycle([("p", [])], None) == [] and me.cleared == 1
+    assert io._POOL["points|root|42|"] == [o.name] and [m.name for m in o.modifiers] == ["Points"]
+    assert o.eye == {"vl": True} and not o.modifiers[0].show_viewport      # waits hidden, not evaluated
+    c = pool_tile(pool, "c", "root|42|10|")[0]
+    c.modifiers = Mods([modifier("OGC3D Clip")])
+    c[io.POOL_SIG] = io._pool_signature(c, c.data.materials)
+    assert io.pool_recycle([("c", [])], None) == []
+
+
+def test_modifiers_that_are_not_the_pools_keep_a_tile_out(pool):
+    io.MAT_TEMPLATES["points|root|42|"] = "OGC3D Template.001"
+    for name, mods in (("user", ("Points", "Decimate")), ("none", ()), ("clip only", ("OGC3D Clip",))):
+        o = point_tile(pool, name, mods=mods)[0]
+        assert io._pool_parts(o) is None, name
+    o = point_tile(pool, "no group")[0]
+    o.modifiers[0].node_group = None
+    assert io._pool_parts(o) is None
+    m = pool_tile(pool, "mesh with Points", "root|42|10|")[0]
+    m.modifiers = Mods([modifier("Points")])
+    assert io._pool_parts(m) is None
+    later = point_tile(pool, "later")[0]             # a modifier added after the tile was built
+    later.modifiers.append(modifier("OGC3D Clip"))
+    assert io.pool_recycle([("later", [])], None) == [("later", [])]
+
+
+def test_a_point_template_key_ends_like_the_others(pool, monkeypatch):
+    monkeypatch.setattr(io, "addon_pref", lambda _name, default=None: default)
+    scene = types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace())
+    root = types.SimpleNamespace(name="root")
+    key = io.point_template_key(scene, root, {"points": True, "colors": [1]}, False)
+    assert key == "points|root|42|" and "|42|" in key                    # pool_recycle looks for "|signature|"
+
+
+def test_a_tiles_root_is_found_under_a_dataset_empty_and_never_is_the_globe(monkeypatch):
+    class O:
+        def __init__(self, parent=None, **props):
+            self.parent, self.props = parent, props
+
+        def get(self, k, d=None):
+            return self.props.get(k, d)
+
+        def __contains__(self, k):
+            return k in self.props
+
+    globe = O(ogc3dtiles_globe=True)
+    root = O(globe, ogc3dtiles_root=True)
+    empty = O(root, ogc3dtiles_dataset="u")
+    direct, under = O(root, tile_url="a"), O(empty, tile_url="b")
+    assert io.tile_root(direct) is root and io.tile_root(under) is root
+    assert io.tile_root(empty) is root and io.tile_root(root) is globe      # (a root is no tile)
+    other = O(O(globe, ogc3dtiles_root=True), tile_url="c")
+    monkeypatch.setattr(io.bpy, "data", types.SimpleNamespace(objects=[globe, root, empty, direct, under, other]),
+                        raising=False)
+    assert io.tileset_tiles(root) == [direct, under]             # the ones under a dataset's Empty too

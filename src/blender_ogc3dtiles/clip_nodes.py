@@ -525,7 +525,9 @@ def apply_to_tile(obj, cfg=None) -> None:
     """Bring one tile in line with its tileset's clip config."""
     if obj is None or obj.type != "MESH":
         return
-    cfg = _cfg(obj.parent) if cfg is None else cfg
+    if cfg is None:
+        from .io import tile_root
+        cfg = _cfg(tile_root(obj))
     if _is_point_tile(obj):
         _set_gn(obj, _tile_group(GN_PREFIX, cfg, False) if cfg else None)
         return
@@ -601,8 +603,10 @@ def apply_to_tileset(root, cfg) -> list:
                 build_group(cfg, True)
         except Exception as e:                       # noqa: BLE001
             print(f"[3DTiles] clip group: {e}")
-    from .io import tile_hidden
-    tiles = sorted((o for o in root.children if "tile_url" in o), key=tile_hidden)
+    from .io import tile_hidden, tileset_tiles
+    # (the tiles under a dataset's Empty too: only the root's own children were brought in line, and a clip
+    # added once such tiles were loaded left them whole)
+    tiles = sorted(tileset_tiles(root), key=tile_hidden)
     left = apply_to_tiles([o.name for o in tiles])
     if not left:
         prune_groups(root)

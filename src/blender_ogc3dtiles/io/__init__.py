@@ -669,7 +669,7 @@ def point_template_key(scene, root, payload: dict, point_source: bool):
         return None
     # splat tiles have a template of their own: their material was built node by node for every tile (1.1 ms,
     # and 1.1 ms more in the hooks that dress it)
-    return f"points|{'splats|' if payload.get('splats') else ''}{root.name}|{_toggle_sig(scene)}"
+    return f"points|{'splats|' if payload.get('splats') else ''}{root.name}|{_toggle_sig(scene)}|"
 
 
 def _set_map_values(nt, mp: dict, maps: dict) -> None:
@@ -1340,15 +1340,89 @@ def _fast(what: str) -> bool:
 
 
 def _pool_ok(scene, root) -> bool:
-    """Tiles of this tileset can come from the pool: none gets a modifier when built (shared geometry nodes,
-    clipping that cuts the geometry). With a modifier a tile is hidden the old way and is not given back."""
-    if getattr(scene.ogc3dtiles, "tile_geometry", False):
-        return False
+    """Tiles of this tileset can come from the pool: none gets the Shared geometry nodes modifier, whose group
+    is the user's. The modifiers the add-on itself puts on a tile (POOL_MODS) are on the pool objects."""
+    return not getattr(scene.ogc3dtiles, "tile_geometry", False)
+
+
+# A pool object carries the modifiers its tiles would get: Points on a point tile, the tileset's clip group on
+# a tile of a tileset that is clipped (on points always, on meshes with "cut the geometry"). Adding a modifier
+# to an object, like making the object, has Blender build its relations again; a pool object's are there from
+# the batch it was made in. Such a tile is hidden by the eye like a mesh without modifiers.
+#   An object hidden by the eye stays evaluated. Measured with 300 point tiles of 27,000 points (Blender 5.3,
+# in a window, medians of 7, two runs): a value of the Points group written, 31 and 37 ms of update with all of
+# them shown, 29 and 35 ms with half hidden by the eye, 17 ms with the modifiers of that half switched off
+# (``show_viewport``: no rebuild, 4 ms for 10 tiles); showing 10 tiles again, 2.3 ms with their modifiers left
+# on, 5.7 and 6.7 ms switched back on (they are evaluated then). So a hidden point tile's modifiers are
+# switched off while the Points group follows the view (POINT_MODS_FOLLOW), and left on otherwise: showing it
+# again is then free. The clip group of a mesh tile is left on: it is evaluated again only when a clip volume
+# moves. (``hide_viewport`` on 10 of these tiles: 20 to 25 ms of update, 45 to 61 ms with 600 tiles.)
+POOL_MODS = ("Points", "OGC3D Clip")                 # the second is clip_nodes.GN_MOD
+POINT_KEY = "points|"                                # how a point tile's template key starts
+POINT_MODS_FOLLOW = [True]                           # points_follow_view() of the scene (the streaming step, and
+#                                                      sync_point_mods when a point setting changes)
+
+
+def points_follow_view(props) -> bool:
+    """The Points groups are written while the view moves: sizes clamped in pixels (Attenuated, the default)
+    or set in pixels (Screen pixels), discs that face the eye. Every tile that uses them is evaluated again."""
+    return (getattr(props, "point_radius_mode", "ADAPTIVE") in ("ADAPTIVE", "SCREEN")
+            or getattr(props, "point_display", "POINTS") == "DISCS")
+
+
+def sync_point_mods(scene=None) -> int:
+    """A point setting changed: the pool's point tiles that the eye hides get their modifiers off or on for it."""
     try:
-        cfg = root.get("ogc_clip")                   # clip_nodes.CFG_PROP
-        return not (cfg and cfg.get("geometry"))
-    except (AttributeError, TypeError):
-        return True
+        scene = scene or bpy.context.scene
+        follow = POINT_MODS_FOLLOW[0] = points_follow_view(scene.ogc3dtiles)
+    except AttributeError:
+        return 0
+    n = 0
+    layers = _layers()
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.hide_viewport or not (POOL_KEY in o or POOL_PROP in o) or not len(o.modifiers):
+            continue
+        for vl in layers:
+            try:
+                if o.hide_get(view_layer=vl):
+                    _mods_shown(o, not follow)
+                    n += 1
+                    break
+            except RuntimeError:                     # not in that view layer
+                pass
+    return n
+
+
+def _untextured(tkey: str) -> bool:
+    """A template key whose material has no texture of the tile's own: points, plain colours."""
+    return tkey.startswith(POINT_KEY) or tkey.endswith(PLAIN)
+
+
+def _pool_mods_ok(o, points: bool) -> bool:
+    """A pool object's modifiers are the pool's: Geometry Nodes ones of POOL_MODS, each with its group."""
+    seen = False
+    for m in o.modifiers:
+        if m.name not in POOL_MODS or m.type != "NODES" or m.node_group is None:
+            return False
+        seen = seen or m.name == POOL_MODS[0]
+    return seen == points
+
+
+def eye_ok(o) -> bool:
+    """This object is hidden by the eye, not with hide_viewport: a mesh without modifiers, or one from the
+    pool, whose modifiers are the pool's own."""
+    return o.type == "MESH" and (not len(o.modifiers) or POOL_KEY in o or POOL_PROP in o)
+
+
+def _mods_shown(o, shown: bool) -> None:
+    """A point tile from the pool: its modifiers (the pool's own, not one the user added) off while the eye
+    hides it."""
+    mods = o.modifiers
+    if mods.get(POOL_MODS[0]) is None:
+        return
+    for m in mods:
+        if m.name in POOL_MODS and m.show_viewport != shown:
+            m.show_viewport = shown
 
 
 def _placeholder_bytes() -> bytes:
@@ -1377,23 +1451,30 @@ def _pool_image():
 
 def _pool_parts(o, root=None):
     """(mesh, [(material, image), ...]) of a pool object or of a tile built from one, or None when it is not
-    as the pool made it: each material with its texture node and an image, no modifier, under its root."""
+    as the pool made it: each material with its texture node and an image, no modifier but the pool's own
+    (POOL_MODS), under its root."""
     try:
-        if o is None or o.type != "MESH" or len(o.modifiers) or (root is not None and o.parent != root):
+        if o is None or o.type != "MESH" or (root is not None and o.parent != root):
             return None
         me = o.data
         if me is None or not len(me.materials):
             return None
         out = []
+        points = False
         for mat in me.materials:
             tex = mat.node_tree.nodes.get(TILE_TEX) if mat is not None and mat.node_tree is not None else None
-            if tex is None and mat is not None and mat.node_tree is not None \
-                    and str(mat.get(TEMPLATE_KEY, "")).endswith(PLAIN):
-                out.append((mat, None))              # no texture: only its colour is the tile's
-                continue
+            if tex is None and mat is not None and mat.node_tree is not None:
+                tkey = str(mat.get(TEMPLATE_KEY, ""))
+                if _untextured(tkey):
+                    points = points or tkey.startswith(POINT_KEY)
+                    out.append((mat, None))          # no texture: only its colour, or its points', is the tile's
+                    continue
             if tex is None or tex.image is None or tex.image.packed_file is None:
                 return None
             out.append((mat, tex.image))
+        if len(o.modifiers) or points:
+            if not _pool_mods_ok(o, points):
+                return None
         return me, out
     except (AttributeError, ReferenceError):
         return None
@@ -1402,22 +1483,31 @@ def _pool_parts(o, root=None):
 def _pool_signature(o, mats) -> str:
     """What the tile hooks and the tools may add to a tile after it is built: nodes, links, modifiers."""
     return ";".join(f"{len(m.node_tree.nodes)},{len(m.node_tree.links)},{int(m.use_backface_culling)}"
-                    for m in mats) + f"|{len(o.modifiers)}"
+                    for m in mats) + "|" + ",".join(getattr(m, "name", str(m)) for m in o.modifiers)
 
 
 POOL_LAPS = None                    # a dict: seconds spent in each step of _pool_make (measurements)
 
 
-def _pool_make(pkey: str, root, coll, n: int, inverse=None) -> int:
+def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
     """n more pool objects for a pool key, the template keys of a tile's materials joined by newlines (one
-    relations rebuild for all of them). ``inverse``: their parent inverse, when ``root`` is a dataset's Empty."""
+    relations rebuild for all of them). ``inverse``: their parent inverse, when ``root`` is a dataset's Empty;
+    ``top``: the tileset's root then (its clip configuration)."""
     tmpls = []
     for tkey in _pool_templates(pkey):
         tmpl = bpy.data.materials.get(MAT_TEMPLATES.get(tkey, ""))
         if tmpl is None or tmpl.get(TEMPLATE_MARK) != tkey or tmpl.node_tree is None \
-                or (tmpl.node_tree.nodes.get(TILE_TEX) is None and not tkey.endswith(PLAIN)):
+                or (tmpl.node_tree.nodes.get(TILE_TEX) is None and not _untextured(tkey)):
             return 0
         tmpls.append(tmpl)
+    points = pkey.startswith(POINT_KEY)
+    from ..clip_nodes import _cfg, apply_to_tile
+    cfg = _cfg(root if top is None else top)
+    if points:
+        try:
+            display = bpy.context.scene.ogc3dtiles.point_display
+        except AttributeError:
+            display = "POINTS"
     laps = POOL_LAPS
     pc = time.perf_counter
     made = []
@@ -1447,6 +1537,10 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None) -> int:
         o.parent = root                              # Blender resets the parent inverse itself when it sets a parent
         if inverse is not None:
             o.matrix_parent_inverse = inverse
+        if points:                                   # its modifiers, as a tile built the long way gets them
+            _add_points_modifier(o, 0.05, display)
+        if cfg and (points or cfg.get("geometry")):
+            apply_to_tile(o, cfg)
         made.append(o)
         if laps is not None:
             t5 = pc()
@@ -1468,7 +1562,7 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None) -> int:
     return len(made)
 
 
-def _pool_take(pkey: str, root, coll, inverse=None):
+def _pool_take(pkey: str, root, coll, inverse=None, top=None):
     """A pool object for this pool key (a batch of them is made when none waits), or None."""
     for attempt in (0, 1):
         names = _POOL.get(pkey) or []
@@ -1483,7 +1577,7 @@ def _pool_take(pkey: str, root, coll, inverse=None):
         n = max(1, int(POOL_BATCH[0]))
         if inverse is not None:
             n = min(n, POOL_UNDER_BATCH)             # per dataset: small batches
-        if attempt or not (_pool_unpark(pkey, n) or _pool_make(pkey, root, coll, n, inverse)):
+        if attempt or not (_pool_unpark(pkey, n) or _pool_make(pkey, root, coll, n, inverse, top)):
             return None
     return None
 
@@ -1727,18 +1821,30 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                 break
             keys.append(tkey)
         else:
-            why = "tileset with modifiers"
-            if _pool_ok(scene, root):
-                slot_key = "\n".join(keys)
-                if under is None:
-                    slot = _pool_take(slot_key, root, coll)
-                else:                               # a pool of its own under the dataset's Empty, in its collection
-                    slot_key += POOL_UNDER + under[0].name
-                    slot = _pool_take(slot_key, under[0], under[1] or coll,
-                                      under[0].matrix_parent_inverse.inverted())
-                why = "none to take"
+            slot_key = "\n".join(keys)
     elif pool and n_f and _fast("pool"):
         why = f"{len(p_mats)} materials"
+    elif pool and not n_f and payload.get("points") and not payload.get("splats") and not p_mats and _fast("pool"):
+        # a point tile coloured by its own colours: a pool object with its Points modifier (POOL_MODS)
+        cols = payload.get("colors")
+        tkey = None
+        if cols is not None and len(cols) == n_v:
+            tkey = point_template_key(scene, root, payload,
+                                      bool(payload.get("overlay_uvs") or payload.get("vertex_columns")))
+        if tkey in MAT_TEMPLATES:
+            slot_key = tkey
+        else:
+            why = "no template key" if tkey is None else "no template yet"
+    if slot_key is not None:
+        why = "shared geometry nodes"
+        if _pool_ok(scene, root):
+            if under is None:
+                slot = _pool_take(slot_key, root, coll)
+            else:                                   # a pool of its own under the dataset's Empty, in its collection
+                slot_key += POOL_UNDER + under[0].name
+                slot = _pool_take(slot_key, under[0], under[1] or coll,
+                                  under[0].matrix_parent_inverse.inverted(), root)
+            why = "none to take"
     if rec is not None:
         rec["pooled"] = int(slot is not None)
         if slot is None:
@@ -1863,7 +1969,10 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     images = payload.get("images") or {}
     if slot is not None:                             # its materials are there: only the images' bytes change
         lap("material")
-        for (mat, img), mp in zip(_pool_parts(slot)[1], p_mats):
+        parts = _pool_parts(slot)[1]
+        if not p_mats:                               # a point tile: its one material, as it is
+            data_names += [mat.name for mat, _img in parts]
+        for (mat, img), mp in zip(parts, p_mats):
             if img is not None:
                 _swap_image(img, images[mp["image"]])
                 data_names.append(img.name)
@@ -1950,8 +2059,12 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             obj["splats"] = True            # shown as coloured points below Blender 5.3
         spacing = float(payload.get("point_spacing") or 0.0)
         obj["point_radius_auto"] = min(max(0.6 * spacing, 0.01), 2.0) if spacing > 0 else 0.05
-        _add_points_modifier(obj, point_radius_for(scene, payload),
-                             getattr(scene.ogc3dtiles, "point_display", "POINTS"))
+        mod = obj.modifiers.get(POOL_MODS[0]) if slot is not None else None
+        if mod is not None:                         # a pool object: the modifier is there, its inputs are the tile's
+            _point_slot_inputs(obj, mod, point_radius_for(scene, payload))
+        else:
+            _add_points_modifier(obj, point_radius_for(scene, payload),
+                                 getattr(scene.ogc3dtiles, "point_display", "POINTS"))
     lap("point / splat modifier")
     if getattr(scene.ogc3dtiles, "auto_relight", False) and not obj.get("splats"):
         from ..materials import apply_relight
@@ -1987,6 +2100,21 @@ def apply_payload_offset(matrix_rows, payload):
     T = np.eye(4)
     T[:3, 3] = off
     return (M @ T).tolist()
+
+
+def _point_slot_inputs(obj, mod, radius: float) -> None:
+    """A pool object's Points modifier for the tile it takes: its radius, and no octree mask (the tile before
+    may have left one; the box comes with set_octree_box). Only what differs is written."""
+    obj["point_radius"] = float(radius)
+    for item in mod.node_group.interface.items_tree:
+        if getattr(item, "in_out", "") != "INPUT":
+            continue
+        if item.name == "Radius":
+            if abs(float(_mod_input_get(mod, item.identifier)) - float(radius)) > 1e-9:
+                _mod_input_set(mod, item.identifier, float(radius))
+        elif item.name == OCTREE_MASK:
+            if int(_mod_input_get(mod, item.identifier)):
+                _mod_input_set(mod, item.identifier, 0)
 
 
 def point_radius_for(scene, payload) -> float:
@@ -2033,6 +2161,7 @@ def apply_point_radius(scene) -> int:
             _set_points_inputs(mod, mod.node_group, r, None)
             o.update_tag()
             n += 1
+    sync_point_mods(scene)
     return n
 
 
@@ -2101,8 +2230,8 @@ def point_tiles_distance(scene, eye) -> float:
     hi = -lo
     n = 0
     for o in scene.objects:
-        if o.type != "MESH" or o.hide_render or o.modifiers.get("Points") is None:
-            continue
+        if o.type != "MESH" or o.hide_render or o.modifiers.get("Points") is None or POOL_PROP in o:
+            continue                                 # (a pool object that waits has no tile: an empty mesh)
         for c in o.bound_box:
             p = o.matrix_world @ Vector(c)
             lo = Vector((min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)))
@@ -2773,6 +2902,7 @@ def apply_point_display(mode: str) -> int:
         _set_points_inputs(mod, ng, o.get("point_radius", 0.05), mat)
         o.update_tag()
         n += 1
+    sync_point_mods()
     return n
 
 
@@ -2808,6 +2938,26 @@ def tile_object(name: str):
     return o
 
 
+def tile_root(obj):
+    """A tile's tileset root: its parent, or its parent's parent when the tile is under a dataset's Empty (a
+    tileset of tilesets, a tileset with nested tilesets). Never the Globe Empty, which is above the roots."""
+    p = obj.parent
+    if p is not None and not p.get("ogc3dtiles_root") and p.parent is not None and p.parent.get("ogc3dtiles_root"):
+        return p.parent
+    return p
+
+
+def tileset_tiles(root) -> list:
+    """The tile objects of a tileset: under its root, or under a dataset's Empty that is (one pass over the
+    file's objects; ``root.children`` is such a pass too, and misses the second kind)."""
+    out = []
+    for o in bpy.data.objects:
+        p = o.parent
+        if p is not None and "tile_url" in o and (p == root or p.parent == root):
+            out.append(o)
+    return out
+
+
 def tile_family(holder) -> list:
     """A tile's holder and its descendants. Blender's ``children_recursive`` goes through every object of the
     file at each call (6% of the streaming tick with 750 objects); a tile built from a payload is one object."""
@@ -2821,8 +2971,9 @@ def tile_family(holder) -> list:
 # Blender build the relations of the whole scene again at its next update, 113 ms with 1,000 tiles shown
 # (Blender 5.3, in a window). The eye of the outliner (``Object.hide_set``) only flips a flag of the view
 # layer: 10 ms. So a mesh tile without modifiers is hidden by the eye, on every view layer of the scene.
-#   Objects with modifiers (points, splats, shared geometry nodes) keep ``hide_viewport``: hidden by the eye
-# they stay evaluated, and their nodes follow the view.
+#   Objects with modifiers (splats, shared geometry nodes, points and clipped tiles built the long way) keep
+# ``hide_viewport``: hidden by the eye they stay evaluated, and their nodes follow the view. A tile from the
+# pool is hidden by the eye whatever its modifiers, which are the pool's own (POOL_MODS).
 #   Renders do not look at the eye. ``hide_render`` still follows each tile, but late: the changes are kept
 # (``_render_pending``) and written together by ``flush_render_visibility`` (one rebuild): when a step
 # rebuilds the relations anyway, once the streams have settled, before a save, at Stop, and at once while a
@@ -2846,7 +2997,9 @@ def _set_hidden(o, hidden: bool, layers=None, now: bool = False, render: bool = 
     """Hide or show one tile object (see "tile visibility"). ``now``: hide_render at once; ``render`` false:
     hide_render left as it is (a pool object without a tile: an empty mesh renders nothing)."""
     fast = _fast("eye")
-    eye = hidden and fast and o.type == "MESH" and not len(o.modifiers)
+    eye = hidden and fast and eye_ok(o)
+    if len(o.modifiers) and (POOL_KEY in o or POOL_PROP in o):       # (also with the pool preference turned off
+        _mods_shown(o, not (eye and POINT_MODS_FOLLOW[0]))            # mid-stream: shown, its modifiers are on)
     on_a_layer = False
     for vl in ((_layers() if layers is None else layers) if fast or not hidden else ()):   # showing: an eye left by
         # the pool preference turned off mid-stream is cleared too
@@ -2961,6 +3114,8 @@ def park_eye_hidden() -> int:
                 if o.hide_get(view_layer=vl):
                     o.hide_viewport = True
                     o.hide_set(False, view_layer=vl)
+                    if len(o.modifiers):             # a point tile's, switched off with the eye: back on, the
+                        _mods_shown(o, True)         # object is out of the depsgraph now
                     n += 1
                     break
             except RuntimeError:
