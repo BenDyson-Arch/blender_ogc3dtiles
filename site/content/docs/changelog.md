@@ -8,6 +8,21 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Point clouds and clipped tilesets update twice as fast while they load.** Point tiles and the tiles of a
+  tileset clipped with *cut the geometry* now come from the tile pool, like plain meshes: the pool objects
+  carry the Points modifier and the tileset's clip group, and such a tile is hidden by the eye. Blender's update
+  after a step, medians: 3 ms instead of 6 to 7 on a 320-tile point cloud, 7 to 8 ms instead of 17 to 18 on a
+  Potree octree of 752 tiles, 27 ms instead of 64 on Google 3D Tiles with a clip box. A point tile is built
+  in half the time (0.65 to 1.0 ms instead of 1.3 to 2.1), a clipped mesh tile in 1.1 ms instead of 4.5 to 5.1,
+  and clipped tiles that are unloaded are reused (40 to 97 deleted per run instead of 643 to 748). The tiles
+  loaded in the end are the same on point clouds, where drawing the points is the limit. See
+  [Performance](/dev/performance#point-tiles-and-clipped-tiles-from-the-pool).
+- **A clip reaches the tiles under dataset Empties.** A clip added or changed once tiles were loaded left the
+  tiles under a dataset's Empty (a tileset of tilesets, a tileset with nested tilesets) with the clipping of
+  before, or none.
+- **Overlay slots cost no memory that can be measured.** Terrain with imagery: 6.36 GB with 3,963 tiles
+  loaded, against 6.54 GB with 3,589 before the slots; the GPU's memory is the same. See
+  [Performance](/dev/performance#the-memory-of-overlay-slots).
 - **One Empty above every tileset.** The root Empties of all tilesets are parented to *OGC3D Globe*, in the
   `3D Tiles` collection, whether or not Globe Navigation is used: moving it moves them all.
 

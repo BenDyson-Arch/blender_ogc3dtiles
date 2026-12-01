@@ -451,10 +451,10 @@ in a material.
   deleted as before. Over Rome 5,482 of 5,499 tiles came from the pool, a quarter of them from objects given
   back. A step that only takes pool objects is followed by a 47 ms update (median, 2,000 to 2,700 objects
   in the file), one that rebuilds the relations by a 227 ms one: 49 of 327 steps in one run.
-- Not from the pool: points, splats, voxels, tiles with metadata or extra maps, and tilesets whose tiles get
-  a modifier (shared geometry nodes, clipping that cuts the geometry). Tiles under a dataset's Empty, tiles
-  without a texture and tiles with raster overlays were not either at first; they are now
-  ([below](#each-kind-of-tile)). Any change of a checkbox or a mode of the panel deletes the waiting pool
+- Not from the pool: splats, voxels, tiles with metadata or extra maps, and tilesets with *Shared geometry
+  nodes*. Tiles under a dataset's Empty, tiles without a texture, tiles with raster overlays, point tiles and
+  clipped tiles were not either at first; they are now ([below](#each-kind-of-tile), and
+  [further](#point-tiles-and-clipped-tiles-from-the-pool)). Any change of a checkbox or a mode of the panel deletes the waiting pool
   objects, as it starts a new material template. *Preferences > Developer > Tile pool* turns the pool and the
   eye off.
 - A tile from the pool is named `tile 12`, not after its file: renaming an object costs 0.22 ms with 2,500
@@ -596,9 +596,9 @@ What changed for each:
   objects waited for 870 tiles and Blender's update took 85 ms. The build is a third shorter and as many tiles
   are built: the run differs by more from one time to the next (1,388 and 1,534 with the same code) than the
   change is worth, and the main thread is not the limit there (7 s of steps in 75 s).
-- **Points**: nothing to gain on the main thread: 1.1 to 1.3 ms per tile. They are not pooled: hidden by the
-  eye their Geometry Nodes would follow the view, and with `hide_viewport` each show or hide is a rebuild
-  whatever the object came from.
+- **Points**: 1.1 to 1.3 ms per tile. They were not pooled then (hidden by the eye their Geometry Nodes
+  follow the view, and with `hide_viewport` each show or hide is a rebuild whatever the object came from);
+  they are since, see [below](#point-tiles-and-clipped-tiles-from-the-pool).
 
 ### Undo, F12, Render Converged
 
@@ -764,7 +764,7 @@ The 1 % longest steps (0.4 to 0.8 s) were pool objects made 128 at a time inside
 - **EEVEE's shadows off**, **decoded textures**: the redraw per tile shown did not move (183 / 269 / 514 ms and
   178 / 341 / 516 ms for 10 to 24 / 25 to 49 / 50 to 99 tiles, against 191 to 213 / 287 to 328 / 478 to 522).
 - **Deleting tiles a few at a time, or objects first**: above.
-- **Pooling point tiles**: not done, see above.
+- **Pooling point tiles**: not done then; done since, [below](#point-tiles-and-clipped-tiles-from-the-pool).
 
 ### What is left
 
@@ -774,7 +774,123 @@ The 1 % longest steps (0.4 to 0.8 s) were pool objects made 128 at a time inside
   fewer distinct shaders would, which is Blender's side.
 - Blender's update, 33 ms per 1,000 objects of the file whatever the step changed.
 - The splats' redraw, 0.55 to 0.6 s per frame at a million splats and more, far above everything else there.
-- Clipped tiles and point tiles are not pooled.
+- Clipped tiles and point tiles were not pooled: the next section.
+
+## Point tiles and clipped tiles from the pool
+
+The two kinds of tiles that still got a new object each: point tiles, which carry a Geometry Nodes modifier
+(*Points*), and the tiles of a tileset clipped with *cut the geometry*, which carry the clip group. Measured on
+1 December in the evening, the code of the section above (*before*) and the new code (*after*) alternated, one
+run at a time, Blender 5.3, a 4K viewport.
+
+### What a write costs on a point tile
+
+600 point tiles of 5,000 points, each with its Points modifier, all shown, Material Preview; one kind of write
+on 10 of them per step, median of 7 steps, four runs. Then 300 tiles of 27,000 points, two runs.
+
+| Write on 10 tiles | Blender's update after it, 600 x 5,000 points | 300 x 27,000 points |
+|---|---|---|
+| `hide_viewport` on (how a point tile was hidden) | 45 to 59 ms | 20 and 22 ms |
+| `hide_viewport` off | 47 to 61 ms | 24 and 25 ms |
+| The eye on | 3.8 to 5.4 ms | 2.3 and 2.5 ms |
+| The eye off | 4.5 to 5.0 ms | 2.3 and 2.3 ms |
+| The eye on and the modifier's `show_viewport` off | 9.9 to 11.8 ms | 4.3 and 5.8 ms |
+| The eye off and the modifier back on | 10.9 to 17.3 ms | 5.7 and 6.7 ms |
+| Mesh refilled (new points and colours in the same datablock) | 8.2 to 12.0 ms | 5.1 and 5.4 ms |
+| A modifier input written (radius) | 7.9 to 15.5 ms | 4.9 and 5.5 ms |
+| Node group taken off the modifier and put back | 55 to 84 ms | 26 and 29 ms |
+| 10 new point tiles, the long way | 58 to 96 ms, after 35 to 93 ms of build | 33 and 34 ms, after 30 ms |
+
+A modifier does not stop the eye from working: the rebuild comes from `hide_viewport`, from a new object, and
+from a node group put on a modifier, as for meshes. What a modifier changes is that an object hidden by the eye
+stays evaluated, and the Points group is written while the view moves (sizes clamped in pixels in *Attenuated*,
+the default; *Screen pixels*; discs that face the eye):
+
+| A value of the Points group written | 600 x 5,000 points | 300 x 27,000 points |
+|---|---|---|
+| All tiles shown | 24 to 35 ms | 31 and 37 ms |
+| Half of them hidden by the eye | 23 to 33 ms | 29 and 35 ms |
+| Half hidden by the eye, their modifiers switched off | 15 to 24 ms (61 ms in one run of four) | 17 and 17 ms |
+
+So a point tile comes from a pool object that has its Points modifier already, a batch of them made at once
+(one rebuild), and is hidden by the eye. While the Points group follows the view, a hidden tile's modifiers are
+switched off (`show_viewport`, no rebuild): showing it again then costs its evaluation, 0.4 ms for 27,000
+points, where `hide_viewport` cost the same evaluation and a rebuild. In *Per tile* and *Uniform* the group is
+not written and the modifiers stay on: showing a tile again costs nothing.
+
+### In a stream
+
+Two runs each unless more are given. *Update*: Blender's own update after a step that changed something;
+*a step in all*: the step, its update and the redraw that follows, median.
+
+| Tiles | | Built | From the pool | One tile's build, median | Update, median (p90) | A step in all |
+|---|---|---|---|---|---|---|
+| Point cloud, 320 tiles of 27,000 points (pnts; in, out and in again) | before | 320 and 320 | none | 2.07 and 1.72 ms | 7 (36) and 6 (28) ms | 229 and 277 ms |
+| | after | 320 and 320 | 319 | 1.02 and 0.95 ms | 3 (25) and 3 (19) ms | 154 and 174 ms |
+| Point cloud, 37,000 points per tile, the view turning 20 degrees a second, 90 s | before, three runs | 250, 272 and 261 | none | 2.55, 2.77 and 1.98 ms | 10 (21), 10 (22) and 9 (18) ms | 515, 497 and 307 ms |
+| | after | 339 and 286 | all but one | 1.87 and 1.38 ms | 5 (25) and 5 (17) ms | 296 and 250 ms |
+| Potree octree through 3dtiled, 752 tiles of 10,000 points (*Max SSE* 3) | before | 752 and 752 | none | 1.41 and 1.33 ms | 17 (44) and 18 (44) ms | 94 and 107 ms |
+| | after | 752 and 752 | 751 | 0.66 and 0.65 ms | 7 (33) and 8 (37) ms | 83 and 99 ms |
+| Google 3D Tiles, clipped with *cut the geometry* (a box added at 4 s; 3000, 1200, 400 m, 30 s each) | before | 1,973 and 2,126 | 184 and 199, before the box | 5.09 and 4.52 ms | 63 (127) and 64 (123) ms | 294 and 296 ms |
+| | after | 2,053 and 1,906 | 2,046 and 1,900 | 1.08 and 1.06 ms | 27 (123) and 27 (95) ms | 224 and 226 ms |
+| A tileset of tilesets, meshes and points under dataset Empties | before | 1,382 and 1,410 | 1,169 and 1,190 | 2.75 and 2.23 ms | 51 (103) and 42 (81) ms | 153 and 105 ms |
+| | after | 1,409 and 1,414 | 1,407 and 1,412 | 2.16 and 2.10 ms | 46 (101) and 53 (102) ms | 124 and 140 ms |
+| Google over Rome, no clipping (the walk of the sections above) | before | 4,218 and 4,375 | | 0.71 and 0.65 ms | 44 (172) and 43 (140) ms | 192 and 160 ms |
+| | after | 4,406 and 4,279 | | 0.63 and 0.71 ms | 41 (154) and 42 (146) ms | 151 and 167 ms |
+
+- **Point clouds**: the update after a step is halved or better and a tile's build is halved. The streams build
+  the same tiles in the end: a point cloud's limit is drawing its points (the redraw takes 60 to 500 ms per
+  step here), and these clouds have a few hundred tiles. With the view turning, 178 and 198 tiles were shown at
+  the end against 103 to 120. The saving grows with the number of objects in the file, as the first table
+  says: a step that hides or shows point tiles was a rebuild of the relations of all of them.
+- **Clipped tiles**: the pool objects of a clipped tileset carry its clip group, on meshes with *cut the
+  geometry*, on points always. The update goes from 64 to 27 ms (median), the build from 4.5 to 5.1 ms to 1.1,
+  and tiles that are unloaded go back to the pool: 40 and 97 deleted against 643 and 748, with 862 and 885
+  tiles shown at the end against 775 and 810. The pool objects made for a clip configuration are dropped when
+  it changes, with the material templates.
+- **The tileset of tilesets** does not change: its meshes came from the pool already, and its 220 point tiles
+  are a small part of it.
+- **Plain mesh tiles** do not change.
+
+A clip added or changed once tiles were loaded did not reach the tiles under a dataset's Empty (a tileset of
+tilesets, a tileset with nested tilesets): only the root's own children were brought in line, so those tiles
+kept the clipping of before, or none. They are now.
+
+### What is left for clipped tilesets
+
+With a clip box that cuts the geometry, cesium-native's selection (`update_view_group`) takes 37 to 46 ms per
+step against 4 ms without one: 10 to 14 s of the 26 s the streaming loop took in these 90 s runs. The box
+excluder is a Python object that cesium-native calls for each tile it visits. Not reduced here; it is now the
+largest cost of a clipped stream on the main thread, ahead of the builds (7 s).
+
+### The memory of overlay slots
+
+Since the overlay slots, a raster is packed into an image of each tile that shows it, where it was one image
+that the tiles shared. Memory of the Blender process at the end of a run, old code (before the slots) and new,
+4K viewport, Material Preview:
+
+| | | Tiles loaded | Private memory | GPU memory, dedicated + shared | Overlay images, of which decoded | Packed raster bytes |
+|---|---|---|---|---|---|---|
+| Terrain with imagery, three views of 80 s | one image per raster | 3,589, still loading | 6.54 GB | 2.60 + 0.38 GB | 3,589, 2,446 | 70 MB |
+| | slots | 3,963, loaded | 6.36 GB | 2.64 + 0.38 GB | 4,009, 2,863 | 78 MB |
+| The same, three views of 40 s, two runs | one image per raster | 2,065 and 2,914, still loading | 5.42 and 6.08 GB | 2.48 + 0.50 and 2.61 + 0.38 GB | 2,065 and 2,914 | 39 and 57 MB |
+| | slots | 3,962 and 3,963, loaded | 6.35 and 6.38 GB | 2.66 + 0.38 and 2.61 + 0.38 GB | 4,029 and 4,015 | 78 and 78 MB |
+| Google 3D Tiles with imagery, 1200 m, 170 s | one image per raster | 2,701, still loading | 14.4 GB | 3.33 + 1.81 GB | 2,451, 2,132 | 13 MB |
+| | slots | 3,567, still loading | 18.6 GB | 3.32 + 3.00 GB | 5,024, 4,011 | 25 MB |
+
+- **Terrain**: no raster is shown on two tiles (0 of 3,589 images had two users): a slot image per tile is
+  an image per raster, as before. With 10 % more tiles loaded, the new code used 3 % less memory and as much of
+  the GPU's.
+- **Google 3D Tiles**: there a raster is shown on 1.4 tiles on average (816 of 2,451 raster images had two
+  users or more; 4,735 filled slots hold 3,359 distinct rasters). The copies are 8 MB of packed bytes. The two
+  runs did not load the same tiles (the old code is slower with overlays), so the totals do not compare; per
+  tile loaded, 5.3 MB of memory and 1.9 MB of the GPU's before, 5.2 MB and 1.8 MB after. No cost that this
+  measure can see, and nothing was changed. If it had to be taken back: a raster shown on several tiles could
+  be one shared image again for those tiles only, at the price of the node write that the slots removed (a
+  rebuild, 3 ms).
+- The figure that stands out is not the slots': 5 MB of memory per loaded Google tile at 4K, in both versions.
+  Four tile textures in five were decoded in memory, hidden tiles included. Freeing the decoded pixels of tiles
+  hidden for long (`buffers_free`, they are read again from the packed bytes when shown) was not tried.
 
 ## Tile materials from a template
 
