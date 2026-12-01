@@ -15,7 +15,7 @@ version itself.
 access allowed in Preferences > System > Network). Blender offers to add the repository and installs the
 add-on from it.
 
-[Drag me into Blender: OGC 3D Tiles Streaming](https://github.com/Iconem/blender_ogc3dtiles/releases/latest/download/ogc_3dtiles_streaming-0.6.10.zip?repository=https%3A%2F%2Fgithub.com%2FIconem%2Fblender_ogc3dtiles%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=4.2.0)
+[Drag me into Blender: OGC 3D Tiles Streaming](https://github.com/Iconem/blender_ogc3dtiles/releases/latest/download/ogc_3dtiles_streaming-0.6.11.zip?repository=https%3A%2F%2Fgithub.com%2FIconem%2Fblender_ogc3dtiles%2Freleases%2Flatest%2Fdownload%2Findex.json&blender_version_min=4.2.0)
 
 By hand, the same result:
 
@@ -66,14 +66,14 @@ No compiler is needed: the button downloads the build that matches your Blender 
 Install a zip from a terminal:
 
 ```text
-blender --command extension install-file -r user_default -e ogc_3dtiles_streaming-0.6.10.zip
+blender --command extension install-file -r user_default -e ogc_3dtiles_streaming-0.6.11.zip
 ```
 
 Build the zip from a checkout with Blender's own packager:
 
 ```text
 blender --command extension build --source-dir src/blender_ogc3dtiles --output-dir dist
-blender --command extension validate dist/ogc_3dtiles_streaming-0.6.10.zip
+blender --command extension validate dist/ogc_3dtiles_streaming-0.6.11.zip
 ```
 
 ## Details

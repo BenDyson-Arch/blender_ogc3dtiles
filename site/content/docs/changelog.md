@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+## 0.6.11 (2026-12-01)
+
 - **A fallback 3dtiled server.** *Preferences > Fallback Server*, `http://localhost:3001` by default (the
   3D Tiled desktop app): a 3dtiled aggregate uses it on Start when *3dtiled Server* does not answer within 3
   seconds.
