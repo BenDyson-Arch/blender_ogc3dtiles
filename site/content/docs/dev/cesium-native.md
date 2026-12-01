@@ -201,6 +201,10 @@ waits for the network after about 50 s while 400 to 1,300 loaded tiles wait for 
 help with a slower server, overlays that fetch many raster tiles, or once Blender's side gets faster. Ben plans
 a pull request for it; it will come in under his name.
 
+The clean fix is in cesium-native itself: `CurlAssetAccessor` driving its transfers with `curl_multi`, a few
+threads for hundreds of requests, the worker threads left to decoding. An issue asking for it is drafted, to
+be posted on cesium-native with the one on the load order.
+
 ## Tiled formats cesium-native reads, and what needs a converter
 
 cesium-native loads 3D Tiles 1.0 / 1.1 (`tileset.json`, implicit tiling,
