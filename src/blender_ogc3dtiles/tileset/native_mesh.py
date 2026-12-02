@@ -803,6 +803,10 @@ def _write_textures(payload) -> None:
         ip["written"] = time.monotonic()
 
 
+# Preparing a tile fully in the load thread (unit normals, edges, sharp edges, checks, degenerate triangles, splat
+# attributes below), so that Blender's main thread only hands arrays over, is Ben Dyson's idea: his fork does it
+# (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental, issue 6 on jo-chemla's repository,
+# "mesh arrays, welded vertices, normals, edges, UVs, texture pixels"). The code here is written differently.
 SKIRT_SHARP_DEG = 50.0      # tiles without normals: edges sharper than this split the normals (io, the skirts)
 
 

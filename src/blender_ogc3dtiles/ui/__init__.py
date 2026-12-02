@@ -1252,7 +1252,7 @@ def place_search(context) -> str:
         return ""
     prefs = _get_prefs(context)
     try:
-        _places.extend(geosearch.photon_search(q, getattr(prefs, "photon_url", geosearch.PHOTON_URL)))
+        _places.extend(geosearch.photon_search_en(q, getattr(prefs, "photon_url", geosearch.PHOTON_URL)))
     except Exception as e:                           # noqa: BLE001
         return f"Search failed: {e}"
     return f"{len(_places)} place(s)" if _places else "No place found"
@@ -1363,7 +1363,8 @@ class OGC3D_OT_PlacePick(Operator):
         if 0 <= properties.index < len(_places):
             pl = _places[properties.index]
             kind = f" ({pl['kind'].replace('_', ' ')})" if pl["kind"] else ""
-            return (f"{pl['label']}{kind}\n{pl['lat']:.5f}, {pl['lon']:.5f}\n"
+            en = f"\n{pl['label_en']}" if pl.get("label_en") else ""
+            return (f"{pl['label']}{kind}{en}\n{pl['lat']:.5f}, {pl['lon']:.5f}\n"
                     "Put the scene origin here")
         return cls.__doc__
 
@@ -3324,6 +3325,9 @@ class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
                     op = col.operator("ogc3dtiles.place_pick", text=pl["label"],
                                       icon="PINNED" if pl["label"] == props.origin_place else "UNPINNED")
                     op.index = i
+                    if pl.get("label_en"):           # the name in English under one in another script
+                        op = col.operator("ogc3dtiles.place_pick", text=pl["label_en"], icon="BLANK1")
+                        op.index = i
             if props.place_status:
                 layout.label(text=props.place_status, icon="INFO")
             if props.origin_place:

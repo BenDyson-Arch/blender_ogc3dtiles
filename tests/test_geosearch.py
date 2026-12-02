@@ -72,3 +72,17 @@ def test_parse_photon():
     assert r[0]["label"] == "Colosseo, Roma, Italia" and r[0]["kind"] == "archaeological_site"
     assert abs(r[0]["lat"] - 41.8902572) < 1e-9 and abs(r[0]["lon"] - 12.4923841) < 1e-9
     assert r[1]["label"] == "Paris, France"
+
+
+def test_english_names_under_names_in_another_script():
+    def feat(name, osm_id, country):
+        return {"geometry": {"type": "Point", "coordinates": [43.5, 37.1]},
+                "properties": {"name": name, "country": country, "osm_type": "R", "osm_id": osm_id}}
+    local = g.parse_photon({"features": [feat("ئامێدی", 1, "العراق"),
+                                         feat("Raubling", 2, "Deutschland"),
+                                         feat("Székesfehérvár", 3, "Magyarország")]})
+    english = g.parse_photon({"features": [feat("Amedi", 1, "Iraq"), feat("Raubling", 2, "Germany"),
+                                           feat("Szekesfehervar", 3, "Hungary")]})
+    r = g.with_english(local, english)
+    assert r[0]["label_en"] == "Amedi, Iraq"
+    assert "label_en" not in r[1] and "label_en" not in r[2]      # Latin script, accents included

@@ -1304,7 +1304,10 @@ def _fill(me, attribute: str, field: str, values, slow) -> None:
 # looks for tiles sees them. Stop, Clear, and any change of a checkbox or a mode of the panel delete them.
 #   The idea of reusing datablocks instead of making new ones for each tile is Ben Dyson's: his fork pools tile
 # meshes (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental, issue 6 on jo-chemla's
-# repository). The pool here is built differently (whole objects with their materials and images, the eye, parking).
+# repository), and so is parking tiles hidden for a while and recycling the unloaded ones into the pool instead of
+# deleting them ("tiles hidden, parked and recycled", his comment of 27 November 2026 there). The pool here is
+# built differently (whole objects with their materials, images and modifiers, the eye, parking with
+# hide_viewport in steps that rebuild anyway).
 POOL_PROP = "ogc3d_pool"            # on a pool object waiting for a tile
 POOL_KEY = "ogc3d_pool_key"         # on a tile built from one: its pool key (its materials' template keys)
 POOL_SIG = "ogc3d_pool_sig"         # ... and _pool_signature() once built

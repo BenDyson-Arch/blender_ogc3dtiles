@@ -53,8 +53,29 @@ def parse_photon(data: dict) -> list:
         where = [w for i, w in enumerate(where) if w != name and w not in where[:i]]
         label = name + (", " + ", ".join(where[:2]) if where else "")
         kind = p.get("osm_value") or p.get("type") or ""
-        out.append({"label": label, "lat": float(lat), "lon": float(lon), "kind": kind})
+        osm = f"{p.get('osm_type', '')}{p.get('osm_id', '')}"
+        out.append({"label": label, "lat": float(lat), "lon": float(lon), "kind": kind, "osm": osm})
     return out
+
+
+def latin(text: str) -> bool:
+    """Every letter of ``text`` is Latin (accents included): no second line in English is needed."""
+    import unicodedata
+    for ch in text:
+        if ch.isalpha() and ord(ch) > 0x24F and not unicodedata.name(ch, "").startswith("LATIN"):
+            return False
+    return True
+
+
+def with_english(local: list, english: list) -> list:
+    """The places of a search in the local names, each given ``label_en`` from the same search in English
+    when its label is not in Latin script (Arabic, Cyrillic, Chinese...) and the English one differs."""
+    en = {p["osm"]: p["label"] for p in english if p.get("osm")}
+    for p in local:
+        e = en.get(p.get("osm") or "")
+        if e and e != p["label"] and not latin(p["label"]):
+            p["label_en"] = e
+    return local
 
 
 def photon_search(query: str, endpoint: str = PHOTON_URL, limit: int = 6,
@@ -64,6 +85,25 @@ def photon_search(query: str, endpoint: str = PHOTON_URL, limit: int = 6,
         q["lang"] = lang
     url = endpoint.rstrip("?") + ("&" if "?" in endpoint else "?") + urllib.parse.urlencode(q)
     return parse_photon(json.loads(_get(url, timeout).decode("utf-8")))
+
+
+def photon_search_en(query: str, endpoint: str = PHOTON_URL, limit: int = 6, timeout: float = 8.0) -> list:
+    """photon_search in the local names, with the English name of each place not written in Latin script
+    (``label_en``). Photon gives one language per answer: the two are asked at the same time. The English
+    one failing leaves the local names alone."""
+    import threading
+    english: list = []
+
+    def ask_en():
+        try:
+            english.extend(photon_search(query, endpoint, limit, "en", timeout))
+        except Exception:                            # noqa: BLE001
+            pass
+    t = threading.Thread(target=ask_en, daemon=True)
+    t.start()
+    local = photon_search(query, endpoint, limit, "default", timeout)
+    t.join(timeout)
+    return with_english(local, english)
 
 
 # ── Terrarium elevation tiles ─────────────────────────────────────────────────
