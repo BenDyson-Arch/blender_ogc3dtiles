@@ -194,12 +194,18 @@ The binding needs no change to lift this. Python can subclass `IAssetAccessor` a
 He measured, with a 300 ms round trip: 32 requests/s on 10 threads and 165 on 64 (38 KB responses); in a
 second run, 191 on 64 and 634 on 256.
 
-Not ported: on the views measured here Blender's main thread is the limit, not the requests. Over Rome, nothing
-waits for the network after about 50 s while 400 to 1,300 loaded tiles wait for Blender to build them, at about
-20 tiles a second, and 64 load threads did not fill the view faster ([Performance](/dev/performance)). Even at a
-300 ms round trip, 16 requests in flight make about 50 a second, more than Blender builds. A larger pool would
-help with a slower server, overlays that fetch many raster tiles, or once Blender's side gets faster. Ben plans
-a pull request for it; it will come in under his name.
+It was first left out: over Rome Blender's main thread was the limit, not the requests, and 64 load threads did
+not fill the view faster. Blender's side has got quicker since, and it was measured on 2 December with a local
+server that answers each request after 300 ms
+([Performance](/dev/performance#requests-on-threads-of-their-own)): with *Concurrent Requests* at 64 a view of a
+city photomesh is complete after 16 s with Ben's accessor (64 requests in flight) against 22 s with the default
+one (16 in flight), and 27 to 30 s with today's defaults. At the default 20 requests, or on a fast server, it
+changes nothing. A port without the live resizing is in `asset_fixes.make_network_threads_accessor`, off unless
+`native_backend.NETWORK_THREADS` is set; Ben plans a pull request for the whole of it, which will come in under
+his name.
+
+A Python `ITileExcluder` pays the same lock: `update_view_group` releases the GIL and each `should_exclude` takes
+it back, once per tile visited ([Performance](/dev/performance#the-box-excluder)).
 
 The clean fix is in cesium-native itself: `CurlAssetAccessor` driving its transfers with `curl_multi`, a few
 threads for hundreds of requests, the worker threads left to decoding. An issue asking for it is drafted, to

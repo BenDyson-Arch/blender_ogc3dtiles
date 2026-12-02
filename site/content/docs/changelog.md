@@ -8,6 +8,28 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A clip box that keeps what is inside costs nothing per step.** The tiles outside a box were left out by a
+  Python test that cesium-native called for every tile it visited, at every step: 46 to 51 ms per step over Rome
+  (the binding gives Python's lock back and forth for each call). In the *keep* modes the box is now an outline
+  on the ground that cesium-native tests itself: 5 to 6 ms, as without a clip. A tile over or under the box but
+  inside its outline is loaded, and cut. The *cut* modes still need the Python test (about 50 ms per step, a
+  quarter less than before); a box excluder in the binding is asked for upstream. See
+  [Performance](/dev/performance#the-box-excluder).
+- **Raster overlays attach 30 times faster.** Where a raster lies on its tile is kept on the tile object, which
+  the material reads, instead of two node values written per raster: 0.03 ms instead of 1.0 ms, 5 to 6 s less
+  per minute of loading. Google 3D Tiles with imagery: 2,519 and 2,697 tiles built in 60 s instead of 2,031 and
+  2,269. Terrain with imagery: 18.8 s of streaming loop instead of 25.1 for the same tiles.
+- **Splat tiles from the pool.** As point tiles: Blender's update after a step takes 10 to 11 ms instead of 22
+  to 23 (medians, 975 tiles), a tile's build 2.1 ms instead of 2.8 to 2.9, and unloaded tiles are reused.
+- **The Statistics section no longer slows a stream.** Open, it read every shown tile's mesh, materials and
+  image sizes again once a second, looking each tile up by name: 340 to 475 ms a second over Rome with 1,700
+  tiles shown. A tile's counts are now kept: 1 ms.
+- **Measured, not changed.** Blender's own update costs 13 to 22 us per object in its dependency graph for any
+  geometry change (38 ms for one mesh edited among 3,000 plain objects, without the add-on): the 27 ms update of
+  a clipped Google stream is its 1,500 objects. Requests on threads of their own (Ben Dyson's accessor) fill a
+  view sooner with a slow server and *Concurrent Requests* at 64: 16 s instead of 22 at a 300 ms round trip; the
+  port is in the code, off. Plain streams do not change: over Rome 4,917 tiles built in 120 s against 4,796 (and 3,712 and 4,074 against 3,389 and 4,071 with the machine in use). See
+  [Performance](/dev/performance#clip-boxes-overlay-placement-splats-and-what-an-update-costs).
 - **Point clouds and clipped tilesets update twice as fast while they load.** Point tiles and the tiles of a
   tileset clipped with *cut the geometry* now come from the tile pool, like plain meshes: the pool objects
   carry the Points modifier and the tileset's clip group, and such a tile is hidden by the eye. Blender's update

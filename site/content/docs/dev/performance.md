@@ -861,7 +861,8 @@ kept the clipping of before, or none. They are now.
 With a clip box that cuts the geometry, cesium-native's selection (`update_view_group`) takes 37 to 46 ms per
 step against 4 ms without one: 10 to 14 s of the 26 s the streaming loop took in these 90 s runs. The box
 excluder is a Python object that cesium-native calls for each tile it visits. Not reduced here; it is now the
-largest cost of a clipped stream on the main thread, ahead of the builds (7 s).
+largest cost of a clipped stream on the main thread, ahead of the builds (7 s). Taken up
+[below](#the-box-excluder): the *keep* modes no longer call Python.
 
 ### The memory of overlay slots
 
@@ -891,6 +892,204 @@ that the tiles shared. Memory of the Blender process at the end of a run, old co
 - The figure that stands out is not the slots': 5 MB of memory per loaded Google tile at 4K, in both versions.
   Four tile textures in five were decoded in memory, hidden tiles included. Freeing the decoded pixels of tiles
   hidden for long (`buffers_free`, they are read again from the packed bytes when shown) was not tried.
+
+## Clip boxes, overlay placement, splats, and what an update costs
+
+Measured on 2 December, the code of the section above (*before*) and the new code (*after*) alternated, one run
+at a time, Blender 5.3, a 4K viewport, the machine idle before each campaign (from 14:00 it was in use, three
+to six cores busy: the pairs taken then say so).
+
+### The box excluder
+
+A clip box leaves out the tiles that are entirely on its cut side, so that they are never loaded. The test was a
+Python `ITileExcluder`, which cesium-native calls for every tile it visits at every selection. cesium-native's
+selection (`update_view_group`) per step, Google 3D Tiles over Rome with a box 1,200 m wide (3000, 1200 then
+400 m, 30 s each):
+
+| | Before | After |
+|---|---|---|
+| No clipping | 4.2 ms | |
+| *Keep* modes (what is inside the box stays) | 45.7 and 50.7 ms | 5.9 and 4.6 ms |
+| *Cut* modes (what is inside the box goes) | 73.7, 71.1 and 49.2 ms | 28.1 to 62.5 ms, seven runs, median 53.3 |
+| The streaming loop in all, 90 s, *keep* | 28.8 and 27.6 s | 20.9 and 18.4 s |
+
+Where the time went, on the tiles as loaded at the end of a run (3,400 to 3,900 calls per selection):
+
+| Excluder | One selection |
+|---|---|
+| None | 7 to 15 ms |
+| Python, returning `False` at once | 12 to 31 ms |
+| ... reading `tile.bounding_volume` | 27 to 49 ms |
+| ... and `as_oriented_bounding_box()` | 39 to 77 ms |
+| ... and `center`, `half_axes` | 72 to 104 ms |
+| The whole test (2,400 to 2,800 calls: what it leaves out is not visited) | 54 to 102 ms |
+
+Inside one call (68,000 calls timed, two runs, medians): `tile.bounding_volume` 2.4 and 3.9 us,
+`as_oriented_bounding_box()` 1.8 and 2.8 us, `center.tolist()` 2.0 and 4.1 us, `half_axes.tolist()` 2.7 and
+3.9 us, the box test itself 2.4 and 2.7 us: 11 and 18 us in all, and 5.7 and 5.9 us from the end of one call to
+the start of the next, where cesium-native's own work on a tile is 2 to 4 us. The same accessors on one object,
+outside a stream, take 0.9 to 1.5 us each.
+
+Two things make a Python excluder slow, and neither is the box test. The binding releases Python's lock for the
+whole of `update_view_group` and takes it back in each `should_exclude`: 3,600 times per selection, each time
+behind whatever load thread is running Python then. And each accessor makes Python objects (the bounding volume,
+the box, two arrays). A cache of the answers per tile does not help: its key would have to be read from the tile
+(`tile_id_string` is the content URI as written in the tileset, the same in two tilesets of a tileset of
+tilesets), and the call itself is a quarter to a third of the cost.
+
+- **Keep modes: no Python.** What is outside a box's footprint is outside the box. The boxes join the polygons
+  as outlines (the convex outline of the box's eight corners in longitude and latitude), tested by
+  cesium-native's own `RasterizedPolygonsTileExcluder`, inverted: one excluder for *keep any* (outside the
+  union), one per volume for *keep all*. A tile over or under a box but inside its footprint is now loaded, and
+  cut like the tiles the box goes through.
+- **Cut modes: Python still.** Inside a box needs the heights, which the polygon excluder does not look at. The
+  test now reads the centre first (a tile is inside a box only if its centre is) and the half axes only when
+  that does not settle it: a quarter less, within what two runs differ by.
+- **No box excluder at all in the cut modes** was tried: the selection takes 4.7 ms, but the tiles of the hole
+  are loaded, first when the hole is in the middle of the view: 788 and 894 tiles still to load after 90 s
+  against 157 and 193, with 1,348 and 1,427 tiles shown, the hole's among them, against 1,005 and 1,016. Not
+  kept.
+
+The fix for the cut modes is a box excluder in C++, in the binding: it has `RasterizedPolygonsTileExcluder` and
+nothing else. A request is drafted for it.
+
+### What Blender's update costs: per object in its dependency graph
+
+Google 3D Tiles with a clip box had a 27 ms update after each step, where point clouds had 3 to 8 ms. It is not
+the textures, the triangles or the clip nodes: it is the number of objects. In the streams of the section above,
+least squares over the steps: 47 to 51 ms per 1,000 objects in the file for clipped Google 3D Tiles, 38 to 40 ms
+for the same tiles without a clip, 49 to 63 ms for the point clouds (320 to 750 objects, against 1,500).
+
+It is Blender's own. 3,000 plain objects made by a script, without the add-on, one small change per step, medians
+of 7:
+
+| 3,000 objects | The eye of one | One object moved | One mesh's positions written | The scene tagged |
+|---|---|---|---|---|
+| One shared material, no parent | 23.6 ms | 13.3 ms | 38.2 ms | 55.8 ms |
+| ... all under one Empty | 25.6 ms | 14.1 ms | 39.9 ms | 57.9 ms |
+| A material each | 31.5 ms | 19.7 ms | 57.0 ms | 70.9 ms |
+| A material and an image each | 33.6 ms | 24.5 ms | 58.0 ms | 75.8 ms |
+| ... 90 % of them hidden by the eye | 28.6 ms | 20.8 ms | 59.4 ms | 76.3 ms |
+| ... 90 % of them out with `hide_viewport` | 4.4 ms | 2.1 ms | 4.0 ms | 7.8 ms |
+| ... in Solid shading | 28.8 ms | 20.2 ms | 58.4 ms | 74.0 ms |
+| 1,000 objects, a material and an image each | 10.9 ms | 6.9 ms | 18.4 ms | 25.4 ms |
+
+And the add-on's own tiles from the pool, a third of them hidden by the eye, a write on 10 of them:
+
+| Write | 1,000 tiles | 3,000 tiles |
+|---|---|---|
+| The eye on or off (the same for one tile) | 9.7 and 11.4 ms | 35.9 and 35.8 ms |
+| `matrix_world` | 7.1 ms | 23.6 ms |
+| Positions written (the same for one tile) | 21.5 ms | 68.5 ms |
+| Mesh refilled | 19.8 ms | 69.8 ms |
+| Image bytes swapped | no update | no update |
+| A custom property | no update | no update |
+| A value of the material's nodes | 8.8 ms | 24.8 ms |
+| The scene tagged (`update_tag`) | 26.3 ms | 90.8 ms |
+| `hide_render` | 99.7 ms | 309.7 ms |
+| 10 tiles given back and built again from the pool, shown | 26.1 ms | 81.5 ms |
+
+Any change, to one object, costs 4 to 30 us for every object in Blender's dependency graph: 13 to 22 us for a
+geometry change, whatever the objects are made of, shown or hidden by the eye. Only what is out of the graph
+(`hide_viewport`) is free, and taking an object out or back in is a rebuild of the relations, 100 us per object
+left in. So the rules of the sections above stand: the hidden tiles are parked after 15 s in a step that
+rebuilds anyway, the pool keeps 192 objects in the graph, and a step with tiles to show or build is followed
+by an update of 40 ms per 1,000 objects, which nothing in the add-on can take away.
+
+### Splat tiles from the pool
+
+A splat tile takes a pool object that carries the Splats modifier, as a point tile carries Points. Its group
+does not follow the view, so the modifier stays on while the tile is hidden. A church interior as splats, 975
+tiles, 75 s, two runs each:
+
+| | Before | After |
+|---|---|---|
+| One tile's build, median | 2.91 and 2.76 ms | 2.12 and 2.11 ms |
+| Blender's update, median (p90) | 23 (44) and 22 (47) ms | 10 (65) and 11 (80) ms |
+| The streaming loop in all | 4.3 and 4.1 s | 3.7 and 3.8 s |
+| A step with its update and redraw, median | 650 and 606 ms | 324 and 302 ms |
+| Tiles deleted / given back | 440 / none | none / 434 and 440 |
+
+The same tiles are shown in the end: the splats' own redraw stays the limit.
+
+### A raster's place on its tile
+
+Where a raster lies on a tile (an offset and a scale of the tile's overlay coordinates) changes with each
+raster attached, 2.5 times per tile while a view loads. They were values of the material's Mapping node, and
+each write of a node value has Blender go through every node tree of the file: 0.4 ms each. In an overlay slot
+the Mapping node now reads them from the tile object (two custom properties, through Attribute nodes of type
+Object): writing them touches no node tree.
+
+| Google 3D Tiles with imagery, 3000 then 1200 m, 60 s | Before | After |
+|---|---|---|
+| A raster attached | 0.97 and 1.03 ms | 0.033 and 0.032 ms |
+| The overlay events of the run | 5.2 and 6.0 s | 0.36 and 0.37 s |
+| Tiles built | 2,031 and 2,269 | 2,519 and 2,697 |
+| Tiles shown at the end | 932 and 1,083 | 1,326 and 1,295 |
+
+Terrain with imagery, 75 s: a raster attached in 0.04 ms instead of 1.44, the streaming loop 18.8 s instead of 25.1, 1,283 tiles shown at the end of the first view instead of 1,149, and the same 3,740 tiles loaded in the end (one pair on the idle machine; with the machine in use, two more pairs: 0.09 ms instead of 2.4 and 2.5).
+
+The picture is the same (compared side by side). Match Colors and Scatter read the place from the object too.
+
+### The paths that had no measure yet
+
+One run each, the main thread's time in each call, each function timed around its call (`cProfile` also
+counted the load threads' Python here, so its totals could not be used).
+
+| Path | What it costs on the main thread | |
+|---|---|---|
+| Terrain blending (terrain with *Blend datasets into this terrain*, Google 3D Tiles over it) | 4.0 to 4.2 ms per step for the coverage; nothing per tile from the pool | left as it is |
+| Colour correction with *Instant switches* | 0.006 ms per step; 0.3 to 0.5 ms per tile built the long way, nothing per tile from the pool | left |
+| Raster attached / detached | 1.0 ms / 0.04 ms | now 0.03 / 0.02 ms, above |
+| Dataset Empties of a tileset of tilesets | 0.16 to 0.18 ms per tile to find its Empty, 0.07 to 0.10 ms per step to keep their places | left |
+| Textures of 4 MB (decoded KTX2 and WebP, in the same tileset of tilesets) | 1.2 to 1.5 ms per tile: the copy of the bytes into the tile's image | left: it is the copy |
+| *Read metadata* on (a classified LiDAR tileset) | every tile the long way: 11.4 ms per tile, and a rebuild per step | not pooled |
+| Voxel tiles | 45 to 54 ms per tile, 73 tiles | left |
+| Splat attributes | 0.78 ms per tile, the largest call of a splat tile's build | left: the attribute writes |
+| The Statistics section open | 340 to 475 ms once a second over Rome with 1,700 tiles shown (46 to 126 ms on the smaller scenes): each tile looked up by name, its mesh, materials and image sizes read again | now 1 ms: a tile's counts are kept on its record |
+| `hide_render` written late (the flush) | 10.7 ms per flush over Rome, each tile looked up by name | 4.9 ms |
+| Making a pool object | 2.4 to 2.7 ms each over Rome, 2.9 to 4.0 ms with an overlay slot: 1.2 to 2.6 ms of it writing its images into its materials, which goes through every node tree of the file | not reduced: the largest cost left in the builds |
+
+Still built the long way, over the test scenes: tiles with *Read metadata* on, voxel tiles, a tile with more
+than four materials (1 of 1,400 in the tileset of tilesets), the first tile of each kind (it becomes the
+template), and the display modes that rewrite materials (X-ray, Shadeless, Shared shader nodes, Shared geometry
+nodes). Mesh tiles with vertex colours and tiles with normal or metallic-roughness maps also are; none was in
+these scenes.
+
+### Requests on threads of their own
+
+Ben Dyson's accessor (requests on a task processor of their own, see
+[Cesium-native](/dev/cesium-native#requests-in-flight)) against the default, through a local server that answers
+every request 300 ms after it came. A city photomesh, 709 tiles in two views, 1,323 requests, 1.6 GB, no HTTP
+cache, the time for each view to be complete:
+
+| | Requests in flight | First view (1500 m) | Second view (600 m) |
+|---|---|---|---|
+| Default: *Concurrent Requests* 20 | 16 | 26.7, 30.4 and 29.8 s | 17.3, 15.1 and 14.5 s |
+| Requests on their own threads, *Concurrent Requests* 20 | 20 | 28.7 and 29.9 s | 17.7 and 14.8 s |
+| *Concurrent Requests* 64, default accessor | 16 | 22.9 and 21.5 s | 10.7 and 11.4 s |
+| *Concurrent Requests* 64, requests on their own threads | 64 | 16.6 and 16.0 s | 9.0 and 8.0 s |
+| *Concurrent Requests* 64, one pool of 64 threads for requests and decoding | 64 | 16.2 and 16.0 s | 8.9 and 9.5 s |
+
+With a slow server it does fill a view sooner, now that Blender's side is quicker: 16 s instead of 22 at the same
+setting, and instead of 27 to 30 with today's defaults. It needs *Concurrent Requests* raised: at 20 it changes
+nothing, here or on a fast server (over Rome, 4,920 tiles built in 120 s with it against 4,917 without). The port is in the code, off (`native_backend.NETWORK_THREADS`); it
+is Ben's idea and design.
+
+### Tried, did not help
+
+- **No box excluder in the cut modes**, and **a cache of the excluder's answers**: above.
+- **A shorter switch interval for Python's lock** (0.5 ms instead of 5): the main thread waits less for the lock
+  inside cesium-native, and is interrupted more while it builds: a tile's build went from 2.3 and 2.4 ms (mean)
+  to 4.5 and 4.8 ms over Rome, the streaming loop from 23 s to 32 and 35 s.
+- **Pooling vertex-coloured meshes and tiles with metadata**: not done; no test data for the first, and the
+  second writes attributes that materials read per tile.
+
+### What is left
+
+- A box excluder in C++ for the cut modes (50 ms per step).
+- Making pool objects: 2.4 to 4 ms each, a fifth to two fifths of the streaming loop while a view first fills.
+- Blender's update: 40 ms per 1,000 objects in its dependency graph, after every step that changes anything.
 
 ## Tile materials from a template
 
