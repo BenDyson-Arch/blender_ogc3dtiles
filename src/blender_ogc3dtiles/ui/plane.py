@@ -106,11 +106,11 @@ def dress_tile(obj) -> None:
 
 def draw(layout, it, st) -> None:
     """The plane's own settings, in the entry's Properties box."""
-    layout.label(text="A surface for the raster overlays below", icon="IMAGE_REFERENCE")
+    layout.label(text="Shows the overlays below, nothing else", icon="IMAGE_REFERENCE")
     layout.row().prop(it, "plane_shape", expand=True)
     layout.prop(it, "plane_height")
     col = layout.column(align=True)
-    col.label(text="Area of URL templates, ion, Bing, Google (degrees)")
+    col.label(text="Area, degrees (templates, ion, Bing)")
     row = col.row(align=True)
     row.prop(it, "plane_west", text="W")
     row.prop(it, "plane_east", text="E")
@@ -157,6 +157,7 @@ def view_footprint(context, z: float = 0.0):
     _a, reg, rv3d = _window_region(context)
     if reg is None:
         return None
+    rv3d.update()                                    # a view changed by a script since the last redraw
     try:
         from .. import globe_nav
         g = globe_nav.globe()
