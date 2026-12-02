@@ -15,23 +15,23 @@ show a still here.
 <a href="#clip-camera_split_rome"><video src="/video/camera_split_rome.mp4" poster="/video/camera_split_rome.jpg" muted playsinline preload="none"></video><span>The camera decides what streams</span></a>
 <a href="#clip-navigate_rome"><video src="/video/navigate_rome.mp4" poster="/video/navigate_rome.jpg" muted playsinline preload="none"></video><span>Navigating as usual</span></a>
 <a href="#clip-gizeh_orbit"><video src="/video/gizeh_orbit.mp4" poster="/video/gizeh_orbit.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Giza, Solid view</span></a>
-<a href="#clip-ign_classes"><video src="/video/ign_classes.mp4" poster="/video/ign_classes.jpg" autoplay loop muted playsinline preload="metadata"></video><span>IGN LiDAR HD, by class</span></a>
-<a href="#clip-geghard_section"><video src="/video/geghard_section.mp4" poster="/video/geghard_section.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Geghard, a section</span></a>
-<a href="#clip-geghard_reveal"><video src="/video/geghard_reveal.mp4" poster="/video/geghard_reveal.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The height reveal</span></a>
 <a href="#clip-bayon_shading"><video src="/video/bayon_shading.mp4" poster="/video/bayon_shading.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Bayon, clay against albedo</span></a>
 <a href="#clip-bayon_split"><video src="/video/bayon_split.mp4" poster="/video/bayon_split.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Bayon, the shared shader</span></a>
 <a href="#clip-venice_solid"><video src="/video/venice_solid.mp4" poster="/video/venice_solid.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Venice, Solid view</span></a>
-<a href="#clip-tokyo"><video src="/video/tokyo.mp4" poster="/video/tokyo.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Tokyo Tower</span></a>
-<a href="#clip-canyon"><video src="/video/canyon.mp4" poster="/video/canyon.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Grand Canyon</span></a>
 <a href="#clip-notredame_tiles"><video src="/video/notredame_tiles.mp4" poster="/video/notredame_tiles.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Notre-Dame, one colour per tile</span></a>
 <a href="#clip-camera_projections"><video src="/video/camera_projections.mp4" poster="/video/camera_projections.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Three camera projections</span></a>
 <a href="#clip-colosseum_clip"><video src="/video/colosseum_clip.mp4" poster="/video/colosseum_clip.jpg" autoplay loop muted playsinline preload="metadata"></video><span>A clip box on the Colosseum</span></a>
 <a href="#clip-sanpietro_xray"><video src="/video/sanpietro_xray.mp4" poster="/video/sanpietro_xray.jpg" autoplay loop muted playsinline preload="metadata"></video><span>X-ray on San Pietro</span></a>
 <a href="#clip-splat_xray"><video src="/video/splat_xray.mp4" poster="/video/splat_xray.jpg" autoplay loop muted playsinline preload="metadata"></video><span>X-ray on Gaussian splats</span></a>
-<a href="#clip-sun_trinite_wide_color"><video src="/video/sun_trinite_wide_color.mp4" poster="/video/sun_trinite_wide_color.jpg" autoplay loop muted playsinline preload="metadata"></video><span>A day on the Trinité, colour</span></a>
-<a href="#clip-sun_trinite_wide_clay"><video src="/video/sun_trinite_wide_clay.mp4" poster="/video/sun_trinite_wide_clay.jpg" autoplay loop muted playsinline preload="metadata"></video><span>A day on the Trinité, clay</span></a>
-<a href="#clip-sun_trinite_rose_color"><video src="/video/sun_trinite_rose_color.mp4" poster="/video/sun_trinite_rose_color.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The rose window, colour</span></a>
 <a href="#clip-sun_trinite_rose_clay"><video src="/video/sun_trinite_rose_clay.mp4" poster="/video/sun_trinite_rose_clay.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The rose window, clay</span></a>
+<a href="#clip-sun_trinite_rose_color"><video src="/video/sun_trinite_rose_color.mp4" poster="/video/sun_trinite_rose_color.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The rose window, colour</span></a>
+<a href="#clip-sun_trinite_wide_clay"><video src="/video/sun_trinite_wide_clay.mp4" poster="/video/sun_trinite_wide_clay.jpg" autoplay loop muted playsinline preload="metadata"></video><span>A day on the Trinité, clay</span></a>
+<a href="#clip-sun_trinite_wide_color"><video src="/video/sun_trinite_wide_color.mp4" poster="/video/sun_trinite_wide_color.jpg" autoplay loop muted playsinline preload="metadata"></video><span>A day on the Trinité, colour</span></a>
+<a href="#clip-tokyo"><video src="/video/tokyo.mp4" poster="/video/tokyo.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Tokyo Tower</span></a>
+<a href="#clip-canyon"><video src="/video/canyon.mp4" poster="/video/canyon.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Grand Canyon</span></a>
+<a href="#clip-ign_classes"><video src="/video/ign_classes.mp4" poster="/video/ign_classes.jpg" autoplay loop muted playsinline preload="metadata"></video><span>IGN LiDAR HD, by class</span></a>
+<a href="#clip-geghard_section"><video src="/video/geghard_section.mp4" poster="/video/geghard_section.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Geghard, a section</span></a>
+<a href="#clip-geghard_reveal"><video src="/video/geghard_reveal.mp4" poster="/video/geghard_reveal.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The height reveal</span></a>
 </div>
 
 ## Highlights
@@ -60,21 +60,6 @@ view goes, and the sidebar shows the counts live.
 
 **Khafre and Khufu, Giza.** A photogrammetry mesh tileset in the Solid view with the normal matcap.
 
-<video id="clip-ign_classes" src="/video/ign_classes.mp4" poster="/video/ign_classes.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-**IGN LiDAR HD around the Eiffel Tower.** COPC tiles streamed by 3dtiled, coloured by LAS class, with eye-dome
-lighting from the beauty compositor.
-
-<video id="clip-geghard_section" src="/video/geghard_section.mp4" poster="/video/geghard_section.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-**A section through the Geghard monastery, Armenia.** The interior and exterior point clouds, both served through
-3dtiled. One clip box per tileset comes down until the vaults open.
-
-<video id="clip-geghard_reveal" src="/video/geghard_reveal.mp4" poster="/video/geghard_reveal.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-**The height reveal demo.** One shared geometry graph runs on every tile, and the monastery builds up from the
-ground.
-
 <video id="clip-bayon_shading" src="/video/bayon_shading.mp4" poster="/video/bayon_shading.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
 <video id="clip-bayon_split" src="/video/bayon_split.mp4" poster="/video/bayon_split.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
@@ -88,14 +73,6 @@ relit by the sun, on every tile at once.
 <video id="clip-venice_solid" src="/video/venice_solid.mp4" poster="/video/venice_solid.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
 **Piazza San Marco, Venice, in the Solid view.**
-
-<video id="clip-tokyo" src="/video/tokyo.mp4" poster="/video/tokyo.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-**Tokyo Tower.** Google Photorealistic 3D Tiles in EEVEE.
-
-<video id="clip-canyon" src="/video/canyon.mp4" poster="/video/canyon.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-**The Grand Canyon from Yavapai Point.** Google Photorealistic 3D Tiles in EEVEE.
 
 <video id="clip-notredame_tiles" src="/video/notredame_tiles.mp4" poster="/video/notredame_tiles.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
@@ -123,23 +100,46 @@ and the chapels appear through the walls.
 **X-ray on Gaussian splats.** Kirants monastery in its forest, as splat tiles in EEVEE. A diagonal wipe turns
 every splat into a point of light in its own colour, and a second one into a single tint.
 
-<video id="clip-sun_trinite_wide_color" src="/video/sun_trinite_wide_color.mp4" poster="/video/sun_trinite_wide_color.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
-
-<video id="clip-sun_trinite_wide_clay" src="/video/sun_trinite_wide_clay.mp4" poster="/video/sun_trinite_wide_clay.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+<video id="clip-sun_trinite_rose_clay" src="/video/sun_trinite_rose_clay.mp4" poster="/video/sun_trinite_rose_clay.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
 <video id="clip-sun_trinite_rose_color" src="/video/sun_trinite_rose_color.mp4" poster="/video/sun_trinite_rose_color.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
-<video id="clip-sun_trinite_rose_clay" src="/video/sun_trinite_rose_clay.mp4" poster="/video/sun_trinite_rose_clay.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+<video id="clip-sun_trinite_wide_clay" src="/video/sun_trinite_wide_clay.mp4" poster="/video/sun_trinite_wide_clay.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+<video id="clip-sun_trinite_wide_color" src="/video/sun_trinite_wide_color.mp4" poster="/video/sun_trinite_wide_color.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 
 **A day on the Église de la Trinité, Paris.** The Iconem scan, a point cloud (765 point tiles in the close view),
 in Cycles in its own colours and with a clay material, lit by the Sun Position extension through *Origin to Sun
-Position*: 21 June, one frame every 20 minutes from 6:00 to 22:00, from afar and close on the rose window. The
+Position*: 21 June, one frame every 20 minutes from 6:00 to 22:00, close on the rose window and from afar. The
 points use the defaults: *Attenuated* radius, 4 to 12 px for the render camera, *Adaptive size under finer
 tiles*; at Max SSE 2 they close up into a surface ([how](/features/point-clouds#radius)). The film is
 transparent and black is put behind. 48 samples with denoising, 1280 x 720: 5 to 12 s per frame from afar,
 17 to 18 s close, on the laptop below.
 
 ![Above the rose window, 11 m from the façade at 17:00: its own colours and clay, 1920 x 1080](/img/sun_trinite_close.jpg)
+
+<video id="clip-tokyo" src="/video/tokyo.mp4" poster="/video/tokyo.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**Tokyo Tower.** Google Photorealistic 3D Tiles in EEVEE.
+
+<video id="clip-canyon" src="/video/canyon.mp4" poster="/video/canyon.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**The Grand Canyon from Yavapai Point.** Google Photorealistic 3D Tiles in EEVEE.
+
+<video id="clip-ign_classes" src="/video/ign_classes.mp4" poster="/video/ign_classes.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**IGN LiDAR HD around the Eiffel Tower.** COPC tiles streamed by 3dtiled, coloured by LAS class, with eye-dome
+lighting from the beauty compositor.
+
+<video id="clip-geghard_section" src="/video/geghard_section.mp4" poster="/video/geghard_section.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**A section through the Geghard monastery, Armenia.** The interior and exterior point clouds, both served through
+3dtiled. One clip box per tileset comes down until the vaults open.
+
+<video id="clip-geghard_reveal" src="/video/geghard_reveal.mp4" poster="/video/geghard_reveal.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**The height reveal demo.** One shared geometry graph runs on every tile, and the monastery builds up from the
+ground.
 
 ## What they were rendered on
 

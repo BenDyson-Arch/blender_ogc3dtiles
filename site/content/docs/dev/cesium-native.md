@@ -205,7 +205,10 @@ changes nothing. A port without the live resizing is in `asset_fixes.make_networ
 his name.
 
 A Python `ITileExcluder` pays the same lock: `update_view_group` releases the GIL and each `should_exclude` takes
-it back, once per tile visited ([Performance](/dev/performance#the-box-excluder)).
+it back, once per tile visited ([Performance](/dev/performance#the-box-excluder)). The *keep* modes of a clip box
+avoid it with cesium-native's `RasterizedPolygonsTileExcluder` on the box footprint; the *cut* modes need the
+heights and stay in Python until a box excluder exists in C++, asked for in
+[CesiumGS/cesium-native#1486](https://github.com/CesiumGS/cesium-native/issues/1486) and drafted for the binding.
 
 The clean fix is in cesium-native itself: `CurlAssetAccessor` driving its transfers with `curl_multi`, a few
 threads for hundreds of requests, the worker threads left to decoding. An issue asking for it is drafted, to

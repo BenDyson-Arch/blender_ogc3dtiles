@@ -15,7 +15,6 @@ const lodOutside = shot('lod_outside_render.jpg');
 const tileMaterial = shot('nodes_tile_material.jpg');
 const relight = shot('nodes_relight.jpg');
 const points = shot('nodes_points.jpg');
-const clipNodes = shot('nodes_clip.jpg');
 const compositor = shot('nodes_compositor.jpg');
 const classes = shot('metadata_classes.jpg');
 const ramp = shot('metadata_ramp.jpg');
@@ -32,8 +31,6 @@ const colosseum = shot('origin_colosseum.jpg');
 const canyon = shot('origin_grand_canyon.jpg');
 const clay = shot('shader_clay.jpg');
 const albedo = shot('shader_albedo.jpg');
-const relit = shot('shader_relit.jpg');
-const xray = shot('shader_xray.jpg');
 const beauty = shot('lidar_classes_ign.jpg');
 const edl = shot('lidar_classes_edl_ign.jpg');
 const pointsColour = shot('points_geghard.jpg');
@@ -609,21 +606,6 @@ const P10Shader: Page = () => (
   </Frame>
 );
 
-const P11Relight: Page = () => (
-  <Frame eyebrow="Shared shader · 2 / 3" title="Relit by your lamps, or seen through the walls">
-    <div style={{ display: 'flex', gap: 40 }}>
-      <Shot src={relit} width={820} height={461} caption="Relit: the Bayon's photo albedo, mostly lit by the scene's sun and sky" />
-      <Shot src={xray} width={820} height={461} caption="X-ray on the San Pietro interior mesh: faces turned to you fade" />
-    </div>
-    <div style={{ marginTop: 26 }}>
-      <Bullets size={25}>
-        <Li k="Baked Light">photogrammetry carries its own light: 1 keeps it unlit, 0 lets real lamps shade it.</Li>
-        <Li k="X-ray">walls facing the viewer fade, grazing ones stay: plans and interiors read through the shell.</Li>
-      </Bullets>
-    </div>
-  </Frame>
-);
-
 const P12Graphs: Page = () => (
   <Frame eyebrow="Shared shader · 3 / 3" title="Edit one node group, every tile follows">
     <div style={{ display: 'flex', gap: 40 }}>
@@ -653,23 +635,6 @@ const P13Clipping: Page = () => (
   </Frame>
 );
 
-const P14ClipNodes: Page = () => (
-  <Frame eyebrow="Clipping volumes" title="Three layers: selection, geometry, shader">
-    <TwoCol
-      leftWidth={720}
-      left={
-        <Bullets size={25}>
-          <Li k="Never downloaded">tiles fully outside are excluded during selection.</Li>
-          <Li k="Cut geometry">faces entirely cut are deleted for Solid view, snapping and exports.</Li>
-          <Li k="Shader">edge tiles are cut per pixel by one shared group.</Li>
-          <Li k="Viewport region">Blender's Alt+B, honoured in Material Preview and Rendered.</Li>
-        </Bullets>
-      }
-      right={<Shot src={clipNodes} width={912} height={560} caption="OGC3D Clip, the shared group that cuts edge tiles in the shader" />}
-    />
-  </Frame>
-);
-
 const P15Points: Page = () => (
   <Frame eyebrow="Point clouds" title="Points as Geometry Nodes, sized on screen">
     <div style={{ display: 'flex', gap: 40 }}>
@@ -682,24 +647,6 @@ const P15Points: Page = () => (
         <Li k="Demo graphs">Suzanne on points, noise displacement, height reveal: edit one graph, every tile follows.</Li>
       </Bullets>
     </div>
-  </Frame>
-);
-
-const P16PointNodes: Page = () => (
-  <Frame eyebrow="Point clouds" title="One display group for every point tile">
-    <TwoCol
-      leftWidth={760}
-      left={
-        <Bullets>
-          <Li k="Tile">a mesh of vertices only, with a colour attribute: no faces.</Li>
-          <Li k="Display">one shared Geometry Nodes group turns them into points, in EEVEE and Cycles.</Li>
-          <Li k="Colours">RGB, intensity, classification, or the imagery draped over them.</Li>
-          <Li k="LiDAR classes">LAS names and colours, one opacity per class: hide the ground.</Li>
-          <Li k="Or as">tiny tetrahedra coloured in Solid view, or disc splats along the normals.</Li>
-        </Bullets>
-      }
-      right={<Shot src={points} width={820} height={525} caption="OGC3D Points, the shared point display group" />}
-    />
   </Frame>
 );
 
@@ -1083,25 +1030,22 @@ export const notes: (string | undefined)[] = [
   `Each tick the viewport becomes a cesium-native view state. Selection, loading and unloading are cesium-native's; the add-on turns the result into Blender objects.`,
   `Tiles are ordinary objects under one root Empty per tileset. Notre-Dame here: the photo on the left, one colour per tile on the right, each its own object.`,
   `Everything cesium-native reads: meshes, point clouds, splats, voxels, from a URL, a local file, ion or Google.`,
+  `Max SSE is how fine: halving it brings the next level of detail. Stream for says which view decides.`,
+  `The scene origin anchors Blender's local frame on the globe, in double precision: by place search, or typed in. Paris, Tokyo, Rome and the Grand Canyon here.`,
+  `A day on the Trinité in Paris, close on the rose window, every two hours, in its own colours and in clay.`,
+  `Origin to Sun Position hands the place to Blender's Sun Position extension. Set a date and a time: the sun is where it was.`,
+  `X-ray works on splats too. Kirants monastery in Armenia: as captured, then every splat a point of light in its own colour, then one tint. The building reads through its forest.`,
+  `Every kind of camera selects tiles: perspective, orthographic exactly, panoramic as six cube views. Each inset is the view from above, one colour per tile: the wedge of a perspective camera, the frame of an orthographic one, the disc around a panorama.`,
   `One sidebar tab. Add an entry, paste a URL, press Start.`,
   `The same sidebar with every section open: what each entry, the statistics and the shared nodes hold.`,
-  `Max SSE is how fine: halving it brings the next level of detail. Stream for says which view decides.`,
   `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
-  `The scene origin anchors Blender's local frame on the globe, in double precision: by place search, or typed in. Paris, Tokyo, Rome and the Grand Canyon here.`,
-  `Origin to Sun Position hands the place to Blender's Sun Position extension. Set a date and a time: the sun is where it was.`,
-  `A day on the Trinité in Paris, close on the rose window, every two hours, in its own colours and in clay.`,
   `The shared shader, first: the photo as captured, or clay under real lights.`,
-  `Then relit by the scene's own lamps, or X-ray to read an interior through its walls.`,
   `All of it is one node group in every tile material. Edit it once.`,
   `Clipping with Blender objects, live. Here a box keeps a block of Google's tiles around the Colosseum.`,
-  `The cut happens in three places: selection, geometry, shader.`,
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
-  `The point display group, and the colour sources.`,
   `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
-  `X-ray works on splats too. Kirants monastery in Armenia: as captured, then every splat a point of light in its own colour, then one tint. The building reads through its forest.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
-  `Every kind of camera selects tiles: perspective, orthographic exactly, panoramic as six cube views. Each inset is the view from above, one colour per tile: the wedge of a perspective camera, the frame of an orthographic one, the disc around a panorama.`,
   `Blender cannot pause a render to wait for tiles. The converged animation steps through the frames itself and renders each one once its tiles are in.`,
   `Files: local and NAS tilesets, libraries, copy into project, exports.`,
   `Raster overlays the way Cesium for Unreal does them, with presets that need no key.`,
@@ -1127,25 +1071,22 @@ export default [
   P03How,
   P04Objects,
   P05Content,
+  P07Lod,
+  P09Origin,
+  P09cDayRose,
+  P09aSun,
+  P17aSplatXray,
+  P20Cameras,
   P06Sidebar,
   P06aSidebarAll,
-  P07Lod,
   P08SeeLod,
-  P09Origin,
-  P09aSun,
-  P09cDayRose,
   P10Shader,
-  P11Relight,
   P12Graphs,
   P13Clipping,
-  P14ClipNodes,
   P15Points,
-  P16PointNodes,
   P17Splats,
-  P17aSplatXray,
   P18Beauty,
   P19Render,
-  P20Cameras,
   P22Converged,
   P23Files,
   P24Overlays,
