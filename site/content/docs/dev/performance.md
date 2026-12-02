@@ -1055,6 +1055,8 @@ than four materials (1 of 1,400 in the tileset of tilesets), the first tile of e
 template), and the display modes that rewrite materials (X-ray, Shadeless, Shared shader nodes, Shared geometry
 nodes). Mesh tiles with vertex colours and tiles with normal or metallic-roughness maps also are; none was in
 these scenes.
+The tiles with metadata, the display modes but *Shared geometry nodes*, and tiles of up to 16 materials have come
+from the pool since: the next section.
 
 ### Requests on threads of their own
 
@@ -1090,6 +1092,218 @@ is Ben's idea and design.
 - A box excluder in C++ for the cut modes (50 ms per step).
 - Making pool objects: 2.4 to 4 ms each, a fifth to two fifths of the streaming loop while a view first fills.
 - Blender's update: 40 ms per 1,000 objects in its dependency graph, after every step that changes anything.
+
+## The last long ways, pool objects, and two costs that are Blender's
+
+Measured on 2 December in the evening, the code of the section above (*before*) and the new code (*after*)
+alternated, one run at a time, Blender 5.3, a 4K viewport. The Windows session was locked during most runs,
+and a locked session holds Blender's redraws, up to a second each, for 4 % to 89 % of a run from one run to
+the next (vsync off does not change it). What the main thread spends per tile does not depend on that. The
+number of tiles a run built does: it is given for the runs of an unlocked session (held 0 to 8 %), or with the
+share of the run that was held.
+
+### Display modes and metadata from the pool
+
+Tiles were built the long way, a new object and a material built node by node, as soon as *Read metadata*,
+*Color tiles by*, X-ray, *Shadeless* or *Shared shader nodes* was on: their hooks were "not known to leave a
+finished material alone". Each does: it looks for its node or its mark first. X-ray wrote a node value and the
+render method at every call, and those are now checked first. So these tiles use the material templates and the
+pool like the others; the modes are in the template key, a mode switched while a stream runs starts new
+templates. Mesh tiles with vertex colours have a template of their own, and a tile may have up to 16 materials.
+
+Two runs each, before and after. *Main thread per tile* is the time of the streaming steps and of Blender's
+updates after them, over the tiles built:
+
+| Scene | A tile's build, median | Main thread per tile built | Blender's update, median | Unloaded tiles deleted |
+|---|---|---|---|---|
+| X-ray on meshes (Google 3D Tiles, Rome, 60 s) | 8.65 and 8.67 ms, now 0.70 and 0.58 | 19.9 and 18.2 ms, now 7.3 and 6.3 | 50 and 60 ms, now 12 and 8 | 298 and 341, now none (293 and 102 reused) |
+| *Shadeless* (the same) | 9.74 and 9.06 ms, now 0.52 and 0.55 | 22.4 and 20.6 ms, now 7.4 and 7.3 | 64 and 42 ms, now 24 and 19 | 336 and 299, now 3 and 0 (576 and 277 reused) |
+| *Shared shader nodes* (the same) | 9.85 and 6.03 ms, now 0.49 and 0.47 | 22.7 and 11.2 ms, now 7.3 and 5.5 | 61 and 31 ms, now 18 and 7 | 353 and 284, now none (330 and 327 reused) |
+| X-ray on a point cloud of 320 tiles | 3.32 and 3.23 ms, now 0.98 and 0.65 | 8.1 and 6.1 ms, now 5.5 and 4.1 | 6 and 5 ms, now 6 and 6 | none unloaded |
+| *Read metadata* and *Color tiles by* (a classified LiDAR tileset, 122 to 183 tiles) | 4.05 and 3.47 ms, now 1.28 and 0.81 | 11.1 and 10.5 ms, now 7.7 and 7.0 | 6 and 6 ms, now 5 and 7 | none unloaded |
+
+The update's median also depends on how many tiles a step brought, and so on the hold. In the unlocked session,
+40 s over Rome (3000 then 1200 m), two runs each:
+
+| | Tiles built, before | After | A tile's build, median | Main thread per tile built | Blender's update, median |
+|---|---|---|---|---|---|
+| X-ray on meshes | 1,456 and 1,578 | 2,601 and 2,524 | 9.23 and 8.68 ms, now 0.65 and 0.66 | 18.4 and 17.3 ms, now 7.7 and 7.5 | 67 and 62 ms, now 31 and 30 |
+| *Shadeless* | 1,441 and 1,553 | 2,639 and 2,596 | 9.21 and 8.59 ms, now 0.55 and 0.58 | 19.2 and 18.5 ms, now 7.4 and 7.8 | 63 and 63 ms, now 31 and 30 |
+| Neither (tiles already from the pool) | 2,555 and 2,652 | 2,683 and 2,693 | 0.56 and 0.51 ms, now 0.53 and 0.51 | 7.5 and 7.4 ms, now 7.3 and 7.4 | 31 and 31 ms, now 30 and 31 |
+
+A stream in X-ray or *Shadeless* now loads as one without. A splat tile in X-ray is built in 4.1 ms instead of
+11.1, a photomesh tile with *Read metadata* on in 2.0 ms instead of 7.2 (one run each, the machine in use).
+
+Still built the long way: voxel tiles and splats drawn as texels, a tile with a normal, metallic-roughness or
+emissive map, the tiles of a tileset with *Shared geometry nodes*, a tile with more than 16 materials, and the
+first tile of each kind (it becomes the template).
+
+One fault came with it and was on main already: a tile built while X-ray was on has the X-ray group first and
+the terrain blending mix after it, in front. Applying X-ray to such a material a second time linked the group
+next to the output again, with the mix's output as its input: a loop, and a black tile. Every tile from the
+pool is a copy of such a material. The group is now left where it is when it already reaches the output.
+
+### How many materials a tile has
+
+Over the sets of the library that could be streamed, one run each of 45 to 60 s, the tiles built by their
+number of materials:
+
+| Set | Tiles | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Google Photorealistic 3D Tiles (Rome) | 2,633 | 1,863 | 761 | 9 | | |
+| Cesium World Terrain | 2,749 | 2,749 | | | | |
+| Bing Maps 3D (through 3dtiled) | 2,132 | 2,132 | | | | |
+| A tileset of tilesets, 30 datasets in view (meshes; 206 point tiles besides) | 1,158 | 1,081 | 52 | 17 | 8 | |
+| Two city photomeshes (open data) | 315 and 726 | all | | | | |
+| A church interior, three photomeshes of 50 to 470 M triangles | 729, 605 and 605 | 282, 254 and 575 | 369, 214 and 20 | 71, 117 and 10 | 5, 20 and 0 | 2, 0 and 0 |
+| A piazza, 400 M triangles | 911 | 883 | 23 | 3 | 2 | |
+| Four more photomeshes (a basilica, a city flyover, a temple, pyramids) | 798, 584, 1,002 and 409 | 736, 536, 823 and 380 | 45, 37, 159 and 24 | 11, 6, 16 and 2 | 5, 4, 3 and 2 | 1 each |
+| A church, 109 tiles | 109 | 70 | 27 | 11 | 1 | |
+
+No tile had more than five materials, and five only on 1 or 2 tiles of five sets:
+they took the long way, and no longer do. Point and splat tiles carry no material of their own (the add-on
+gives them one). No mesh tile of these sets has vertex colours or normal, metallic-roughness or emissive maps,
+and none has a feature table unless *Read metadata* is on.
+
+### What making a pool object costs
+
+Making a pool object was the largest cost left in the builds: 1.5 ms each over Rome (3.9 and 4.5 s for the
+2,470 and 2,910 made in a run of 120 s), and with an overlay slot 1.7 to 2.0 ms per tile built at 1,800 to
+2,800 tiles, 2.2 to 2.4 ms at 3,450. Most of it is writing its images into its material.
+
+It is Blender's: a write into a node of one material goes through every node tree of the file. In background
+mode, without the add-on, N materials of 10 nodes each, one write on one of them, medians of 30:
+
+| Materials in the file | An image set on an Image Texture node | The same image set again | A socket value written |
+|---|---|---|---|
+| 10 | 0.013 ms | 0.013 ms | 0.014 ms |
+| 1,000 | 0.087 ms | 0.087 ms | 0.087 ms |
+| 3,000 | 0.51 ms | 0.49 ms | 0.50 ms |
+| 10,000 | 1.57 ms | 1.55 ms | 1.57 ms |
+| 3,000, 30 nodes each | 0.58 ms | 0.59 ms | 0.59 ms |
+
+About 0.16 us per material of the file, whatever the write, and whether or not the value changes. With an
+image of its own in every material and the write made on a fresh copy of a material, as the pool does, it is
+more: 1.5 ms with 1,000 materials of 35 nodes, 3.1 ms with 3,000 and 4.3 ms with 6,000 (1.0 ms with 3,000
+materials of 6 nodes). A pool object
+needs one such write per image (the tile's texture, and one per overlay slot), and a pool object is a material
+more in the file: the cost of the next one grows with each. Tried, in background mode with 3,000 materials of
+35 nodes:
+
+- **The two writes of a material with its output unlinked, then the link made**: 1.9 ms for the writes and 1.8
+  for the link, against 3.5 ms for the two writes as they are. No gain.
+- **The output node made inactive while the images are written**: 4.3 ms, and 4.1 to switch it.
+- **Pool objects written once to a small .blend and appended from it**, their materials and images wired by
+  the file reader: 216 ms per object (93 ms with 1,000 materials): appending goes through the whole file.
+- **`Image.user_remap`**, to move a copy's image without a node write: it moves every user of the image, and
+  takes 44 ms.
+- **A mesh copied from a seed with its material slot**, instead of `materials.append`: the same 0.09 ms.
+- **One image, or one material, for several tiles** (an atlas, UDIM tiles): Blender has no partial update of an
+  image, and a UDIM image is made again as a whole when a tile is added.
+- **Pool objects made in steps that have nothing to build** (a batch of 32 for the pool key that tiles took
+  most, while tiles are still loading, four times a second at most): over Rome 224 to 512 of the 1,520 to
+  1,570 pool objects of a 40 s run were made that way, and nothing changed. Eight pairs of runs: 1,647, 1,837
+  and 1,916 tiles built in the three runs with it that the session held least (2 to 3 % of the run), 1,752
+  without (5 %); a line through the tiles built against the share held gives 1,857 tiles at no hold with it
+  and 1,929 without, the runs lying 60 to 80 tiles from their line; and as many build steps over 100 ms (13 to
+  25 against 26 and 27). The work is the same, and a view that fills leaves few steps with nothing to build.
+  Not kept.
+
+What was kept: no rename. The template is named as the pool's materials, so a copy is `tile material.001` at
+once: renaming each copy took 0.07 ms with 3,000 materials in the file. A pool object over Rome then costs
+1.12 and 1.09 ms instead of 1.16 and 1.19 (2,000 made in 40 s, the last row of the table above).
+
+### The allmaps overlay over Google 3D Tiles
+
+A georeferenced historic map of Venice served by allmaps as XYZ tiles, as a raster overlay of Google
+Photorealistic 3D Tiles, was reported very slow. The same view (2500 then 900 m over the map, 40 s each), the
+overlay's requests counted by a local proxy that keeps the server's answers:
+
+| | The allmaps overlay | OpenStreetMap |
+|---|---|---|
+| The server's answer, first request | 0.11 s median, 0.5 s for one in ten, up to 1.3 s | 0.03 to 0.05 s median, 0.28 s at most |
+| A raster tile | 3 to 30 KB median (much of it is transparent), up to 246 KB | 19 to 21 KB median, 53 KB at most |
+| Raster requests in 80 s | 146 to 262 | 144 to 215 |
+| Most requests in flight | 7 to 8 (13 to 14 when every answer takes 1 s) | 6 to 9 |
+| Main thread per raster attached | 0.033 to 0.039 ms | 0.029 to 0.039 ms |
+| Main thread for the overlay in a run | 0.25 to 0.41 s | 0.14 to 0.28 s |
+
+Nothing in it is slow now. The tiles built in 80 s follow the share of the run that the locked session held,
+not the overlay; 13 runs, by that share:
+
+| Run | Held | Tiles built |
+|---|---|---|
+| allmaps | 21 % | 2,813 |
+| allmaps, every raster answer held to 1 s by the proxy | 21 % | 2,714 |
+| allmaps, the code of this section | 34 % | 2,498 |
+| allmaps at 1 s, requests on threads of their own, *Concurrent Requests* 64 | 41 % and 45 % | 3,453 and 3,449 |
+| allmaps | 47 % | 2,007 |
+| allmaps, the code of this section | 60 % | 1,972 |
+| allmaps at 1 s | 64 % | 1,862 |
+| allmaps, release 0.6.11 | 69 % | 1,775 |
+| OpenStreetMap | 70 % | 1,820 |
+| allmaps, release 0.6.11 | 78 % | 1,351 |
+| No overlay | 84 % | 1,489 |
+| OpenStreetMap | 84 % | 1,220 |
+
+A line through them (3,230 tiles less 22 per percent held) leaves every run within 170 tiles, but the two with
+64 requests. In the unlocked session, 40 s (2500 then 900 m), two runs each: 2,161 and 2,276 tiles with
+allmaps, 2,273 and 2,232 with OpenStreetMap, 2,142 and 2,199 without an overlay; 204 and 218 raster requests
+for allmaps, 211 and 201 for OpenStreetMap, 6 in flight at most.
+
+- **What was ours, in release 0.6.11**: attaching a raster wrote two node values, and a node write goes
+  through every material of the file (above): 0.47 and 0.56 ms per raster here, 1.6 ms in a run with more
+  tiles loaded, which is 1.4 to 2.3 s of a run, up to 8.5 s. The place of a raster kept on the tile object (the section
+  above) is the cure: 0.2 s. It is on main, and not in a release yet.
+- **What is the server's**: a tile that nobody asked for before is made when it is asked for, 0.5 to 1.3 s,
+  then kept (30 days); and its tiles are up to five times the size of a street map's. The map
+  sharpens later than a street map does. The geometry does not wait for it: with every raster answer held to
+  1 s, as many tiles are built.
+- **What is left, and ours**: a tileset with an overlay has pool objects with one more image to write (the
+  cost of a node write, above): 1.8 to 2.05 ms per pool object against 1.02 ms without, 3.0 to 3.3 s of a
+  40 s run against 1.7 s; the main thread spends 7.9 to 8.2 ms per tile instead of 6.7.
+- **Requests on threads of their own with *Concurrent Requests* at 64** load more of everything (3,450 tiles
+  and the whole view, twice): Google's tiles come faster. The overlay's own requests are few, 146 to 262 in 80
+  s and 14 in flight at most, and were not what held the view.
+
+### Blender's update: a repro without the add-on
+
+The per-object cost of the section above, as a script of 60 lines for a background Blender: N plain mesh
+objects (a quad each, no material, no modifier, no parent), one vertex of one mesh moved, then
+`view_layer.update()` timed. Medians of 15, two runs:
+
+| Objects | All shown | 90 % hidden by the eye | 90 % with `hide_viewport` | 90 % in an excluded collection |
+|---|---|---|---|---|
+| 1,000 | 9.4 and 9.2 ms | 8.2 and 9.0 ms | 0.4 and 0.6 ms | 0.5 and 0.6 ms |
+| 3,000 | 28 and 45 ms | 40 and 58 ms | 1.6 and 2.2 ms | 2.5 and 2.0 ms |
+| 10,000 | 155 and 145 ms | 106 and 163 ms | 10 and 12 ms | 11 and 12 ms |
+
+Moving one object costs a third of that (3.0 to 4.4 ms, 14 to 16 ms and 53 ms), flipping one eye two thirds
+(6.0 ms, 25 to 33 ms and 88 to 90 ms), and an update with nothing changed costs nothing. A plain mesh object
+is 33 operations and 50 relations in the dependency graph (`Depsgraph.debug_stats()`: 33,020 operations for
+1,000 objects, 99,020 for 3,000). In Blender's source (`depsgraph/intern/eval/deg_eval.cc` and
+`deg_eval_flush.cc`, main branch), every evaluation that has something to do goes through all of them several
+times, whatever was tagged: `calculate_pending_parents_if_needed` and `schedule_graph` loop over
+`graph->operations` at each stage (copy-on-evaluation, then the threaded evaluation), the flush resets
+`scheduled` on every operation and visits every ID node (`flush_init_id_node_func`), and `deg_graph_clear_tags`
+ends it. No relation is rebuilt and nothing is copied for the objects that did not change: it is the
+evaluation's bookkeeping per update, in proportion to the size of the graph. Which of these passes weighs most
+was not measured (that takes a profiler on Blender itself).
+
+### A box excluder in the binding
+
+The fix for clip boxes in the *cut* modes (above) is written as a patch of the binding, not built: a
+`BoxTileExcluder` class in C++ next to the bound `RasterizedPolygonsTileExcluder`, with the same test as the
+Python one (boxes as 3 x 4 matrices from ECEF to the unit cube; inside or outside; any or all). It takes no
+GIL: the 3,600 calls of a selection stay in C++. The patch, the file and line
+references and what is left to do for it are on the [cesium-native page](/dev/cesium-native).
+
+### What is left
+
+- Making pool objects: 1.0 to 1.2 ms each over Rome, 1.8 to 2.0 ms with an overlay slot, more as the file
+  grows: it is the node write, and Blender's.
+- Blender's update: its bookkeeping per object of the dependency graph, after every step that changes anything.
+- Clip boxes in the *cut* modes: 50 ms per step until the binding has a box excluder.
 
 ## Tile materials from a template
 

@@ -8,6 +8,34 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **X-ray, Shadeless, Shared shader nodes and metadata no longer slow a stream.** With one of them on, or
+  *Read metadata* or *Color tiles by*, every tile was built the long way: a new object, and a material node by
+  node. These tiles now come from the tile pool like the others, as do mesh tiles with vertex colours and tiles
+  of up to 16 materials (five is the most in the library's sets, on 1 or 2 tiles of five of them). Over Rome
+  in 40 s: 2,601 and 2,524 tiles built in X-ray instead of 1,456 and 1,578, 2,639 and 2,596 with *Shadeless*
+  instead of 1,441 and 1,553, as many as without either. A tile's build, medians: 0.55 to 0.66 ms instead of 8.6
+  to 9.2; Blender's update after a step 30 ms instead of 63; unloaded tiles are reused. A point tile in X-ray:
+  0.65 to 1.0 ms instead of 3.2 to 3.3; a tile of a classified LiDAR tileset coloured by its metadata: 0.8 to
+  1.3 ms instead of 3.5 to 4.1. See
+  [Performance](/dev/performance#display-modes-and-metadata-from-the-pool).
+- **X-ray applied twice no longer blackens tiles.** A tile built while X-ray was on has the X-ray group before
+  the terrain blending mix; applying X-ray again linked the group in a loop, and the tile drew black.
+- **Measured, not changed.**
+  - *The allmaps overlay over Google 3D Tiles* loads as OpenStreetMap does and as no overlay: 2,161 and 2,276
+    tiles in 40 s against 2,273 and 2,232, and 2,142 and 2,199. What was slow is in release 0.6.11, 0.5 to
+    1.6 ms on the main thread per raster attached, and was fixed by the raster placement above. The server's
+    part: 0.5 to 1.3 s for a tile nobody asked for before, and tiles up to 246 KB; the geometry does not wait
+    for them.
+  - *Making a pool object* costs what a node write costs in Blender: any write into a node of one material
+    goes through every material of the file (0.09 ms with 1,000 materials, 0.5 ms with 3,000, 1.6 ms with
+    10,000, without the add-on). Pool objects made ahead in idle steps, appended from a file, or written with
+    their output unlinked gained nothing.
+  - *Blender's update* after one vertex moved: 9 ms with 1,000 plain objects, 28 to 45 ms with 3,000, 150 ms
+    with 10,000; a tenth of it when nine objects in ten have `hide_viewport` or are in an excluded collection,
+    and all of it when they are hidden by the eye. A script of 60 lines shows it.
+  - *A box excluder for the binding* is written as a patch, not built.
+
+  See [Performance](/dev/performance#the-last-long-ways-pool-objects-and-two-costs-that-are-blenders).
 - **A clip box that keeps what is inside costs nothing per step.** The tiles outside a box were left out by a
   Python test that cesium-native called for every tile it visited, at every step: 46 to 51 ms per step over Rome
   (the binding gives Python's lock back and forth for each call). In the *keep* modes the box is now an outline
