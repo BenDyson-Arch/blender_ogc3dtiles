@@ -8,6 +8,25 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Shared geometry nodes no longer slow a stream.** With the option on, every tile was a new object, and its
+  modifier was put first in the stack by an operator that took 15 to 45 ms per tile. These tiles now come from
+  the tile pool, and the modifier is moved directly. Google 3D Tiles over Rome with the noise demo, 40 s: 1,470
+  and 1,468 tiles built instead of 682 and 732, a tile's build 1.1 ms instead of 14 (medians); a point cloud
+  with the height reveal: 1.4 ms instead of 18 to 21. Switching the option on with 260 Google tiles loaded took
+  15 to 21 s, and 22 s with 320 point tiles: now 0.01 to 0.03 s. The point settings themselves (Attenuated,
+  Per tile, Uniform, Screen pixels, adaptive size, discs, tetrahedra) came from the pool already. See
+  [Performance](/dev/performance#shared-geometry-nodes-from-the-pool).
+- **Tiles with normal, metallic-roughness and emissive maps from the pool.** 2.2 ms per tile instead of 6 to 7
+  on a test tileset made for it; no tileset of the library has such maps.
+- **Clip boxes tested in C++ when the binding can.** A cesium-native-python with `BoxTileExcluder` (built from
+  the fork, not released yet) tests clip boxes itself: a selection over Rome takes 4 ms instead of 54 to 61 in
+  the *cut* modes, 1.3 ms instead of 3.6 to 4.0 in the *keep* modes, where a tile over or under the box is now
+  left out instead of loaded and cut. Without the class nothing changes. See
+  [Performance](/dev/performance#clip-boxes-tested-by-the-binding).
+- **Fixed: the clip box test read a tile's bounding box turned.** The excluder in Python took the tile's half
+  axes from the wrong side of the array the binding returns. Over Rome 8 to 37 tiles of 4,300 got another
+  answer than the right one: nearly all were loaded and cut when they could be left out; a few could be left
+  out wrongly.
 - **Image Plane, a new type of entry.** A surface that only carries its raster overlays: a georeferenced map
   from an XYZ template, an orthophoto, a GeoJSON mask. See-through where they have no imagery, it lies flat on
   Blender's ground at the scene origin (with a height) or follows the ellipsoid, and only streams over the union

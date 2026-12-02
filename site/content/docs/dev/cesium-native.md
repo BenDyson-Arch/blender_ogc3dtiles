@@ -210,12 +210,14 @@ avoid it with cesium-native's `RasterizedPolygonsTileExcluder` on the box footpr
 heights and stay in Python until a box excluder exists in C++, asked for in
 [CesiumGS/cesium-native#1486](https://github.com/CesiumGS/cesium-native/issues/1486) and drafted for the binding.
 
-For the binding the patch is written, and not built (its wheels take hours): a `BoxTileExcluder` class in
-`csrc/CesiumNative/Tiles3dSelectionBindings.cpp`, bound next to `RasterizedPolygonsTileExcluder`. It holds each
-box as the 3 x 4 matrix from ECEF to the box's unit cube, tests a tile's oriented bounding box on the box's
-three axes as the Python excluder does (inside or outside, any box or all), and never takes the GIL. Left to
-do: build it and run its test, then have the add-on use it when the binding has it, the Python excluder
-staying for older wheels.
+For the binding the class is written and built: `BoxTileExcluder` in
+`csrc/CesiumNative/Tiles3dSelectionBindings.cpp`, bound next to `RasterizedPolygonsTileExcluder`, on the
+`feat/box-tile-excluder` branch of the fork (a wheel from it, not in a release). It holds each box as the
+3 x 4 matrix from ECEF to the box's unit cube, tests a tile's oriented bounding box on the box's three axes
+(inside or outside, any box or all), and never takes the GIL. The add-on uses it when the binding has it, for
+the *cut* and the *keep* modes, and keeps the excluder in Python for older wheels: over Rome a selection takes
+4 ms instead of 54 to 61 in a *cut* mode, 1.3 ms instead of 3.6 to 4.0 in a *keep* mode
+([Performance](/dev/performance#clip-boxes-tested-by-the-binding)).
 
 The clean fix is in cesium-native itself: `CurlAssetAccessor` driving its transfers with `curl_multi`, a few
 threads for hundreds of requests, the worker threads left to decoding. An issue asking for it is drafted, to

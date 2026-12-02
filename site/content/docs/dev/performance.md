@@ -1136,7 +1136,8 @@ A stream in X-ray or *Shadeless* now loads as one without. A splat tile in X-ray
 
 Still built the long way: voxel tiles and splats drawn as texels, a tile with a normal, metallic-roughness or
 emissive map, the tiles of a tileset with *Shared geometry nodes*, a tile with more than 16 materials, and the
-first tile of each kind (it becomes the template).
+first tile of each kind (it becomes the template). Tiles with maps and tilesets with *Shared geometry nodes* have come
+from the pool since: the next section.
 
 One fault came with it and was on main already: a tile built while X-ray was on has the X-ray group first and
 the terrain blending mix after it, in front. Applying X-ray to such a material a second time linked the group
@@ -1304,6 +1305,133 @@ references and what is left to do for it are on the [cesium-native page](/dev/ce
   grows: it is the node write, and Blender's.
 - Blender's update: its bookkeeping per object of the dependency graph, after every step that changes anything.
 - Clip boxes in the *cut* modes: 50 ms per step until the binding has a box excluder.
+
+## Shared geometry nodes, tiles with maps, and clip boxes tested in C++
+
+Measured in the night of 2 to 3 December, the code of the section above (*before*) and the new code (*after*)
+alternated, one run at a time, Blender 5.3, a 4K viewport, the session unlocked. The machine was in use: other
+processes took 1 to 8 cores from one run to the next, and another Blender window was open. Plain Google 3D Tiles
+over Rome, which nothing here changes, three pairs of 40 s: 1,481, 1,745 and 1,761 tiles built before, 1,726,
+1,720 and 1,749 after, a tile's build 0.89 ms in both (medians).
+
+### Which point clouds took the long way
+
+None for their point settings. The sizes of points are the add-on's own *Points* modifier, which the pool
+objects have carried since [point tiles came from the pool](#point-tiles-and-clipped-tiles-from-the-pool). A
+point cloud of 144 tiles, 30 s, the tiles that took a pool object before this section's changes:
+
+| Setting | From the pool |
+|---|---|
+| *Attenuated* (the default), *Per tile*, *Uniform*, *Screen pixels* | 143 of 144, each |
+| *Adaptive size under finer tiles* off | 143 of 144 |
+| Discs, tetrahedra | 73 of 74, 136 of 137 |
+| *Shared geometry nodes* on (a graph that changes nothing, the height reveal demo) | none |
+| *Shared geometry nodes* on Google 3D Tiles (a graph that changes nothing, the noise demo) | none of 713 and of 615 |
+
+The one tile left is the first of its kind: it becomes the template. So only *Shared geometry nodes*, the
+graph of the user's own that every tile runs, sent tiles the long way, points and meshes alike.
+
+### Shared geometry nodes from the pool
+
+Two things cost. The option's modifier has to come first in a tile's stack, and it was moved there with an
+operator (`object.modifier_move_to_index`), 15 to 45 ms a call with hundreds of tiles in the scene, called for
+every tile, also for a mesh tile that has no other modifier. It is now `modifiers.move`, and only when there
+is another modifier. And every tile was a new object: the pool objects are now made with the modifier, the
+option being in the pool key. A tile from the pool that the eye hides gets this modifier switched off, as the
+*Points* one: the graph is the user's, may be heavy, and may follow the frame.
+
+40 to 45 s, two runs each, before then after:
+
+| | Tiles built | A tile's build, median | Main thread per tile built |
+|---|---|---|---|
+| A point cloud, a graph that changes nothing | 314 and 292, now 320 and 320 (all of them) | 23.7 and 19.9 ms, now 1.36 and 1.34 | 61.8 and 47.3 ms, now 9.7 and 19.2 |
+| The same, the height reveal demo | 320 and 320, now 320 and 320 | 21.3 and 17.7 ms, now 1.38 and 1.35 | 48.8 and 38.8 ms, now 9.5 and 18.8 |
+| Google 3D Tiles over Rome, a graph that changes nothing | 649 and 846, now 1,271 and 1,248 | 14.6 and 13.7 ms, now 1.29 and 1.29 | 55.3 and 40.5 ms, now 11.8 and 15.8 |
+| The same, the noise displacement demo | 682 and 732, now 1,470 and 1,468 | 14.6 and 14.3 ms, now 1.16 and 1.06 | 55.9 and 49.3 ms, now 12.8 and 12.0 |
+
+(A third run before, of the height reveal, was disturbed by another process and is left out: 88 tiles.) With
+the pool switched off, the move alone: a point tile is built in 1.83 ms, a Google tile in 5.90 ms, and 1,224
+Google tiles are built in 40 s. The pool brings a mesh tile from 5.9 ms to 1.3, and the tiles that are unloaded
+are used again (365 and 338, against 236 to 263 deleted).
+
+Switching the option on while tiles are loaded went through the same operator:
+
+| Tiles loaded | Before | After |
+|---|---|---|
+| Google 3D Tiles | 21.2 s and 14.9 s (259 tiles) | 0.009 s (285 tiles), 0.021 s (786 tiles) |
+| A point cloud | 0.23 s (32 tiles), 21.9 s (320 tiles) | 0.03 s (32 tiles), 0.007 s (115 tiles) |
+
+### Tiles with normal, metallic-roughness and emissive maps
+
+No set of the library has such a tile. The tile contents of its 29 mesh tilesets that could be read, three
+per tileset at three depths: a base colour texture and nothing else, and no vertex colours. The 20 sets
+streamed for the sections above say the same. The test set is made for it (`scripts/make_maps_tileset.py`):
+273 tiles in three levels, a 17 x 17 grid each, textures of 256 px, four tiles in five with the three maps and the
+others with a normal map only, the factors (normal scale, roughness, metallic, emissive) changing from tile
+to tile.
+
+A pool object now has an image of its own per map, as for the texture: copies of a second seed image read
+as numbers (Non-Color) for the normal and metallic-roughness maps. A tile's bytes go into them, and a factor
+is written only when it differs from the template's. 50 s, two runs each:
+
+| | Before | After |
+|---|---|---|
+| Tiles from the pool | none of 269 and 273 | 271 of 273, twice |
+| A tile's build, median | 5.99 and 7.02 ms | 2.16 and 2.17 ms |
+| Main thread per tile built | 17.8 and 16.7 ms | 10.9 and 11.9 ms |
+| Blender's update after a step, median | 29 and 25 ms | 8 and 5 ms |
+
+Of the 2.2 ms, 1.0 ms is the images: four of them per tile here, and the factor writes that this set asks for
+on purpose (a node write goes through every material of the file, above).
+
+### Clip boxes tested by the binding
+
+The `BoxTileExcluder` class written for the binding in the section above was built (a wheel from the fork's
+`feat/box-tile-excluder` branch, not released) and loaded for these runs from a folder of its own, ahead of
+Blender's site-packages. The add-on uses it when the binding has it and keeps the excluder in Python
+otherwise. Google 3D Tiles over Rome with one clip box, 40 s (3000 then 1200 m), two runs each; a selection is
+one `update_view_group`:
+
+| Clip mode, excluder | A selection, mean | Selections in the run, their time | The streaming steps | Tiles built |
+|---|---|---|---|---|
+| *Cut*, in Python, before (the binding in place) | 54.1 and 59.5 ms | 426 and 427, 23.1 and 25.4 s | 13.8 and 15.8 s | 1,540 and 1,457 |
+| *Cut*, in Python, the new wheel | 57.0 and 60.7 ms | 428 and 420, 24.4 and 25.5 s | 15.6 and 14.7 s | 1,501 and 1,456 |
+| *Cut*, `BoxTileExcluder` | 4.1 and 4.4 ms | 147 and 134, 0.61 and 0.59 s | 11.9 and 12.9 s | 1,626 and 1,394 |
+| *Keep*, the footprint outline | 3.6 and 4.0 ms | 162 and 152, 0.59 and 0.61 s | 8.9 and 10.7 s | 1,143 and 1,185 |
+| *Keep*, `BoxTileExcluder` | 1.3 and 1.4 ms | 158 and 155, 0.21 and 0.22 s | 9.1 and 10.2 s | 1,193 and 1,194 |
+| No clip | 3.9 and 3.9 ms | 136 and 136, 0.53 and 0.54 s | 13.8 and 13.1 s | 1,695 and 1,685 |
+
+The selection runs on a thread of its own; with the excluder in Python it held Python's lock for 23 to 25 s of
+the 40, against the main thread, whose steps took 89 ms (median) instead of 53. The tiles
+built do not change beyond the spread of a machine in use. With every tile loaded and nothing else running,
+the median of 25 selections: 80 to 92 ms in Python, 11.8 and 12.4 ms with `BoxTileExcluder` in a *cut* mode;
+12.0 and 14.9 ms with the footprint in a *keep* mode, 7.9 and 8.1 ms with `BoxTileExcluder`.
+
+So the *keep* modes use it too when it is there: a selection is then cheaper than without a clip (most of the
+tree is left out at once), and a tile over or under the box is left out instead of loaded and cut. The
+footprint stays for a binding without the class, and for *keep what is in any* with polygons beside the boxes
+(outside them all is one outline). *Cut what is in all* with polygons beside the boxes stays in Python: the
+polygons' excluders must agree with the boxes'.
+
+The class was checked against the add-on's own test on every tile that a selection visits, one box and two,
+the four modes, in two runs (4,340 and 4,657 tiles):
+
+| | One box, *cut* | One box, *keep* | Two boxes, the four modes |
+|---|---|---|---|
+| Tiles where the two differed | 8 | 36 and 37 | 23 to 36 |
+| With the tile's axes read as the binding gives them | 0 | 0 | 0 |
+
+The difference was the add-on's: the excluder in Python read a tile's half axes as the columns of the array
+the binding returns, which holds one axis per row. Nearly every such tile was kept when it could be left out
+(it was then loaded, and cut); in the *keep* tests 2 tiles were left out that were not entirely outside. It
+reads the rows now, and the two tests agree on every tile. The screenshots at the end of the runs, with one
+excluder and with the other, differ as two runs of the same one do.
+
+### What is left
+
+- Voxel tiles, splats drawn as texels, and the first tile of each kind are built the long way.
+- A wheel of the binding with `BoxTileExcluder` in a release: until then the excluder in Python is what runs.
+- *Cut what is in all* with polygons and boxes together: the Python excluder.
 
 ## Tile materials from a template
 
