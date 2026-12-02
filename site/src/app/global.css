@@ -16,3 +16,45 @@ html {
   width: 100%;
   height: auto;
 }
+
+/* The Videos page opens on a grid of every clip (videos.md, raw HTML): small muted loops, three across on a desktop,
+   two on a tablet or a phone, each a link to the clip's full section below. */
+.clip-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 12px;
+  margin: 1.5em 0 2em;
+}
+@media (max-width: 900px) {
+  .clip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+  .prose .clip-grid a { font-size: 0.8125rem; }
+}
+@media (max-width: 320px) {
+  .clip-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.prose .clip-grid a {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  color: var(--color-fd-foreground);
+}
+.prose .clip-grid a:hover span { color: var(--color-fd-primary); }
+.prose .clip-grid video {
+  display: block;
+  margin: 0;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-muted);
+  transition: opacity 150ms;
+}
+.clip-grid a:hover video { opacity: 0.85; }
+/* the full clips the tiles jump to clear the sticky header */
+.prose video[id] { scroll-margin-top: 6rem; }

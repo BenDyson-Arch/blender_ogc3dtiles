@@ -21,7 +21,7 @@ const classes = shot('metadata_classes.jpg');
 const ramp = shot('metadata_ramp.jpg');
 const splats = shot('splat_tiles.jpg');
 const voxels = shot('voxel_tilesets.jpg');
-const tileColours = shot('tiles_random_google.jpg');
+const tileColours = shot('notredame_tiles_split.jpg');
 const solidMesh = shot('solid_venice.jpg');
 const solidPoints = shot('points_sacre_colour.jpg');
 const splatsCycles = shot('splats_baldacchino.jpg');
@@ -54,6 +54,9 @@ const blendGiza = shot('site_blend.jpg');
 const markersGlobe = shot('markers_globe.jpg');
 const sunPanel = shot('sun_position_trinite.jpg');
 const dayRose = shot('sun_trinite_day_rose.jpg');
+const splatPhoto = shot('xray_splats_photo.jpg');
+const splatXrayColour = shot('xray_splats_colour.jpg');
+const splatXrayTint = shot('xray_splats_tint.jpg');
 
 export const design: DesignSystem = {
   palette: { bg: '#ffffff', text: '#0a0a0a', accent: '#C2570A' },
@@ -401,7 +404,7 @@ const P04Objects: Page = () => (
           <Li k="Pause">untick a tileset to freeze what is loaded while you look around.</Li>
         </Bullets>
       }
-      right={<Shot src={tileColours} width={820} height={480} caption="One colour per tile on Google 3D Tiles around Notre-Dame: each tile is an object, at its own level of detail" />}
+      right={<Shot src={tileColours} width={820} height={480} position="62% 50%" caption="Notre-Dame, Google 3D Tiles: the photo on the left, one colour per tile on the right. Each tile is an object, at its own level of detail" />}
     />
   </Frame>
 );
@@ -718,6 +721,28 @@ const P17Splats: Page = () => (
   </Frame>
 );
 
+const P17aSplatXray: Page = () => (
+  <Frame eyebrow="Gaussian splats" title="X-ray on Gaussian splats">
+    <Grid
+      cols={3}
+      width={541}
+      height={304}
+      items={[
+        { src: splatPhoto, caption: 'Photorealistic: the splats as captured' },
+        { src: splatXrayColour, caption: 'Coloured X-ray: each splat a point of light in its own colour' },
+        { src: splatXrayTint, caption: 'Tinted X-ray: one colour for every splat' },
+      ]}
+    />
+    <div style={{ marginTop: 30 }}>
+      <Bullets size={25}>
+        <Li k="Kirants monastery">Armenia, in its forest: splat tiles rendered in EEVEE.</Li>
+        <Li k="X-ray">the shared shader's X-ray works on splats too: walls and vaults show through the trees.</Li>
+        <Li k="Own colours or a tint">keep each splat's colour, or switch to one tint to read the shapes alone.</Li>
+      </Bullets>
+    </div>
+  </Frame>
+);
+
 // LAS classes on the IGN tile, in the add-on's default colours (sRGB of the linear values it uses)
 const LAS_LEGEND: [string, string][] = [
   ['Ground', '#c4aa89'],
@@ -769,45 +794,44 @@ const P19Render: Page = () => (
   </Frame>
 );
 
+// A camera view with its top view inset in the top-right corner, as in the camera_projections clip of the Videos page:
+// the tiles that camera selected, one colour each, and its view volume in white.
+const CamView = ({ src, top, caption, width, height, zoom = 1 }: { src: string; top: string; caption: string; width: number; height: number; zoom?: number }) => (
+  <figure style={{ margin: 0, width, flex: 'none' }}>
+    <div style={{ position: 'relative', width, height, borderRadius: 10, overflow: 'hidden', boxShadow: shadow.window, background: ink.panel }}>
+      <img src={src} style={{ width, height, objectFit: 'cover', display: 'block' }} />
+      <div
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          width: Math.round(width * 0.42),
+          height: Math.round(width * 0.42 * SHOT_RATIO),
+          overflow: 'hidden',
+          border: '2px solid #fff',
+          borderRadius: 3,
+        }}
+      >
+        <img src={top} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', transform: `scale(${zoom})` }} />
+      </div>
+    </div>
+    <figcaption style={{ fontSize: 19, color: ink.muted, marginTop: 8, lineHeight: 1.3 }}>{caption}</figcaption>
+  </figure>
+);
+
 const P20Cameras: Page = () => (
-  <Frame eyebrow="Cameras · 1 / 2" title="Perspective, orthographic and panoramic">
-    <Grid
-      cols={3}
-      width={541}
-      height={304}
-      items={[
-        { src: camPersp, caption: 'Perspective: the scene camera at render resolution' },
-        { src: camOrtho, caption: "Orthographic: a plan of the Colosseum, cesium-native's orthographic view state" },
-        { src: camPano, caption: 'Panoramic: equirectangular, rendered by Cycles' },
-      ]}
-    />
+  <Frame eyebrow="Cameras" title="Perspective, orthographic and panoramic, seen from above">
+    <div style={{ display: 'flex', gap: 28 }}>
+      <CamView src={camPersp} top={camPerspTop} width={541} height={304} caption="Perspective: a wedge, fine near the camera, coarse to the horizon" />
+      <CamView src={camOrtho} top={camOrthoTop} zoom={1.9} width={541} height={304} caption="Orthographic: a plan of the Colosseum, exactly the frame at even detail" />
+      <CamView src={camPano} top={camPanoTop} width={541} height={304} caption="Panoramic: equirectangular in Cycles, tiles all around the camera" />
+    </div>
     <div style={{ marginTop: 30 }}>
-      <Bullets size={25}>
+      <Bullets size={24}>
         <Li k="Perspective">the viewport, the scene camera, or a chosen camera while you navigate freely.</Li>
         <Li k="Orthographic">plans and elevations select the tiles of the frame, behind the pivot too.</Li>
         <Li k="Panoramic">equirectangular, fisheye, cylindrical: six cube views selected together, five for a 180° fisheye.</Li>
-      </Bullets>
-    </div>
-  </Frame>
-);
-
-const P21Frustums: Page = () => (
-  <Frame eyebrow="Cameras · 2 / 2" title="From above: the tiles each camera asks for">
-    <Grid
-      cols={3}
-      width={541}
-      height={304}
-      items={[
-        { src: camPerspTop, caption: 'Perspective: a wedge, fine near the camera, coarse to the horizon' },
-        { src: camOrthoTop, caption: 'Orthographic: exactly the frame, at even detail' },
-        { src: camPanoTop, caption: 'Panoramic: tiles all around the camera' },
-      ]}
-    />
-    <div style={{ marginTop: 30 }}>
-      <Bullets size={25}>
-        <Li k="Top views">one colour per tile; the camera's view volume in white, drawn far longer than its clip range.</Li>
-        <Li k="Scrub the timeline">and the tiles follow the camera path, before any render.</Li>
-        <Li k="Upstream">a view state with an eye, a culling volume and an error function: cesium-native#1501.</Li>
+        <Li k="Insets">top views, one colour per tile, the camera's view volume in white; scrub the timeline and the tiles follow the camera path.</Li>
       </Bullets>
     </div>
   </Frame>
@@ -1057,7 +1081,7 @@ export const notes: (string | undefined)[] = [
   `A Blender extension that streams OGC 3D Tiles. The engine is cesium-native, the one behind Cesium for Unreal and Unity.`,
   `Blender users cannot open a city. The 3D Tiles crowd cannot path-trace or composite a tileset. This is the bridge between the two.`,
   `Each tick the viewport becomes a cesium-native view state. Selection, loading and unloading are cesium-native's; the add-on turns the result into Blender objects.`,
-  `Tiles are ordinary objects under one root Empty per tileset. One colour per tile shows them: each is its own object.`,
+  `Tiles are ordinary objects under one root Empty per tileset. Notre-Dame here: the photo on the left, one colour per tile on the right, each its own object.`,
   `Everything cesium-native reads: meshes, point clouds, splats, voxels, from a URL, a local file, ion or Google.`,
   `One sidebar tab. Add an entry, paste a URL, press Start.`,
   `The same sidebar with every section open: what each entry, the statistics and the shared nodes hold.`,
@@ -1074,10 +1098,10 @@ export const notes: (string | undefined)[] = [
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
   `The point display group, and the colour sources.`,
   `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
+  `X-ray works on splats too. Kirants monastery in Armenia: as captured, then every splat a point of light in its own colour, then one tint. The building reads through its forest.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
-  `Every kind of camera selects tiles: perspective, orthographic exactly, panoramic as six cube views.`,
-  `From above, one colour per tile: the wedge of a perspective camera, the strip of an orthographic one, the disc around a panorama.`,
+  `Every kind of camera selects tiles: perspective, orthographic exactly, panoramic as six cube views. Each inset is the view from above, one colour per tile: the wedge of a perspective camera, the frame of an orthographic one, the disc around a panorama.`,
   `Blender cannot pause a render to wait for tiles. The converged animation steps through the frames itself and renders each one once its tiles are in.`,
   `Files: local and NAS tilesets, libraries, copy into project, exports.`,
   `Raster overlays the way Cesium for Unreal does them, with presets that need no key.`,
@@ -1118,10 +1142,10 @@ export default [
   P15Points,
   P16PointNodes,
   P17Splats,
+  P17aSplatXray,
   P18Beauty,
   P19Render,
   P20Cameras,
-  P21Frustums,
   P22Converged,
   P23Files,
   P24Overlays,
