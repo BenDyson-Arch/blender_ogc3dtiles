@@ -3087,9 +3087,12 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
                 host = next((t for t in props.tilesets if t.use_blend and t != it), None)
                 if host is not None:
                     layout.label(text=f"Blends into {host.name[:32]}", icon="MOD_OCEAN")
+        elif not props.tilesets:           # nothing to set up yet: say how to add an entry
+            col = layout.column(align=True)
+            col.label(text="Add a tileset first:", icon="ERROR")
+            col.label(text="+ for a URL, or the bookmark for the library", icon="BLANK1")
         else:
-            layout.prop(props, "tileset_url", text="URL")
-            layout.prop(props, "cesium_ion_token", text="Ion Token")
+            layout.label(text="Select an entry of the list", icon="INFO")
 
 
 def _draw_properties(b, it, st) -> None:

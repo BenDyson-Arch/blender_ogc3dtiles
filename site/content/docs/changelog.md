@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **No URL field under an empty list.** With no tileset in the list, the sidebar says to add one with + or from
+  the library, instead of showing a URL and an ion token field.
 - **X-ray, Shadeless, Shared shader nodes and metadata no longer slow a stream.** With one of them on, or
   *Read metadata* or *Color tiles by*, every tile was built the long way: a new object, and a material node by
   node. These tiles now come from the tile pool like the others, as do mesh tiles with vertex colours and tiles
@@ -73,8 +75,10 @@ main branch and not in a release zip yet.
 - **Overlay slots cost no memory that can be measured.** Terrain with imagery: 6.36 GB with 3,963 tiles
   loaded, against 6.54 GB with 3,589 before the slots; the GPU's memory is the same. See
   [Performance](/dev/performance#the-memory-of-overlay-slots).
-- **One Empty above every tileset.** The root Empties of all tilesets are parented to *OGC3D Globe*, in the
-  `3D Tiles` collection, whether or not Globe Navigation is used: moving it moves them all.
+- **One Empty above every tileset.** The root Empties of all tilesets ride *OGC3D Globe*, in the `3D Tiles`
+  collection, whether or not Globe Navigation is used: moving it moves them all. They follow it through a
+  *Child Of* constraint, not as its children, so each root shows once in the Outliner, in its tileset's
+  collection; roots parented to the Globe in files from before are moved over on the next Start, in place.
 
 ## 0.6.11 (2026-12-01)
 

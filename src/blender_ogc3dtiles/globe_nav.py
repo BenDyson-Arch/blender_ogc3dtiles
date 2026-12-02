@@ -164,17 +164,44 @@ def sync_origin(scene, force: bool = False) -> bool:
     return True
 
 
+GLOBE_CON = "OGC3D Globe"           # the Child Of constraint that makes a tileset root ride the Globe
+
+
+def globe_con(obj):
+    """The constraint by which ``obj`` (a tileset root) rides the Globe, or None."""
+    for c in getattr(obj, "constraints", ()):
+        if c.type == "CHILD_OF" and c.target is not None and c.target.name == GLOBE:
+            return c
+    return None
+
+
 def adopt_root(root, fresh: bool) -> None:
-    """Parent a tileset root to the Globe. A root just made sits in the scene-origin frame, which the Globe
-    carries: it takes the Globe's transform. One that existed keeps its place in the world."""
+    """Make a tileset root ride the Globe, by a Child Of constraint rather than parenting: the Outliner then
+    shows one tree (the 3D Tiles collection, the Globe and each tileset's collection with its root), where a
+    root parented to the Globe showed twice, in its collection and greyed under the Globe, and the collections
+    keep their visibility toggles. A root just made sits in the scene-origin frame, which the Globe carries:
+    it takes the Globe's transform. One that existed keeps its place in the world. A root parented to the
+    Globe (files from before) is moved over to the constraint, in place."""
     g = globe()
-    if g is None or root.parent is not None or root is g:
+    if g is None or root is g or globe_con(root) is not None:
         return
+    if root.parent is not None and root.parent is not g:
+        return                                       # the user parented it elsewhere: leave it
     world = root.matrix_world.copy()
-    root.parent = g
-    root.matrix_parent_inverse = Matrix.Identity(4)
+    if root.parent is g:
+        root.parent = None
+        root.matrix_parent_inverse = Matrix.Identity(4)
+        fresh = False
+    c = root.constraints.new("CHILD_OF")
+    c.name = GLOBE_CON
+    c.target = g
+    c.inverse_matrix = Matrix.Identity(4)            # world = Globe @ basis, as a child with no inverse
+    c.show_expanded = False
     if not fresh:
-        root.matrix_world = world
+        try:
+            root.matrix_basis = g.matrix_world.inverted() @ world
+        except ValueError:                           # a Globe scaled to nothing
+            pass
 
 
 def globe_scale(g=None) -> float:
@@ -192,8 +219,9 @@ def _earth_centre(G, props) -> np.ndarray:
 
 
 def _under_globe(obj) -> bool:
+    """``obj`` moves with the Globe: it is the Globe, under it, or under a tileset root that rides it."""
     while obj is not None:
-        if obj.name == GLOBE:
+        if obj.name == GLOBE or globe_con(obj) is not None:
             return True
         obj = obj.parent
     return False
@@ -608,7 +636,11 @@ def reanchor(context, anchor_world) -> bool:
     keep = []                                              # everything else keeps its place in the world
     for o in bpy.data.objects:
         par = o.parent
-        if par is None or o.name in holders:
+        if o.name in holders:
+            continue
+        if par is None:                                    # a local (not georeferenced) root riding the Globe
+            if o.name not in geo_roots and globe_con(o) is not None:
+                keep.append((o, o.matrix_world.copy()))
             continue
         if dataset_empties.PROP in o:                      # a dataset's Empty: placed again below, as the tiles
             continue
