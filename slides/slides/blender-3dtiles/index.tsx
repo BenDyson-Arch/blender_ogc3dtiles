@@ -37,6 +37,9 @@ const pointsColour = shot('points_geghard.jpg');
 const reveal = shot('points_reveal.jpg');
 const clipBox = shot('clip_box_colosseum.jpg');
 const clipCut = shot('clip_geghard.jpg');
+const pointsBefore = shot('points_geghard_before.jpg');
+const clipBefore = shot('clip_geghard_before.jpg');
+const adaptiveLion = shot('points_adaptive_size.jpg');
 const camPersp = shot('camera_persp.jpg');
 const camOrtho = shot('camera_ortho.jpg');
 const camPano = shot('camera_pano.jpg');
@@ -643,9 +646,25 @@ const P15Points: Page = () => (
     </div>
     <div style={{ marginTop: 26 }}>
       <Bullets size={25}>
-        <Li k="Size">attenuated between 1 and 3 px on screen, so coarse tiles do not show as discs.</Li>
+        <Li k="Size">attenuated between 4 and 12 px on screen, halved under finer tiles, so the cloud closes up at every zoom.</Li>
         <Li k="Demo graphs">Suzanne on points, noise displacement, height reveal: edit one graph, every tile follows.</Li>
       </Bullets>
+    </div>
+  </Frame>
+);
+
+const P15aAdaptive: Page = () => (
+  <Frame eyebrow="Point clouds" title="Point size that follows the detail">
+    <div style={{ display: 'flex', gap: 40, alignItems: 'flex-start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '500px 500px', columnGap: 24, rowGap: 18, flex: 'none' }}>
+        <Shot src={pointsBefore} width={500} height={281} caption="Before: 1 to 3 px, the cloud speckles" />
+        <Shot src={pointsColour} width={500} height={281} caption="Now: Attenuated, 4 to 12 px, adaptive size" />
+        <Shot src={clipBefore} width={500} height={281} caption="The section, before" />
+        <Shot src={clipCut} width={500} height={281} caption="The section, now: same Max SSE" />
+      </div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <Shot src={adaptiveLion} width={520} height={586} fit="contain" caption="An ADD octree: one size on the left, adaptive on the right; per tile above, per level below" />
+      </div>
     </div>
   </Frame>
 );
@@ -1044,6 +1063,7 @@ export const notes: (string | undefined)[] = [
   `The shared shader, first: the photo as captured, or clay under real lights.`,
   `All of it is one node group in every tile material. Edit it once.`,
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
+  `Attenuated size, 4 to 12 px, and each coarse tile's points halved under every finer level shown over it: Potree's adaptive point size. The Geghard monastery before and after, at the same Max SSE, and the lion octree from our 3DTilesRendererJS pull request.`,
   `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
@@ -1085,6 +1105,7 @@ export default [
   P10Shader,
   P12Graphs,
   P15Points,
+  P15aAdaptive,
   P08SeeLod,
   P18Beauty,
   P19Render,
