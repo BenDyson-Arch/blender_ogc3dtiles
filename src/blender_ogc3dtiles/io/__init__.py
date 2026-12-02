@@ -630,41 +630,47 @@ SLOTS_PROP = "ogc_overlay_slots"     # on a tileset's root: its raster overlays,
 
 
 def template_key(scene, root, mp: dict, img, payload: dict):
-    """The key of the template a plain mesh tile can start from, or None: points, splats, voxels, tiles with
-    metadata, and the display modes whose hooks are not known to leave a finished material alone are built the
-    long way. ``img``: the tile's image, True for "it has one", or None for a material without a texture
-    (its base colour is written on each copy). The key also holds the tileset's raster overlays: their
-    nodes are in the template (overlays, "overlay slots")."""
+    """The key of the template a mesh tile can start from, or None: points and splats have keys of their own
+    (point_template_key), voxels and texel tiles are built the long way. ``img``: the tile's image, True for
+    "it has one", or None for a material without a texture (its base colour is written on each copy). The
+    key also holds the tileset's raster overlays: their nodes are in the template (overlays, "overlay
+    slots"), and whether the mesh has vertex colours, which the material then multiplies in.
+    Tiles with features or metadata have the same material as the others of their tileset (the metadata
+    nodes are put on every material when colouring by metadata is on, and the display modes are in the
+    toggle signature): they share its templates."""
     props = scene.ogc3dtiles
     if root is None or not addon_pref("material_templates", True):
         return None
-    if any(payload.get(k) for k in ("points", "voxel", "splats", "texels", "features", "vertex_columns")):
+    if any(payload.get(k) for k in ("points", "voxel", "splats", "texels")):
         return None
-    if payload.get("colors") is not None or not _hooks_known(props):
+    if not _hooks_known(props):
         return None
+    cols = payload.get("colors")
     maps = "".join(k[0] for k in EXTRA_MAPS if mp.get(k) is not None)     # the texture set: n, m, e
+    vcol = "v" if cols is not None and len(cols) == len(payload.get("verts", ())) else ""   # a node of its own
     if img is None and (mp.get("image") is not None or maps):
         return None                                  # a texture that could not be read, or maps without one
     return (f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}"
-            f"|{maps}|{root.get(SLOTS_PROP, '') or ''}{PLAIN if img is None else ''}")
+            f"|{maps}{vcol}|{root.get(SLOTS_PROP, '') or ''}{PLAIN if img is None else ''}")
 
 
 def _hooks_known(props) -> bool:
-    """The display modes whose hooks are known to leave a finished material alone (templates)."""
-    return not (getattr(props, "read_metadata", False) or getattr(props, "meta_color", False)
-                or getattr(props, "xray", False) or getattr(props, "auto_relight", False)
-                or getattr(props, "shadeless", False) or getattr(props, "voxel_display", "") == "PROJECT")
+    """The display modes whose hooks leave a finished material alone, so that a copy of one (a template, a
+    pool object's) needs nothing more: all of them but the voxel projection. Read metadata, colouring by
+    metadata, X-ray, Shadeless and Shared shader nodes each look for their node or their mark first and write
+    only what differs (X-ray wrote a node value and the render method at every call until it was checked)."""
+    return getattr(props, "voxel_display", "") != "PROJECT"
 
 
 def point_template_key(scene, root, payload: dict, point_source: bool):
     """The template key of a point tile coloured by its own vertex colours, or None. Built the long way, its
     material took 0.8 ms and the clip hook 0.45 ms more (Blender 5.3); a copy of a finished one, 0.1 ms."""
-    if root is None or point_source or not addon_pref("material_templates", True):
+    if root is None or not addon_pref("material_templates", True) or not payload.get("points"):
         return None
-    if payload.get("colors") is None or not payload.get("points"):
-        return None
-    if any(payload.get(k) for k in ("voxel", "texels", "features", "vertex_columns")):
-        return None
+    if payload.get("colors") is None and not payload.get("vertex_columns"):
+        return None                                  # nothing to colour it by: it gets no material
+    if payload.get("overlay_uvs") or any(payload.get(k) for k in ("voxel", "texels")):
+        return None                                  # (points under a raster overlay get its nodes one by one)
     if not _hooks_known(scene.ogc3dtiles):
         return None
     # splat tiles have a template of their own: their material was built node by node for every tile (1.1 ms,
@@ -795,7 +801,9 @@ def keep_templates(mats) -> None:
         if len(MAT_TEMPLATES) >= 24:                 # settings changed many times: start again
             clear_templates()
         tmpl = m.copy()
-        tmpl.name = "OGC3D Template"
+        # named as the pool's materials: a copy of it is then "tile material.001" at once. Renaming each copy
+        # took 0.2 ms with 3,000 materials in the file (Blender puts a renamed datablock back in its sorted list)
+        tmpl.name = POOL_MATERIAL
         tmpl[TEMPLATE_MARK] = tkey
         if tex is not None:
             tmpl.node_tree.nodes[TILE_TEX].image = None
@@ -1317,7 +1325,8 @@ POOL_IMAGE = "tile image"           # of data, so no two kinds share a name
 POOL_MAX = 2048                     # objects waiting per key, parked ones included: more are deleted
 POOL_READY = 192                    # ... of which in the depsgraph, hidden by the eye (about 14 us per update
 #                                     each); the others are parked with hide_viewport (pool_park), out of it
-POOL_MATERIALS = 4                  # a tile with more materials than this is built the long way
+POOL_MATERIALS = 16                 # a tile with more materials than this is built the long way (4 until the
+#                                     sets were counted: photomeshes cut in large tiles have up to 12)
 POOL_BATCH = [16]                   # made at once when a build finds none (the streaming step sets it)
 POOL_STATS = {"made": 0, "taken": 0, "recycled": 0, "deleted": 0, "parked": 0, "unparked": 0}
 FAST = {"pool": None, "eye": None}  # None: the Tile pool preference; True / False: forced (measurements)
@@ -1509,11 +1518,18 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
     splats = pkey.startswith(SPLAT_KEY) and splats_supported()
     from ..clip_nodes import _cfg, apply_to_tile
     cfg = _cfg(root if top is None else top)
+    xray_points = None
     if points:
         try:
             display = bpy.context.scene.ogc3dtiles.point_display
         except AttributeError:
             display = "POINTS"
+        try:
+            if splats and bpy.context.scene.ogc3dtiles.xray:
+                from .. import xray
+                xray_points = xray.points_group()
+        except AttributeError:
+            pass
     laps = POOL_LAPS
     pc = time.perf_counter
     made = []
@@ -1524,8 +1540,7 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
         t1 = pc()
         mats = []
         for tmpl in tmpls:
-            mat = tmpl.copy()
-            mat.name = POOL_MATERIAL
+            mat = tmpl.copy()                        # "tile material.001": the template has the name
             del mat[TEMPLATE_MARK]
             mats.append(mat)
         t2 = pc()
@@ -1545,6 +1560,8 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
             o.matrix_parent_inverse = inverse
         if splats:                                   # its modifiers, as a tile built the long way gets them
             _add_splats_modifier(o)
+            if xray_points is not None:              # X-ray shows splat tiles as points: the group it would swap in
+                o.modifiers[POOL_MODS[2]].node_group = xray_points
         elif points:
             _add_points_modifier(o, 0.05, display)
         if cfg and (points or cfg.get("geometry")):
@@ -1838,9 +1855,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         # modifier (POOL_MODS)
         cols = payload.get("colors")
         tkey = None
-        if cols is not None and len(cols) == n_v:
-            tkey = point_template_key(scene, root, payload,
-                                      bool(payload.get("overlay_uvs") or payload.get("vertex_columns")))
+        if (cols is not None and len(cols) == n_v) or (cols is None and payload.get("vertex_columns")):
+            tkey = point_template_key(scene, root, payload, bool(payload.get("overlay_uvs")))
         if tkey in MAT_TEMPLATES:
             slot_key = tkey
         else:

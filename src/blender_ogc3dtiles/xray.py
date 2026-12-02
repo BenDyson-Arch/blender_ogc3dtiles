@@ -200,7 +200,8 @@ def _set_blended(mat, on: bool) -> None:
         if on:
             if METHOD not in mat:
                 mat[METHOD] = mat.surface_render_method
-            mat.surface_render_method = "BLENDED"
+            if mat.surface_render_method != "BLENDED":      # (a copy of a material in X-ray is: nothing to write)
+                mat.surface_render_method = "BLENDED"
         elif METHOD in mat:
             mat.surface_render_method = mat[METHOD]
             del mat[METHOD]
@@ -265,12 +266,32 @@ def insert(mat, mesh: bool = False) -> bool:
             nt.links.new(src, node.inputs["Color"])
         elif mesh:
             node.inputs["Color"].default_value = _plain_colour(mat)
-    node.inputs["Mesh"].default_value = 1.0 if mesh else 0.0
-    if not (tgt.links and tgt.links[0].from_node == node):
+    want = 1.0 if mesh else 0.0
+    if node.inputs["Mesh"].default_value != want:       # each write of a node value goes through every node tree
+        node.inputs["Mesh"].default_value = want
+    if not (tgt.links and (tgt.links[0].from_node == node or _feeds(node, tgt))):
         if tgt.links and tgt.links[0].from_node != node:      # something was linked in front since: go after it
             nt.links.new(tgt.links[0].from_socket, node.inputs["Shader"])
         nt.links.new(node.outputs["Shader"], tgt)
     return True
+
+
+def _feeds(node, socket) -> bool:
+    """``node`` already reaches this socket through other nodes. A tile built in X-ray gets the group first and
+    the terrain blending mix after it, in front: the group is in the chain, not next to the target. Linking it
+    there again took the mix's output as its input, a loop, and the tile drew black: on every tile from the
+    pool, whose material is a copy of such a tile's, and on any tile when X-ray was applied a second time."""
+    seen, stack = set(), [link.from_node for link in socket.links]
+    while stack:
+        n = stack.pop()
+        if n == node:
+            return True
+        if n.name in seen:
+            continue
+        seen.add(n.name)
+        for i in n.inputs:
+            stack.extend(link.from_node for link in i.links)
+    return False
 
 
 def point_tile(o) -> bool:
@@ -299,7 +320,8 @@ def _set_mesh(mat, on: bool, backface_mode: str = "DOUBLE") -> bool:
         _set_blended(mat, True)
         if BACKFACE_ORIGINAL not in mat:
             mat[BACKFACE_ORIGINAL] = int(mat.use_backface_culling)
-        mat.use_backface_culling = False
+        if mat.use_backface_culling:
+            mat.use_backface_culling = False
         return True
     if METHOD not in mat:
         return False
@@ -315,7 +337,9 @@ def show(obj, meshes: bool = False) -> bool:
         return False
     mod = obj.modifiers.get("Splats")
     if mod is not None and mod.type == "NODES" and "tile_url" in obj:
-        mod.node_group = points_group()
+        pg = points_group()
+        if mod.node_group != pg:                        # (a pool object made in X-ray has it: no rebuild)
+            mod.node_group = pg
         obj[MARK] = True
         return True
     if obj.modifiers.get("Points") is None:

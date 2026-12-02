@@ -310,7 +310,20 @@ def test_template_keys_tell_textured_from_plain_and_carry_the_overlays(monkeypat
     assert textured == "root|42|10||" and plain == "root|42|10||" + io.PLAIN
     assert io.template_key(scene, root, {**mp, "image": 0}, None, {}) is None     # a texture that could not be read
     assert io.template_key(scene, root, {**mp, "normal": 1}, None, {}) is None    # maps without a base texture
-    assert io.template_key(scene, root, mp, None, {"colors": [1]}) is None        # vertex colours: the long way
+    # vertex colours: a template of its own (the material multiplies them in), textured or not
+    vc = {"colors": [[1, 1, 1, 1]] * 3, "verts": [[0, 0, 0]] * 3}
+    assert io.template_key(scene, root, mp, None, vc) == "root|42|10|v|" + io.PLAIN
+    assert io.template_key(scene, root, {**mp, "image": 0}, True, vc) == "root|42|10|v|"
+    assert io.template_key(scene, root, mp, None, {"colors": [[1, 1, 1, 1]], "verts": [[0, 0, 0]] * 3}) == plain   # not one per vertex: unused
+    # tiles with features, and the display modes: the same material as their tileset's other tiles
+    assert io.template_key(scene, root, {**mp, "image": 0}, True, {"features": {"table": {}}}) == textured
+    for mode in ("read_metadata", "meta_color", "xray", "shadeless", "auto_relight"):
+        on = types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace(**{mode: True}))
+        assert io.template_key(on, root, {**mp, "image": 0}, True, {}) == textured, mode
+    projected = types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace(voxel_display="PROJECT"))
+    assert io.template_key(projected, root, {**mp, "image": 0}, True, {}) is None
+    for kind in ("points", "splats", "voxel", "texels"):
+        assert io.template_key(scene, root, {**mp, "image": 0}, True, {kind: True}) is None, kind
     root[io.SLOTS_PROP] = "ov_1:0,ov_2:1"                                         # the tileset has two overlays
     with_overlays = io.template_key(scene, root, {**mp, "image": 0}, True, {})
     assert with_overlays == "root|42|10||ov_1:0,ov_2:1" and "|42|" in with_overlays
@@ -434,6 +447,12 @@ def test_a_point_template_key_ends_like_the_others(pool, monkeypatch):
     root = types.SimpleNamespace(name="root")
     key = io.point_template_key(scene, root, {"points": True, "colors": [1]}, False)
     assert key == "points|root|42|" and "|42|" in key                    # pool_recycle looks for "|signature|"
+    # a classified cloud (columns of metadata), with colours or without: the same material
+    assert io.point_template_key(scene, root, {"points": True, "colors": [1], "vertex_columns": {"c": 1}}, False) == key
+    assert io.point_template_key(scene, root, {"points": True, "vertex_columns": {"c": 1}}, False) == key
+    assert io.point_template_key(scene, root, {"points": True}, False) is None           # nothing to colour it by
+    assert io.point_template_key(scene, root, {"points": True, "colors": [1], "overlay_uvs": {0: 1}}, False) is None
+    assert io.POOL_MATERIALS >= 12
 
 
 def test_a_tiles_root_is_found_under_a_dataset_empty_and_never_is_the_globe(monkeypatch):
