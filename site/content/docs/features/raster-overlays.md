@@ -157,6 +157,48 @@ origin was put on the Matterhorn with *Search place*.
 
 ![Blender with the Matterhorn streamed as terrain from a local quantized-mesh service, shaded by two raster overlays; the window of the local service is beside it, its Terrain tab showing the source and its address](/img/terrain_local_service.jpg)
 
+## An Image Plane: imagery on its own
+
+![A georeferenced 18th-century map of Venice on an Image Plane 40 m above Google Photorealistic 3D Tiles: where the map has no data the plane is see-through and the lagoon, the islands and the mainland of Google's tiles show](/img/image_plane_venice.jpg)
+
+An entry of type **Image Plane** is a surface that only carries its raster overlays: a georeferenced historical
+map served as an XYZ template, an orthophoto, a GeoJSON mask. It needs no URL; its overlays box is open from
+the start. Where none of its overlays has imagery (outside a map's outline, a transparent pixel, a tile the
+server answers 404 for, a raster not loaded yet) the plane is see-through, so it can lie over Google 3D Tiles or
+a terrain.
+
+- **Flat** (the default) lays the plane on the plane tangent to the Earth at the
+  [scene origin](/features/scene-origin): it is Blender's ground, at the entry's *Height* above the origin
+  (its z). **Follow the ellipsoid** bends it with the Earth, raised by the origin's height plus *Height*, so
+  that both meet at the origin. Over 100 km the flat plane stands about 800 m above the ellipsoid.
+- **Area** (west, south, east, north, in degrees): where the overlays without an extent of their own (URL
+  templates, Cesium ion, Bing, Google, WMS) are limited to. **From View** fills it with the ground the 3D view
+  sees; a corner of the view above the horizon stops 50 km away. Without an area such an overlay covers the
+  world: the plane streams everywhere, and the server may answer 404 outside its map, which is fine.
+- The plane's tiles are only loaded over the **union of its overlays' footprints**: the area for those
+  without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
+  the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
+  orthophotos, which include the overseas territories) gives way to the area.
+
+Changing the shape, the height, the area or the scene origin starts the plane again: its tiles come back from
+the HTTP cache.
+
+How it is made: the plane is cesium-native's WGS84 globe, whose quadtree gives the level of detail, and
+cesium-native sizes each raster from the tile's size on screen, so the imagery is finer than the triangles. A
+`RasterizedPolygonsTileExcluder` keeps the tiles inside the footprints. The load threads press each tile's
+vertices onto the plane after cesium-native has computed its overlay texture coordinates, so the imagery stays
+where it belongs. The plane's material feeds the union of its overlays' alphas to the shader's Alpha
+(*Dithered* render method, transparent shadows), and tests that the overlay coordinates fall inside the raster,
+so a raster that covers part of a tile is not stretched past its edge. Its tiles come from the tile pool, with
+a material template of their own.
+
+Measured over Venice (Google 3D Tiles and the plane, Material Preview, 3,674 plane tiles of 576 vertices):
+the build of a plane tile on Blender's main thread is 0.75 ms (median; 0.51 to 1.76 ms from the 10th to the
+90th percentile), 3,668 of them from the pool; the plane's material step adds 0.001 ms. Pressing a tile in a
+load thread takes 0.4 ms of numpy. Limits: the tiles are selected from the ellipsoid's bounding volumes, so far
+from the origin a flat plane may be culled or refined a little early or late; the plane needs *Direct mesh*
+(the default) and the cesium-native backend.
+
 ## How it works
 
 cesium-native projects each tile onto the overlay's tiling scheme, adds a set of texture coordinates

@@ -650,8 +650,9 @@ def template_key(scene, root, mp: dict, img, payload: dict):
     vcol = "v" if cols is not None and len(cols) == len(payload.get("verts", ())) else ""   # a node of its own
     if img is None and (mp.get("image") is not None or maps):
         return None                                  # a texture that could not be read, or maps without one
+    plane = "P" if root.get("ogc_image_plane") else ""     # image_plane.PLANE_PROP: its alpha in the material
     return (f"{root.name}|{_toggle_sig(scene)}|{int(bool(mp.get('double_sided', True)))}{int(bool(mp.get('unlit')))}"
-            f"|{maps}{vcol}|{root.get(SLOTS_PROP, '') or ''}{PLAIN if img is None else ''}")
+            f"|{maps}{vcol}{plane}|{root.get(SLOTS_PROP, '') or ''}{PLAIN if img is None else ''}")
 
 
 def _hooks_known(props) -> bool:

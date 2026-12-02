@@ -31,6 +31,7 @@ import os
 import struct
 import tempfile
 import threading
+import time
 from collections import deque
 from typing import NamedTuple
 
@@ -257,6 +258,15 @@ class _GlbPreparer:
                             rtc = [float(v) for v in ext.center]
                     except Exception:
                         pass
+                    plane = self._owner.plane
+                    if plane is not None and not payload["points"]:
+                        # Image Plane: the vertices go onto the plane here, off the main thread. The overlay
+                        # texture coordinates are already computed: the imagery stays where it was
+                        from .. import image_plane
+                        t0 = time.perf_counter()
+                        image_plane.press_payload(payload, tile_ecef_matrix(T, rtc, up_axis), plane)
+                        if image_plane.PRESS_PROFILE is not None:
+                            image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t0))
                     n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
                     return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
             png_files = {}
@@ -484,6 +494,9 @@ class _GlbPreparer:
                 self._owner._overlay_events.append(("free", main_result["image"]))
 
 
+GEOJSON_BBOX = {}     # GeoJSON source -> (w, s, e, n) degrees of its features, read when its overlay was made
+
+
 def decode_braces(url: str) -> str:
     """Templates copied from a browser's address bar have their braces percent-encoded."""
     for coded, brace in (("%7B", "{"), ("%7b", "{"), ("%7D", "}"), ("%7d", "}")):
@@ -672,7 +685,11 @@ def _make_overlay(cs, spec, asys=None):
         # filled, lines a few metres wide, white and opaque, transparent elsewhere. The overlay's alpha is then a
         # clean mask: water polygons for a water shader, building footprints, a scatter class
         vd = cs.vector_data
-        doc = vd.GeoJsonDocument.from_geojson(_geojson_bytes(url))
+        raw = _geojson_bytes(url)
+        if spec.get("plane"):                   # an Image Plane's footprint: the extent of the features
+            from .. import image_plane
+            GEOJSON_BBOX[url] = image_plane.geojson_bbox(raw)
+        doc = vd.GeoJsonDocument.from_geojson(raw)
         if hasattr(doc, "value"):               # a Result: the document, or the parse errors
             if doc.value is None:
                 raise ValueError("GeoJSON: %s" % (getattr(doc, "errors", "") or "could not be read"))
@@ -700,6 +717,9 @@ def _make_overlay(cs, spec, asys=None):
     if kind == "URL":
         o = ro.UrlTemplateRasterOverlayOptions()
         o.minimum_level, o.maximum_level = lo, hi
+        # An Image Plane's area is not given as the overlay's coverage_rectangle: with one, cesium-native asked for
+        # nothing finer than level 2 of the template (cesium-native-python 0.1.0, Blender 5.3), every raster a
+        # crop of it. The plane's excluder keeps its tiles, and so the requests, inside the area instead
         return ro.UrlTemplateRasterOverlay(uid, xyz_template(url), headers, o, oo)
     if kind == "TMS":
         o = ro.TileMapServiceRasterOverlayOptions()
@@ -866,6 +886,7 @@ class CesiumNativeBackend:
         self._fog = False                       # fog culling as last set (update_view)
         self._ds_groups = {}                    # frozenset of dataset URLs -> TilesetViewGroup
         self._globe = False                     # procedural ellipsoid tileset
+        self.plane = None                       # Image Plane: image_plane.parse_plane_url, read by the load threads
         self._rendered = set()
         self._counter = 0
         _sweep_stale_tmpdirs()
@@ -934,7 +955,14 @@ class CesiumNativeBackend:
         opts.load_error_callback = _on_error
 
         u = url.strip()
-        if u == GLOBE_URL:
+        from .. import image_plane
+        plane = image_plane.parse_plane_url(u)
+        if plane is not None:
+            # an Image Plane: the ellipsoid's quadtree, pressed by the load threads (prepare_in_load_thread)
+            self.plane = plane
+            self._tileset = sel.EllipsoidTilesetLoader.create_tileset(ext, opts)
+            self._globe = True
+        elif u == GLOBE_URL:
             # procedural WGS84 ellipsoid (quadtree of ellipsoid patches), the
             # surface raster overlays are draped on when there is no tileset
             self._tileset = sel.EllipsoidTilesetLoader.create_tileset(ext, opts)

@@ -236,6 +236,9 @@ def item_url(item, post: bool = False) -> str:
     kind = getattr(item, "kind", "TILESET")
     if kind == "GLOBE":
         return GLOBE_URL
+    if kind == "PLANE":                              # the plane's settings: a change starts it again
+        from .plane import entry_url
+        return entry_url(item)
     if kind == "AGGREGATE":
         from .. import aggregate
         from ..io import addon_pref
@@ -355,6 +358,8 @@ def _overlay_specs(item, only=None) -> list:
                       "image_format": ov.image_format, "min_level": ov.min_level,
                       "max_level": ov.max_level,
                       "detail_px": item.overlay_detail_px})
+        if getattr(item, "kind", "") == "PLANE":    # an Image Plane: the overlay's footprint is wanted
+            specs[-1]["plane"] = True
     return specs
 
 
@@ -530,6 +535,7 @@ def _apply_excluders(props, st, item) -> None:
     if boxes:                                        # the "keep" modes: boxes as outlines, tested in cesium-native
         from .. import clipping
         excluders, boxes = clipping.keep_box_excluders(item.clip_mode, item.uid, excluders, boxes)
+    excluders = list(excluders) + list(st.get("plane_ex_specs") or [])   # an Image Plane's footprints (plane)
     sig = repr((excluders, boxes, item.clip_mode))
     if sig != st.get("clip_ex_sig"):
         backend.set_excluders(excluders, boxes, item.clip_mode)
@@ -1030,7 +1036,7 @@ def _start_item(scene, props, item) -> dict:
         url = item_url(item, post=True)
     except Exception as e:                           # noqa: BLE001
         url, failed = item_url(item), str(e)
-    default_name = ("WGS84 globe" if url == GLOBE_URL else
+    default_name = ("WGS84 globe" if url == GLOBE_URL else "Image Plane" if item.kind == "PLANE" else
                     f"ion {url[6:]}" if url.startswith("ion://") else
                     os.path.splitext(os.path.basename(item.url.strip().replace("\\", "/")))[0][:40] or "aggregate"
                     if item.kind == "AGGREGATE" else _short_label(url))
@@ -1038,6 +1044,7 @@ def _start_item(scene, props, item) -> dict:
                      url, item_token(item, props), effective_sse(props, item))
     st["overlays"] = _overlay_specs(item)
     st["terrain"] = item.kind == "TERRAIN"
+    st["plane"] = item.kind == "PLANE"
     if item.use_clipping:
         st["clip_dirty_t"] = 0.0          # masks once the scene origin is known
     try:
@@ -1084,10 +1091,19 @@ def _start_stream(scene, props, st, choice, cache) -> None:
     sub = _coll_name(label)
     st["coll"] = ensure_collection(scene, sub).name
     st["root_obj"] = ensure_root_empty(scene, _root_name(label), sub).name
+    from ..image_plane import PLANE_PROP
+    root = bpy.data.objects.get(st["root_obj"])
+    if root is not None and bool(root.get(PLANE_PROP)) != bool(st.get("plane")):
+        if st.get("plane"):                          # its tiles' materials have the plane alpha (io.template_key)
+            root[PLANE_PROP] = 1
+        else:
+            del root[PLANE_PROP]
 
     if isinstance(backend, PythonBackend):
         if st["url"] == GLOBE_URL:
             raise RuntimeError("The WGS84 globe needs the cesium-native backend")
+        if st.get("plane"):
+            raise RuntimeError("The Image Plane needs the cesium-native backend")
         if _is_ion_url(st["url"]):
             raise RuntimeError("Cesium ion assets need the cesium-native backend")
         if st.get("terrain"):
@@ -1830,6 +1846,11 @@ def stream_tick(context) -> bool:
             continue
         if st["mode"] == "native":
             _tick_clip(scene, props, st, now)
+            if st.get("plane"):
+                from . import plane
+                item = next((it for it in props.tilesets if it.uid == st["key"]), None)
+                if item is not None:
+                    plane.tick(props, st, item, now, _apply_excluders)
             changed |= _tick_native(scene, props, st, now)
         else:
             changed |= _tick_python(scene, props, st, now)
@@ -1944,7 +1965,8 @@ def _sync_streams(scene, props, now) -> bool:
             changed = True
     for key, item in by_key.items():
         st = _state["streams"].get(key)
-        want = bool(item.enabled and item.url.strip())
+        # a globe, an ion asset or an Image Plane has no URL of its own
+        want = bool(item.enabled and (item.url.strip() or item.kind in ("GLOBE", "ION", "PLANE") and item_url(item)))
         if st is None:
             if not want:
                 continue
@@ -2371,6 +2393,15 @@ def _build_native_tile(scene, props, st, rt) -> bool:
             except Exception as e:                   # noqa: BLE001
                 print(f"[3DTiles] overlay slots: {e}")
             lap("around: overlay slots")
+        if st.get("plane"):                          # an Image Plane: see-through where no overlay has imagery
+            try:
+                built = tile_object(r[0])
+                if built is not None and _io.POOL_KEY not in built:
+                    from .plane import dress_tile
+                    dress_tile(built)
+            except Exception as e:                   # noqa: BLE001
+                print(f"[3DTiles] Image Plane material: {e}")
+            lap("around: plane alpha")
         try:                                         # before the overlays: they are the tile's own
             from ..io import keep_templates
             built = tile_object(r[0])
@@ -3097,6 +3128,10 @@ def _draw_properties(b, it, st) -> None:
     b.prop(it, "kind", text="Type")
     if it.kind == "GLOBE":
         b.label(text="Bare WGS84 ellipsoid: add raster overlays below", icon="WORLD")
+    elif it.kind == "PLANE":
+        from .plane import draw
+        draw(b, it, st)
+        b.operator("ogc3dtiles.library_save", icon="BOOKMARKS")
     elif it.kind == "AGGREGATE":
         row = b.row(align=True)
         row.prop(it, "url", text="Set")
@@ -4130,6 +4165,9 @@ def register():
     _refresh_cesium_status()
     for cls in _classes:
         bpy.utils.register_class(cls)
+    from . import plane
+    for cls in plane.classes:
+        bpy.utils.register_class(cls)
     from . import extras
     extras.register()
     if not bpy.app.background and not bpy.app.timers.is_registered(_eye_tick):
@@ -4176,5 +4214,8 @@ def unregister():
                 pass
     from . import extras
     extras.unregister()
+    from . import plane
+    for cls in reversed(plane.classes):
+        bpy.utils.unregister_class(cls)
     for cls in reversed(_classes):
         bpy.utils.unregister_class(cls)

@@ -175,8 +175,9 @@ def match(props, streams, datasets=None, terrain=None) -> list:
         st = streams.get(it.uid) if it.uid else None
         if st is None or st.get("backend") is None or st in ground_sts or _stream_hidden(st):
             continue
-        if (wanted is not None and it.uid not in wanted) or (wanted is None and is_background(it, st)):
-            continue
+        if (wanted is not None and it.uid not in wanted) or (wanted is None and (is_background(it, st)
+                                                                                 or it.kind == "PLANE")):
+            continue                                 # (an Image Plane has its own Height)
         for name, empty, objs, is_dataset in _groups(st):
             plan.append((name, empty, is_dataset, measure(objs, ground, st), local_frame(st, objs)))
     from mathutils import Vector
