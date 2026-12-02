@@ -353,6 +353,115 @@ def set_overlay_alpha(uid, alpha) -> int:
     return n
 
 
+# ── Image Plane ──────────────────────────────────────────────────────────────
+# An Image Plane (image_plane) is only there for its overlays: where none has imagery it is see-through. Its
+# material, built once per template (the pool's copies have it), feeds the union of its overlays' alphas to the
+# shader's Alpha:  a = a + f (1 - a)  over the layers, f = opacity x raster alpha x inside, one Mix (float) each.
+# "Inside" is 1 where the tile's overlay coordinates fall in the raster: a raster that covers part of a tile
+# (a coverage rectangle, a TMS's bounding box) would otherwise be stretched beyond its edge by the Extend mode.
+# A test on the coordinates rather than the Clip extension: Clip blends the edge texels with transparent black,
+# a faint line along every tile edge over what is under the plane. Transparent PNG pixels, 404 tiles and slots
+# without a raster (one transparent pixel) all give f = 0.
+PLANE_TAG = "OGC3D Plane"
+PLANE_MARK = "ogc3d_plane"          # on a material that has the plane alpha
+INSIDE_MARGIN = 0.501               # |coordinate - 0.5| under this: inside (a hair over 0.5, no gap at tile seams)
+
+
+def _inside_mask(nt, base, mp, tex, fac) -> None:
+    """Raster alpha x (overlay coordinates inside the raster), between the Image Texture and the opacity."""
+    name = base + " Inside"
+    if nt.nodes.get(name) is not None:
+        return
+    N, L = nt.nodes.new, nt.links.new
+    x, y = tex.location.x, tex.location.y - 260
+
+    def node(kind, suffix, dx, op=None):
+        n = N(kind)
+        n.name = n.label = f"{base} {suffix}"
+        n.location = (x + dx, y)
+        if op is not None:
+            n.operation = op
+        return n
+
+    sub = node("ShaderNodeVectorMath", "Centre", -150, "SUBTRACT")
+    sub.inputs[1].default_value = (0.5, 0.5, 0.0)
+    ab = node("ShaderNodeVectorMath", "Distance", 0, "ABSOLUTE")
+    sep = node("ShaderNodeSeparateXYZ", "Split", 150)
+    mx = node("ShaderNodeMath", "Farthest", 300, "MAXIMUM")
+    lt = node("ShaderNodeMath", "Within", 450, "LESS_THAN")
+    lt.inputs[1].default_value = INSIDE_MARGIN
+    mul = N("ShaderNodeMath")
+    mul.name = mul.label = name
+    mul.operation = "MULTIPLY"
+    mul.location = (x + 600, y)
+    L(mp.outputs["Vector"], sub.inputs[0])
+    L(sub.outputs["Vector"], ab.inputs[0])
+    L(ab.outputs["Vector"], sep.inputs[0])
+    L(sep.outputs["X"], mx.inputs[0])
+    L(sep.outputs["Y"], mx.inputs[1])
+    L(mx.outputs[0], lt.inputs[0])
+    L(tex.outputs["Alpha"], mul.inputs[0])
+    L(lt.outputs[0], mul.inputs[1])
+    L(mul.outputs[0], fac.inputs[1])
+
+
+def plane_alpha(mat) -> bool:
+    """An Image Plane tile material: transparent where none of its overlays has imagery. Idempotent: called
+    again when an overlay's nodes come later (the long way, without slots), it rebuilds the alpha chain."""
+    if mat is None or mat.node_tree is None:
+        return False
+    nt = mat.node_tree
+    bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if bsdf is None:
+        return False
+    mixes = sorted(_overlay_mixes(nt), key=lambda m: m.get(ORDER_PROP, 0))
+    facs = []
+    for mix in mixes:
+        base = mix.name[:-len(" Mix")]
+        tex, mp, fac = (nt.nodes.get(base + s) for s in (" Tex", " Map", " Factor"))
+        if tex is None or mp is None or fac is None:
+            continue
+        if tex.type == "TEX_IMAGE":
+            _inside_mask(nt, base, mp, tex, fac)
+        facs.append(fac.outputs[0])
+    for n in [n for n in nt.nodes if n.name.startswith(PLANE_TAG + " Union")]:
+        nt.nodes.remove(n)
+    acc = facs[0] if facs else None
+    for i, f in enumerate(facs[1:], 1):
+        m = nt.nodes.new("ShaderNodeMix")
+        m.name = m.label = f"{PLANE_TAG} Union {i}"
+        m.data_type = "FLOAT"
+        m.location = (bsdf.location.x - 250, bsdf.location.y - 500 - 120 * i)
+        m.inputs[3].default_value = 1.0               # B: a layer with imagery is opaque there
+        nt.links.new(f, m.inputs[0])
+        nt.links.new(acc, m.inputs[2])
+        acc = m.outputs[0]
+    alpha = bsdf.inputs["Alpha"]
+    for lk in list(alpha.links):
+        nt.links.remove(lk)
+    if acc is None:
+        alpha.default_value = 0.0                     # no overlay: nothing to show
+    else:
+        nt.links.new(acc, alpha)
+    if mixes:
+        # under the bottom layer, its own colour rather than the globe's grey: where it is half transparent
+        # (an antialiased map edge, Opacity under 1) the plane shows that colour, not a grey veil
+        first = nt.nodes.get(mixes[0].name[:-len(" Mix")] + " Tex")
+        if first is not None and first.type == "TEX_IMAGE":
+            nt.links.new(first.outputs["Color"], mixes[0].inputs[6])
+    if getattr(mat, "surface_render_method", "DITHERED") != "DITHERED":
+        mat.surface_render_method = "DITHERED"
+    if hasattr(mat, "use_transparent_shadow") and not mat.use_transparent_shadow:
+        mat.use_transparent_shadow = True
+    mat[PLANE_MARK] = 1
+    return True
+
+
+def is_plane_tile(obj) -> bool:
+    from .image_plane import PLANE_PROP
+    return obj is not None and obj.parent is not None and bool(obj.parent.get(PLANE_PROP))
+
+
 # ── clipping volumes ─────────────────────────────────────────────────────────
 # Note: cesium-native gives all overlays sharing a projection the same
 # texture coordinate set, so clip nodes are keyed by overlay uid, not by set.
@@ -634,6 +743,9 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> bool:
         made = False
         for m in obj.data.materials:
             made |= bool(attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points, obj))
+        if made and is_plane_tile(obj):              # an overlay's nodes made now (no slots): into the alpha
+            for m in obj.data.materials:
+                plane_alpha(m)
         from . import scatter, water
         if scatter.active():
             scatter.on_attach(obj, uid)

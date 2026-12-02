@@ -91,7 +91,7 @@ def is_background(item, st) -> bool:
     never one, however wide its datasets are spread."""
     if item.kind in ("GLOBE", "TERRAIN"):
         return True
-    if item.kind == "AGGREGATE":
+    if item.kind in ("AGGREGATE", "PLANE"):
         return False
     if st and _is_aggregate(st):
         return False
@@ -121,7 +121,8 @@ def roles(props, streams) -> dict:
     if not out:
         return {}
     for it, st in live:
-        if it.uid not in out and not is_background(it, st) and not _stream_hidden(st):
+        # an Image Plane is neither: the terrain must not be cut away under its see-through parts
+        if it.uid not in out and it.kind != "PLANE" and not is_background(it, st) and not _stream_hidden(st):
             out[it.uid] = "dataset"
     return out
 

@@ -455,14 +455,23 @@ class OverlayItem(PropertyGroup):
 
 
 TILESET_KINDS = [
-    ("TILESET", "3D Tiles", "tileset.json URL or local path"),
-    ("ION", "Cesium ion", "Cesium ion asset (asset id + access token; needs the cesium-native backend)"),
+    ("TILESET", "3D Tiles", "tileset.json URL or local path", "NONE", 0),
+    ("ION", "Cesium ion", "Cesium ion asset (asset id + access token; needs the cesium-native backend)", "NONE", 1),
     ("GLOBE", "WGS84 globe", "cesium-native's procedural ellipsoid: a bare globe to drape raster "
-     "overlays on (needs the cesium-native backend)"),
+     "overlays on (needs the cesium-native backend)", "NONE", 2),
     ("TERRAIN", "Quantized-mesh terrain", "layer.json URL of a quantized-mesh server, streamed like a "
-     "tileset (needs the cesium-native backend). For Cesium World Terrain, use a Cesium ion entry"),
+     "tileset (needs the cesium-native backend). For Cesium World Terrain, use a Cesium ion entry", "NONE", 3),
     ("AGGREGATE", "3dtiled aggregate", "Many datasets as one tileset of tilesets, built by a 3dtiled server: "
-     "the name of a set the server knows, or a manifest file (a list of datasets) that is sent to it on Start"),
+     "the name of a set the server knows, or a manifest file (a list of datasets) that is sent to it on Start", "NONE", 4),
+    ("PLANE", "Image Plane", "A surface that only carries its raster overlays: a georeferenced map or an "
+     "orthophoto, see-through where they have no imagery, flat on the scene's ground or following the ellipsoid "
+     "(needs the cesium-native backend)", "IMAGE_REFERENCE", 5),
+]
+PLANE_SHAPES = [
+    ("FLAT", "Flat", "On the plane tangent to the Earth at the scene origin: the plane lies on Blender's ground, "
+     "at the height below"),
+    ("CURVED", "Follow the ellipsoid", "Follows the WGS84 ellipsoid, raised to the origin's height plus the height "
+     "below, so that it meets the flat plane at the scene origin"),
 ]
 
 
@@ -593,9 +602,11 @@ CLIP_MODES = [
 
 
 def _on_item_kind(self, context):
-    # bare ground is only useful with imagery on it
-    if self.kind in ("GLOBE", "TERRAIN"):
+    # bare ground is only useful with imagery on it, and an Image Plane is nothing else
+    if self.kind in ("GLOBE", "TERRAIN", "PLANE"):
         self.use_overlays = True
+    if self.kind == "PLANE" and (not self.name or self.name.startswith("tileset")):
+        self.name = "Image Plane"
 
 
 def _on_item_use_overlays(self, context):
@@ -757,6 +768,21 @@ class TilesetItem(PropertyGroup):
         default=True, update=_on_clip_edit)
     clip_polygons: CollectionProperty(type=ClipPolygonItem)
     active_clip: IntProperty(default=0)
+    # Image Plane (image_plane): a change restarts the plane's stream (its pseudo URL changes)
+    plane_shape: EnumProperty(name="Shape", items=PLANE_SHAPES, default="FLAT")
+    plane_height: FloatProperty(
+        name="Height", description="Image Plane: metres above the scene origin's height (Blender's z of the flat "
+                                   "plane). Restarts the plane", default=0.0, unit="LENGTH", precision=2)
+    plane_west: FloatProperty(
+        name="West", description="Image Plane: west edge of the area, degrees. The overlays without an extent of "
+                                 "their own (URL templates, ion, Bing, Google) are limited to the area; with no "
+                                 "area they cover the world", default=0.0, min=-180.0, max=180.0, precision=6)
+    plane_south: FloatProperty(name="South", description="Image Plane: south edge of the area, degrees",
+                               default=0.0, min=-90.0, max=90.0, precision=6)
+    plane_east: FloatProperty(name="East", description="Image Plane: east edge of the area, degrees (less than "
+                              "West: across the antimeridian)", default=0.0, min=-180.0, max=180.0, precision=6)
+    plane_north: FloatProperty(name="North", description="Image Plane: north edge of the area, degrees",
+                               default=0.0, min=-90.0, max=90.0, precision=6)
 
 
 class TilesSceneProps(PropertyGroup):

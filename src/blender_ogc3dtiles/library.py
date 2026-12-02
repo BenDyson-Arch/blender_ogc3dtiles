@@ -35,7 +35,8 @@ import tempfile
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
-               "max_sse", "use_overlays", "agg_params", "overlay_detail_px")
+               "max_sse", "use_overlays", "agg_params", "overlay_detail_px",
+               "plane_shape", "plane_height", "plane_west", "plane_south", "plane_east", "plane_north")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
                   "image_format", "min_level", "max_level", "enabled", "alpha", "water")
 SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size", "align")

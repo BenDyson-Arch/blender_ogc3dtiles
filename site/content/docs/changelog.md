@@ -8,6 +8,14 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Image Plane, a new type of entry.** A surface that only carries its raster overlays: a georeferenced map
+  from an XYZ template, an orthophoto, a GeoJSON mask. See-through where they have no imagery, it lies flat on
+  Blender's ground at the scene origin (with a height) or follows the ellipsoid, and only streams over the union
+  of its overlays' footprints: an area typed in or filled *From View* for URL templates, ion, Bing and Google,
+  the features' extent of a GeoJSON, the bounding box a TMS or WMTS server declares. Its tiles come from the
+  tile pool: 0.75 ms per tile on the main thread (median, over Venice), the pressing onto the plane in the load
+  threads. Saved with the file and in libraries. See
+  [Raster overlays](/features/raster-overlays#an-image-plane-imagery-on-its-own).
 - **No URL field under an empty list.** With no tileset in the list, the sidebar says to add one with + or from
   the library, instead of showing a URL and an ion token field.
 - **X-ray, Shadeless, Shared shader nodes and metadata no longer slow a stream.** With one of them on, or
