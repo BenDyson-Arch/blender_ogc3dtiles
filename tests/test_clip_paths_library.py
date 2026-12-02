@@ -429,3 +429,76 @@ def test_a_box_footprint_holds_the_box_and_keep_modes_need_no_python_excluder():
         before = clipping.clip_excluders(item, polys, n_boxes=1)
         assert clipping.keep_box_excluders(mode, "abc", before, [box]) == (before, [box])
     assert clipping.keep_box_excluders("KEEP_ANY", "abc", [], []) == ([], [])
+    # a binding with a box excluder in C++: the boxes stay boxes in the keep modes too
+    assert clipping.keep_box_excluders("KEEP_ALL", "abc", [], [box], native=True) == ([], [box])
+    assert clipping.keep_box_excluders("KEEP_ANY", "abc", [], [box], native=True) == ([], [box])
+    assert clipping.keep_box_excluders("KEEP_ANY", "abc", [], [box], native=False)[1] == []
+    item.clip_mode = "KEEP_ANY"                       # with polygons, "outside them all" is one outline again
+    mixed = clipping.clip_excluders(item, polys, n_boxes=1)
+    assert clipping.keep_box_excluders("KEEP_ANY", "abc", mixed, [box], native=True)[1] == []
+    item.clip_mode = "KEEP_ALL"                       # outside one volume is enough: the polygons' excluders and the box's
+    mixed = clipping.clip_excluders(item, polys, n_boxes=1)
+    assert clipping.keep_box_excluders("KEEP_ALL", "abc", mixed, [box], native=True) == (mixed, [box])
+    clipping.KEEP_BOXES_NATIVE = False                # switched off (measurements)
+    try:
+        assert clipping.keep_box_excluders("KEEP_ALL", "abc", [], [box], native=True)[1] == []
+    finally:
+        clipping.KEEP_BOXES_NATIVE = True
+
+
+def test_clip_boxes_go_to_the_bindings_box_excluder_when_it_has_one(monkeypatch):
+    from blender_ogc3dtiles.tileset import native_backend as nb
+
+    class Base:
+        pass
+
+    made = []
+
+    class Box:
+        def __init__(self, boxes, inside=True, all=False):
+            made.append((boxes.shape, inside, all))
+
+    def backend(sel):
+        b = nb.CesiumNativeBackend.__new__(nb.CesiumNativeBackend)
+        b._cs = types.SimpleNamespace(tiles=types.SimpleNamespace(selection=sel))
+        b._asys, b._excluders, b._ds_excluder = None, {}, None
+        b._tileset = types.SimpleNamespace(options=types.SimpleNamespace(excluders=None))
+        return b
+
+    box = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    new = types.SimpleNamespace(ITileExcluder=Base, RasterizedPolygonsTileExcluder=lambda o: ("poly", o), BoxTileExcluder=Box)
+    old = types.SimpleNamespace(ITileExcluder=Base, RasterizedPolygonsTileExcluder=lambda o: ("poly", o))
+    b = backend(new)
+    assert b.has_box_excluder() and not backend(old).has_box_excluder()
+    for mode, inside, every in (("CUT_ANY", True, False), ("CUT_ALL", True, True), ("KEEP_ANY", False, True),
+                                ("KEEP_ALL", False, False)):
+        b.set_excluders([], [box, box], mode)
+        assert made[-1] == ((2, 3, 4), inside, every)
+        assert isinstance(b._excluders["boxes"], Box) and b._tileset.options.excluders == [b._excluders["boxes"]]
+    b = backend(old)                                  # an older wheel: the excluder written in Python
+    b.set_excluders([], [box], "CUT_ANY")
+    assert isinstance(b._excluders["boxes"], Base) and len(made) == 4
+    monkeypatch.setattr(nb, "BOX_EXCLUDER", False)    # switched off (measurements)
+    b = backend(new)
+    b.set_excluders([], [box], "CUT_ANY")
+    assert isinstance(b._excluders["boxes"], Base) and len(made) == 4
+
+
+def test_the_python_box_excluder_reads_the_tiles_half_axes_as_the_binding_gives_them():
+    import numpy as np
+    from blender_ogc3dtiles.tileset import native_backend as nb
+
+    class Base:
+        pass
+
+    box = [[1 / 20, 0.0, 0.0, 0.0], [0.0, 1 / 20, 0.0, 0.0], [0.0, 0.0, 1 / 20, 0.0]]     # |x|, |y|, |z| <= 20
+    # a tile 12 long along y, 2 along x and z, at x = 15: inside the box. The binding's array has one half axis
+    # per row (a glm matrix, column by column); read as columns the tile would be 12 long along x, and across
+    obb = types.SimpleNamespace(center=np.array([15.0, 0.0, 0.0]),
+                                half_axes=np.array([[0.0, 6.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]))
+    tile = types.SimpleNamespace(bounding_volume=types.SimpleNamespace(as_oriented_bounding_box=lambda: obb))
+    assert nb._volume_excluder(Base, [box], "CUT_ANY", []).should_exclude(tile)
+    assert not nb._volume_excluder(Base, [box], "KEEP_ANY", []).should_exclude(tile)
+    obb.center = np.array([15.0, 16.0, 0.0])          # now it sticks out along y
+    assert not nb._volume_excluder(Base, [box], "CUT_ANY", []).should_exclude(tile)
+

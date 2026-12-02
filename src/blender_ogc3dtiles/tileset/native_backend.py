@@ -535,7 +535,10 @@ def _volume_excluder(base, boxes, mode, joined):
         def should_exclude(self, tile):
             if rows:
                 obb = tile.bounding_volume.as_oriented_bounding_box()
-                cut = cut_fast(obb.center.tolist(), obb.half_axes.tolist, rows, want, every)
+                # the binding's array holds the glm matrix column by column: row i is the i-th half axis, and
+                # obb_vs_box wants them as columns (read as they came, 8 to 37 of 4,300 tiles visited over Rome
+                # got another answer than cesium-native's own test of the same box, BoxTileExcluder)
+                cut = cut_fast(obb.center.tolist(), obb.half_axes.T.tolist, rows, want, every)
                 if not (every and cut):         # settled by the boxes alone
                     return cut
             return all(j.should_exclude(tile) for j in joined)
@@ -777,6 +780,7 @@ def raster_image(name: str):
     RASTER_IMAGES.add(img.name)
     return img
 TASK_THREADS = 0      # worker threads of cesium-native's task processor (requests and decoding); 0: its default
+BOX_EXCLUDER = True   # clip boxes tested by the binding's BoxTileExcluder when it has one (false: the Python excluder)
 NETWORK_THREADS = 0   # > 0: requests on that many threads of their own (asset_fixes.make_network_threads_accessor,
 #                       Ben Dyson's): off, see the Performance page ("Requests on threads of their own")
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
@@ -1015,12 +1019,26 @@ class CesiumNativeBackend:
             exc = sel.RasterizedPolygonsTileExcluder
             made = {s["uid"]: exc(_make_overlay(self._cs, s, self._asys)) for s in specs}
             joined = [made.pop(s["uid"]) for s in specs if s.get("and")]
-            if boxes or joined:
+            if boxes and not joined and self.has_box_excluder():
+                # tested in cesium-native, without a call into Python per tile visited
+                from .. import clipping
+                want, every = clipping.box_rule(mode)
+                made["boxes"] = sel.BoxTileExcluder(np.asarray(boxes, dtype=np.float64).reshape(-1, 3, 4),
+                                                    inside=want == 1, all=bool(every))
+            elif boxes or joined:
                 made["boxes"] = _volume_excluder(sel.ITileExcluder, boxes, mode, joined)
             self._excluders = made
             self._apply_excluders()
         except Exception as exc:          # noqa: BLE001
             print("[3DTiles/native] excluders update failed: %r" % (exc,))
+
+    def has_box_excluder(self) -> bool:
+        """The binding has the C++ box excluder (cesium-native-python with BoxTileExcluder); BOX_EXCLUDER false
+        keeps the Python one (measurements)."""
+        try:
+            return bool(BOX_EXCLUDER) and hasattr(self._cs.tiles.selection, "BoxTileExcluder")
+        except AttributeError:
+            return False
 
     def _apply_excluders(self):
         extra = [self._ds_excluder] if self._ds_excluder is not None else []

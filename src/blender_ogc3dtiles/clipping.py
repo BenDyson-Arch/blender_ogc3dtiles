@@ -329,7 +329,13 @@ def box_footprint(box) -> list:
     return [list(p) for p in hull] if len(hull) >= MIN_LOOP else []
 
 
-def keep_box_excluders(mode, uid, specs, boxes) -> tuple:
+# The "keep" modes with a binding that has a box excluder in C++ (``native``): the boxes stay boxes. Over Rome a
+# selection then takes 1.3 to 1.4 ms against 3.6 to 4.0 ms with the footprint outline (3.9 ms without a clip), and a
+# tile over or under the box is left out instead of loaded and cut. False: footprints always (measurements).
+KEEP_BOXES_NATIVE = True
+
+
+def keep_box_excluders(mode, uid, specs, boxes, native: bool = False) -> tuple:
     """(excluder specs, boxes left for the Python excluder). In the "keep" modes a tile is left out when it
     is outside the volumes, and what is outside a box's footprint is outside the box: the boxes join the
     polygons as outlines, tested by cesium-native itself (RasterizedPolygonsTileExcluder, inverted). A Python
@@ -337,9 +343,13 @@ def keep_box_excluders(mode, uid, specs, boxes) -> tuple:
     over Rome, against 5 to 6 ms this way (the binding gives Python's lock back and forth for each call, and
     reading the tile's box takes 10 us). A tile over or under a box but inside its footprint is no longer left
     out: it is loaded, and cut away like the tiles the box goes through. The "cut" modes need the heights:
-    their boxes stay with the Python excluder."""
+    their boxes go to the backend's box excluder (the binding's BoxTileExcluder, or the one in Python).
+    ``native``: the backend tests boxes in C++; the keep modes then leave their boxes to it as well, unless
+    polygons must be "outside them all" together with the boxes (KEEP_ANY with polygons: one outline again)."""
     if mode not in ("KEEP_ANY", "KEEP_ALL") or not boxes:
         return list(specs), list(boxes)
+    if native and KEEP_BOXES_NATIVE and (mode == "KEEP_ALL" or not specs):
+        return list(specs), list(boxes)             # ``native``: the backend tests boxes in C++, heights included
     feet = [box_footprint(b) for b in boxes]
     if not all(feet):
         return list(specs), list(boxes)

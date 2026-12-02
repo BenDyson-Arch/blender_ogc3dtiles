@@ -534,7 +534,9 @@ def _apply_excluders(props, st, item) -> None:
     boxes = [] if st.get("clip_no_excluders") else _clip_box_units(props, item, st)
     if boxes:                                        # the "keep" modes: boxes as outlines, tested in cesium-native
         from .. import clipping
-        excluders, boxes = clipping.keep_box_excluders(item.clip_mode, item.uid, excluders, boxes)
+        native = getattr(backend, "has_box_excluder", None)
+        excluders, boxes = clipping.keep_box_excluders(item.clip_mode, item.uid, excluders, boxes,
+                                                       native=bool(native and native()))
     excluders = list(excluders) + list(st.get("plane_ex_specs") or [])   # an Image Plane's footprints (plane)
     sig = repr((excluders, boxes, item.clip_mode))
     if sig != st.get("clip_ex_sig"):
