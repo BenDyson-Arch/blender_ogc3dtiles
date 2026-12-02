@@ -162,7 +162,8 @@ def pool_tile(objs, name, key, nodes=4, links=3):
     tex = types.SimpleNamespace(name=io.TILE_TEX, image=img, type="TEX_IMAGE")
     nt = types.SimpleNamespace(nodes=Coll([tex] + [types.SimpleNamespace(name=f"n{i}", type="MATH") for i in range(nodes - 1)]),
                                links=list(range(links)))
-    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False, users=1)
+    mat = types.SimpleNamespace(node_tree=nt, use_backface_culling=False, users=1,
+                                get=lambda k, d=None: d)
     me = types.SimpleNamespace(materials=[mat], cleared=0, keys=lambda: [], users=1)
     me.clear_geometry = lambda: setattr(me, "cleared", me.cleared + 1)
     o = add(objs, name)
@@ -393,6 +394,82 @@ def test_a_clipped_mesh_tile_from_the_pool_keeps_its_modifier_on(pool):
     o.modifiers = Mods([modifier("OGC3D Clip")])
     io.set_tile_visible("c", False)
     assert o.eye == {"vl": True} and not o.hide_viewport and o.modifiers[0].show_viewport
+
+
+def test_shared_geometry_nodes_on_a_pool_tile_are_off_while_the_eye_hides_it(pool, monkeypatch):
+    # a mesh: its clip group stays on (evaluated only when a clip volume moves), the user's graph does not
+    o = pool_tile(pool, "g", "root|42|10|")[0]
+    o.modifiers = Mods([modifier(io.SHARED_MOD), modifier("OGC3D Clip")])
+    assert io._pool_mods_ok(o, False) and not io._pool_mods_ok(o, True)
+    io.set_tile_visible("g", False)
+    assert o.eye == {"vl": True} and not o.hide_viewport
+    assert [m.show_viewport for m in o.modifiers] == [False, True]
+    io.set_tile_visible("g", True)
+    assert [m.show_viewport for m in o.modifiers] == [True, True]
+    # points whose sizes do not follow the view: Points stays on, the graph is still switched off
+    monkeypatch.setattr(io, "POINT_MODS_FOLLOW", [False])
+    p = point_tile(pool, "p", mods=(io.SHARED_MOD, "Points"))[0]
+    assert io._pool_mods_ok(p, True)
+    io.set_tile_visible("p", False)
+    assert [m.show_viewport for m in p.modifiers] == [False, True]
+    io.set_tile_visible("p", True)
+    assert [m.show_viewport for m in p.modifiers] == [True, True]
+    assert io._pool_ok(types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace(tile_geometry=True)), None)
+
+
+def test_a_pool_tile_with_extra_maps_has_their_images_and_gives_them_back(pool):
+    key = "root|42|10|nm|"
+    assert io._has_maps(key) and io._has_maps("root|42|10|e|slots") and not io._has_maps("root|42|10||")
+    assert not io._has_maps("root|42|10|v|") and not io._has_maps("points|root|42|")
+    io.MAT_TEMPLATES[key] = "OGC3D Template"
+    o, _me, mat, img = pool_tile(pool, "t", key)
+    mat.get = lambda k, d=None: key if k == io.TEMPLATE_KEY else d
+    maps = []
+    for kind in ("normal", "mr"):
+        im = types.SimpleNamespace(packed_file=object(), packed=[], freed=0, users=1)
+        im.pack = lambda data=None, data_len=0, im=im: im.packed.append(bytes(data))
+        im.buffers_free = lambda im=im: setattr(im, "freed", im.freed + 1)
+        mat.node_tree.nodes.append(types.SimpleNamespace(name=io.MAP_NODE[kind], image=im, type="TEX_IMAGE"))
+        maps.append(im)
+    o.props[io.POOL_SIG] = io._pool_signature(o, [mat])
+    assert io._pool_maps(mat) == {"normal": maps[0], "mr": maps[1]}
+    assert io._pool_parts(o) is not None
+    maps[1].packed_file = None                       # (Unpack Resources): not as the pool made it
+    assert io._pool_parts(o) is None
+    maps[1].packed_file = object()
+    assert io.pool_recycle([("t", [])], None) == []
+    assert img.freed == 1 and [im.freed for im in maps] == [1, 1] and all(len(im.packed) == 1 for im in maps)
+
+
+def test_map_factors_are_written_only_when_they_differ():
+    class Sock:
+        def __init__(self, v):
+            self.v, self.writes = v, 0
+
+        @property
+        def default_value(self):
+            return self.v
+
+        @default_value.setter
+        def default_value(self, v):
+            self.v, self.writes = v, self.writes + 1
+
+    strength, rough, metal, emit = Sock(1.0), Sock(1.0), Sock(0.25), Sock((1.0, 1.0, 1.0, 1.0))
+    img = types.SimpleNamespace(name="own")
+    nodes = Coll([types.SimpleNamespace(name=io.NORMAL_MAP, inputs={"Strength": strength}),
+                  types.SimpleNamespace(name=io.MR_ROUGH, inputs=[None, rough]),
+                  types.SimpleNamespace(name=io.MR_METAL, inputs=[None, metal]),
+                  types.SimpleNamespace(name=io.EMIT_FACTOR, inputs=[None] * 7 + [emit]),
+                  types.SimpleNamespace(name=io.MAP_NODE["normal"], image=img)])
+    nt = types.SimpleNamespace(nodes=nodes)
+    io._set_map_values(nt, {"normal_scale": 1.0, "roughness": 1.0, "metallic": 0.25}, None)
+    assert [s.writes for s in (strength, rough, metal, emit)] == [0, 0, 0, 0]
+    assert nodes[4].image is img                     # None: a pool object's own images stay
+    io._set_map_values(nt, {"normal_scale": 0.5, "roughness": 0.3, "metallic": 0.25, "emissive_factor": (0, 0, 0)}, None)
+    assert [s.writes for s in (strength, rough, metal, emit)] == [1, 1, 0, 1] and emit.v == (0.0, 0.0, 0.0, 1.0)
+    other = types.SimpleNamespace(name="other")
+    io._set_map_values(nt, {}, {"normal": other})
+    assert nodes[4].image is other
 
 
 def test_a_point_tile_built_the_long_way_keeps_hide_viewport(pool):

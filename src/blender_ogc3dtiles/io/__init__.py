@@ -683,22 +683,31 @@ def point_template_key(scene, root, payload: dict, point_source: bool):
     return f"points|{'splats|' if payload.get('splats') else ''}{root.name}|{_toggle_sig(scene)}|"
 
 
-def _set_map_values(nt, mp: dict, maps: dict) -> None:
-    """A tile's own maps and factors, on a material built for its texture set (or copied from its template)."""
-    for kind, node_name in MAP_NODE.items():
-        n = nt.nodes.get(node_name)
-        if n is not None:
-            n.image = maps.get(kind)
+def _set_map_values(nt, mp: dict, maps) -> None:
+    """A tile's own maps and factors, on a material built for its texture set (or copied from its template).
+    ``maps``: the images by kind, or None to leave the nodes' images (a pool object's own, whose bytes were
+    swapped). A factor is written only when it differs: a node write goes through every material of the file."""
+    if maps is not None:
+        for kind, node_name in MAP_NODE.items():
+            n = nt.nodes.get(node_name)
+            if n is not None:
+                n.image = maps.get(kind)
     n = nt.nodes.get(NORMAL_MAP)
     if n is not None:
-        n.inputs["Strength"].default_value = float(mp.get("normal_scale", 1.0))
+        v = float(mp.get("normal_scale", 1.0))
+        if abs(n.inputs["Strength"].default_value - v) > 1e-6:
+            n.inputs["Strength"].default_value = v
     for node_name, k in ((MR_ROUGH, "roughness"), (MR_METAL, "metallic")):
         n = nt.nodes.get(node_name)
         if n is not None:
-            n.inputs[1].default_value = float(mp.get(k, 1.0))
+            v = float(mp.get(k, 1.0))
+            if abs(n.inputs[1].default_value - v) > 1e-6:
+                n.inputs[1].default_value = v
     n = nt.nodes.get(EMIT_FACTOR)
     if n is not None:                                # Mix (colour): inputs 6 and 7 are A and B
-        n.inputs[7].default_value = (*mp.get("emissive_factor", (1.0, 1.0, 1.0)), 1.0)
+        v = (*(float(x) for x in mp.get("emissive_factor", (1.0, 1.0, 1.0))), 1.0)
+        if any(abs(a - b) > 1e-6 for a, b in zip(n.inputs[7].default_value, v)):
+            n.inputs[7].default_value = v
 
 
 def _material_from_template(tkey: str, img, name: str, mp=None, maps=None):
@@ -827,10 +836,9 @@ def clear_templates() -> None:
               if m is not None and m.get(TEMPLATE_MARK) and not m.users]
     MAT_TEMPLATES.clear()
     _toggles["sig"] = None
-    seed = bpy.data.images.get(_placeholder[1]) if len(_placeholder) > 1 else None
+    seeds = [bpy.data.images.get(n) for n in _placeholder[1:] if n]
     del _placeholder[1:]
-    if seed is not None and not seed.users:          # the image the pool images are copies of
-        doomed.append(seed)
+    doomed += [seed for seed in seeds if seed is not None and not seed.users]    # the images the pool's are copies of
     if doomed:
         bpy.data.batch_remove(doomed)
 
@@ -1357,9 +1365,10 @@ def _fast(what: str) -> bool:
 
 
 def _pool_ok(scene, root) -> bool:
-    """Tiles of this tileset can come from the pool: none gets the Shared geometry nodes modifier, whose group
-    is the user's. The modifiers the add-on itself puts on a tile (POOL_MODS) are on the pool objects."""
-    return not getattr(scene.ogc3dtiles, "tile_geometry", False)
+    """Tiles of this tileset can come from the pool. With Shared geometry nodes on they still do: the pool
+    objects are made with its modifier, first in their stack as apply_tile_geometry puts it (the option is in
+    the toggle signature, so in the pool key), and it is switched off while the eye hides them (_mods_shown)."""
+    return True
 
 
 # A pool object carries the modifiers its tiles would get: Points on a point tile, the tileset's clip group on
@@ -1375,6 +1384,7 @@ def _pool_ok(scene, root) -> bool:
 # again is then free. The clip group of a mesh tile is left on: it is evaluated again only when a clip volume
 # moves. (``hide_viewport`` on 10 of these tiles: 20 to 25 ms of update, 45 to 61 ms with 600 tiles.)
 POOL_MODS = ("Points", "OGC3D Clip", "Splats")       # the second is clip_nodes.GN_MOD
+SHARED_MOD = "OGC3D Geometry"                        # TILE_GEOMETRY_MOD, below: Shared geometry nodes, the user's graph
 POINT_KEY = "points|"                                # how a point tile's template key starts
 SPLAT_KEY = "points|splats|"                         # ... and a splat tile's: its pool objects carry Splats
 POINT_MODS_FOLLOW = [True]                           # points_follow_view() of the scene (the streaming step, and
@@ -1421,7 +1431,7 @@ def _pool_mods_ok(o, points: bool) -> bool:
     point tile has Points or Splats, a mesh neither."""
     seen = False
     for m in o.modifiers:
-        if m.name not in POOL_MODS or m.type != "NODES" or m.node_group is None:
+        if (m.name not in POOL_MODS and m.name != SHARED_MOD) or m.type != "NODES" or m.node_group is None:
             return False
         seen = seen or m.name in (POOL_MODS[0], POOL_MODS[2])
     return seen == points
@@ -1433,10 +1443,16 @@ def eye_ok(o) -> bool:
     return o.type == "MESH" and (not len(o.modifiers) or POOL_KEY in o or POOL_PROP in o)
 
 
-def _mods_shown(o, shown: bool) -> None:
+def _mods_shown(o, shown: bool, shared=None) -> None:
     """A point tile from the pool: its modifiers (the pool's own, not one the user added) off while the eye
-    hides it."""
+    hides it. ``shared``: the Shared geometry nodes modifier of any pool tile, off while the eye hides it
+    whatever the point settings: its graph is the user's, and may be heavy or follow the frame (the height
+    reveal demo); None leaves it as it is."""
     mods = o.modifiers
+    if shared is not None:
+        g = mods.get(SHARED_MOD)
+        if g is not None and g.show_viewport != shared:
+            g.show_viewport = shared
     if mods.get(POOL_MODS[0]) is None:
         return
     for m in mods:
@@ -1453,19 +1469,42 @@ def _placeholder_bytes() -> bytes:
     return _placeholder[0]
 
 
-def _pool_image():
+def _pool_image(data: bool = False):
     """A pool object's own image, holding one pixel until a tile's bytes replace it: a copy of a first one.
     Made from bytes, each would need its ``source`` written, which walks every material of the file; loaded
-    from a file, each took 0.6 ms (Windows opens the file anew)."""
-    seed = bpy.data.images.get(_placeholder[1]) if len(_placeholder) > 1 else None
+    from a file, each took 0.6 ms (Windows opens the file anew). ``data``: for a normal or metallic-roughness
+    map, read as numbers (Non-Color): the copies of a second seed, so that no copy needs its colour space set."""
+    i = 2 if data else 1
+    seed = bpy.data.images.get(_placeholder[i]) if len(_placeholder) > i and _placeholder[i] else None
     if seed is None or seed.packed_file is None or seed.source != "FILE":
         blank = _placeholder_bytes()
         seed = bpy.data.images.new(POOL_IMAGE, 8, 8)
         seed.pack(data=blank, data_len=len(blank))
         seed.source = "FILE"
-        del _placeholder[1:]
-        _placeholder.append(seed.name)
+        if data:
+            seed.colorspace_settings.name = "Non-Color"
+        while len(_placeholder) <= i:
+            _placeholder.append("")
+        _placeholder[i] = seed.name
     return seed.copy()
+
+
+def _has_maps(tkey: str) -> bool:
+    """A template key of a material with a normal, metallic-roughness or emissive map (template_key: the
+    field before the last holds their letters, and "v" for vertex colours)."""
+    parts = tkey.rsplit("|", 2)
+    return len(parts) == 3 and any(c in parts[1] for c in "nme")
+
+
+def _pool_maps(mat) -> dict:
+    """The images of a material's extra maps, by kind: the pool object's own, as its texture."""
+    out = {}
+    nodes = mat.node_tree.nodes
+    for kind, node_name in MAP_NODE.items():
+        n = nodes.get(node_name)
+        if n is not None:
+            out[kind] = n.image
+    return out
 
 
 def _pool_parts(o, root=None):
@@ -1490,6 +1529,9 @@ def _pool_parts(o, root=None):
                     continue
             if tex is None or tex.image is None or tex.image.packed_file is None:
                 return None
+            if _has_maps(str(mat.get(TEMPLATE_KEY, ""))) and any(
+                    im is None or im.packed_file is None for im in _pool_maps(mat).values()):
+                return None
             out.append((mat, tex.image))
         if len(o.modifiers) or points:
             if not _pool_mods_ok(o, points):
@@ -1513,7 +1555,8 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
     relations rebuild for all of them). ``inverse``: their parent inverse, when ``root`` is a dataset's Empty;
     ``top``: the tileset's root then (its clip configuration)."""
     tmpls = []
-    for tkey in _pool_templates(pkey):
+    tkeys = _pool_templates(pkey)
+    for tkey in tkeys:
         tmpl = bpy.data.materials.get(MAT_TEMPLATES.get(tkey, ""))
         if tmpl is None or tmpl.get(TEMPLATE_MARK) != tkey or tmpl.node_tree is None \
                 or (tmpl.node_tree.nodes.get(TILE_TEX) is None and not _untextured(tkey)):
@@ -1524,6 +1567,10 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
     from ..clip_nodes import _cfg, apply_to_tile
     cfg = _cfg(root if top is None else top)
     xray_points = None
+    try:
+        shared = ensure_tile_geometry_group() if bpy.context.scene.ogc3dtiles.tile_geometry else None
+    except AttributeError:
+        shared = None
     if points:
         try:
             display = bpy.context.scene.ogc3dtiles.point_display
@@ -1549,9 +1596,14 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
             del mat[TEMPLATE_MARK]
             mats.append(mat)
         t2 = pc()
-        for mat, img in zip(mats, imgs):
+        for mat, img, tkey in zip(mats, imgs, tkeys):
             if img is not None:
                 mat.node_tree.nodes[TILE_TEX].image = img
+            if _has_maps(tkey):                      # an image of its own per map, as for the texture
+                for kind, node_name in MAP_NODE.items():
+                    node = mat.node_tree.nodes.get(node_name)
+                    if node is not None:
+                        node.image = _pool_image(kind != "emissive")
             _own_overlay_images(mat)
         t3 = pc()
         for mat in mats:
@@ -1563,6 +1615,8 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
         o.parent = root                              # Blender resets the parent inverse itself when it sets a parent
         if inverse is not None:
             o.matrix_parent_inverse = inverse
+        if shared is not None:                       # Shared geometry nodes: first in the stack
+            o.modifiers.new(SHARED_MOD, "NODES").node_group = shared
         if splats:                                   # its modifiers, as a tile built the long way gets them
             _add_splats_modifier(o)
             if xray_points is not None:              # X-ray shows splat tiles as points: the group it would swap in
@@ -1703,6 +1757,10 @@ def pool_recycle(records, scene) -> list:
             if img is not None:
                 img.pack(data=blank, data_len=len(blank))    # the tile's texture leaves the memory, and the GPU
                 img.buffers_free()
+                if _has_maps(str(mat.get(TEMPLATE_KEY, ""))):
+                    for im in _pool_maps(mat).values():      # ... and its maps
+                        im.pack(data=blank, data_len=len(blank))
+                        im.buffers_free()
             for n in _overlay_nodes(mat):            # and its rasters
                 if n.image is not None and n.image.get(OVERLAY_OWN) and n.image.get("ogc_raster"):
                     clear = overlay_blank()
@@ -1842,8 +1900,9 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         keys = []
         for mp in p_mats:
             textured = mp.get("image") is not None
-            if (textured and p_images.get(mp["image"]) is None) or any(mp.get(k) is not None for k in EXTRA_MAPS):
-                why = "no image or extra maps"
+            if (textured and p_images.get(mp["image"]) is None) or any(
+                    mp.get(k) is not None and p_images.get(mp[k]) is None for k in EXTRA_MAPS):
+                why = "an image that could not be read"
                 break
             tkey = template_key(scene, root, mp, True if textured else None, payload)
             if tkey not in MAT_TEMPLATES:           # a key's first tile is built the long way
@@ -2009,6 +2068,12 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                 data_names.append(img.name)
             else:
                 _plain_color(mat, mp)
+            if any(mp.get(k) is not None for k in EXTRA_MAPS):       # its maps: bytes into the pool object's images
+                for kind, im in _pool_maps(mat).items():
+                    if mp.get(kind) is not None:
+                        _swap_image(im, images[mp[kind]])
+                        data_names.append(im.name)
+                _set_map_values(mat.node_tree, mp, None)
             data_names.append(mat.name)
             data_names += own_overlay_names([mat])
         lap("image")
@@ -2790,7 +2855,7 @@ def _set_points_inputs(mod, ng, radius, mat):
 
 
 TILE_GEOMETRY_GROUP = "OGC3D Tile Geometry"
-TILE_GEOMETRY_MOD = "OGC3D Geometry"
+TILE_GEOMETRY_MOD = SHARED_MOD
 
 
 def ensure_tile_geometry_group():
@@ -2830,14 +2895,18 @@ def apply_tile_geometry(obj) -> bool:
         return False
     mod = obj.modifiers.new(TILE_GEOMETRY_MOD, "NODES")
     mod.node_group = ensure_tile_geometry_group()
-    try:
-        with bpy.context.temp_override(object=obj):
-            bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
-    except Exception:
+    if len(obj.modifiers) > 1:                       # nothing to move on a mesh tile without another modifier
+        # ``modifiers.move`` first: the operator took 15 to 45 ms per tile with hundreds of tiles in the scene
+        # (it was called for every tile, 16 ms of a tile's build, and switching the option on with 760 tiles
+        # loaded took 36 s)
         try:
             obj.modifiers.move(len(obj.modifiers) - 1, 0)
-        except Exception:
-            pass
+        except Exception:                            # noqa: BLE001
+            try:
+                with bpy.context.temp_override(object=obj):
+                    bpy.ops.object.modifier_move_to_index(modifier=mod.name, index=0)
+            except Exception:                        # noqa: BLE001
+                pass
     return True
 
 
@@ -2857,9 +2926,21 @@ def tile_mesh_objects():
 
 
 def set_tile_geometry(enabled: bool) -> int:
+    """The Shared geometry nodes modifier on every tile, or off them. A tile from the pool that the eye hides
+    gets it switched off, as the pool's own (_mods_shown): it is evaluated when the tile is shown."""
     n = 0
+    layers = _layers()
     for o in list(tile_mesh_objects()):
-        n += bool(apply_tile_geometry(o) if enabled else remove_tile_geometry(o))
+        done = bool(apply_tile_geometry(o) if enabled else remove_tile_geometry(o))
+        n += done
+        if done and enabled and POOL_KEY in o and not o.hide_viewport:
+            for vl in layers:
+                try:
+                    if o.hide_get(view_layer=vl):
+                        o.modifiers[SHARED_MOD].show_viewport = False
+                        break
+                except RuntimeError:                 # not in that view layer
+                    pass
     return n
 
 
@@ -3031,7 +3112,7 @@ def _set_hidden(o, hidden: bool, layers=None, now: bool = False, render: bool = 
     fast = _fast("eye")
     eye = hidden and fast and eye_ok(o)
     if len(o.modifiers) and (POOL_KEY in o or POOL_PROP in o):       # (also with the pool preference turned off
-        _mods_shown(o, not (eye and POINT_MODS_FOLLOW[0]))            # mid-stream: shown, its modifiers are on)
+        _mods_shown(o, not (eye and POINT_MODS_FOLLOW[0]), not eye)   # mid-stream: shown, its modifiers are on)
     on_a_layer = False
     for vl in ((_layers() if layers is None else layers) if fast or not hidden else ()):   # showing: an eye left by
         # the pool preference turned off mid-stream is cleared too
@@ -3146,7 +3227,7 @@ def park_eye_hidden() -> int:
                     o.hide_viewport = True
                     o.hide_set(False, view_layer=vl)
                     if len(o.modifiers):             # a point tile's, switched off with the eye: back on, the
-                        _mods_shown(o, True)         # object is out of the depsgraph now
+                        _mods_shown(o, True, True)   # object is out of the depsgraph now
                     n += 1
                     break
             except RuntimeError:
