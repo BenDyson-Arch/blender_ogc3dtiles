@@ -54,3 +54,29 @@ def test_subdomain_is_stable_per_tile():
 def test_quadkey_alias_and_no_token_untouched():
     assert "~qk{z}.{x}.{reverseY}~" in xyz_template("https://a/{quadkey}.png")
     assert xyz_template("https://a/{z}/{x}/{y}.png") == "https://a/{z}/{x}/{reverseY}.png"
+
+
+def test_an_overlay_slot_keeps_its_place_on_the_tile_object():
+    import types
+
+    from blender_ogc3dtiles import overlays
+
+    class Obj(dict):
+        tags = 0
+
+        def update_tag(self, refresh=None):
+            self.tags += 1
+
+    def mapping(linked, loc=(0.25, 0.5, 0.0), scale=(2.0, 4.0, 1.0)):
+        return types.SimpleNamespace(inputs={"Location": types.SimpleNamespace(is_linked=linked, default_value=loc),
+                                             "Scale": types.SimpleNamespace(is_linked=linked, default_value=scale)})
+    o = Obj()
+    assert overlays._set_mapping_props(o, "ov1", (0.1, 0.2), (3.0, 5.0)) and o.tags == 1
+    assert o[overlays.LOC_PROP + "ov1"] == (0.1, 0.2, 0.0) and o[overlays.SCALE_PROP + "ov1"] == (3.0, 5.0, 1.0)
+    assert not overlays._set_mapping_props(o, "ov1", (0.1, 0.2), (3.0, 5.0)) and o.tags == 1    # the same: no tag
+    assert overlays._set_mapping_props(o, "ov1", (0.1, 0.2), (6.0, 5.0)) and o.tags == 2
+    assert overlays.mapping_values(mapping(True), o, "ov1") == ((0.1, 0.2), (6.0, 5.0))
+    assert overlays.mapping_values(mapping(True), o, "other") == ((0.0, 0.0), (0.0, 0.0))        # no raster yet
+    # a material built before the slots, or a tile without its object at hand: the node's own values
+    assert overlays.mapping_values(mapping(False), o, "ov1") == ((0.25, 0.5), (2.0, 4.0))
+    assert overlays.mapping_values(mapping(True), None, "ov1") == ((0.25, 0.5), (2.0, 4.0))

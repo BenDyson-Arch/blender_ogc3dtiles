@@ -506,7 +506,9 @@ def _volume_excluder(base, boxes, mode, joined):
     that must agree with them (``joined``, native excluders). Python, called on
     the main thread for each tile visited."""
     from .. import clipping
-    _want, every = clipping.box_rule(mode)
+    want, every = clipping.box_rule(mode)
+    rows = [tuple(tuple(float(v) for v in r) for r in b) for b in boxes]
+    cut_fast = clipping.boxes_cut_fast
 
     class VolumeExcluder(base):
         def __init__(self):
@@ -518,9 +520,9 @@ def _volume_excluder(base, boxes, mode, joined):
                 j.start_new_frame()
 
         def should_exclude(self, tile):
-            if boxes:
+            if rows:
                 obb = tile.bounding_volume.as_oriented_bounding_box()
-                cut = clipping.boxes_cut(obb.center.tolist(), obb.half_axes.tolist(), boxes, mode)
+                cut = cut_fast(obb.center.tolist(), obb.half_axes.tolist, rows, want, every)
                 if not (every and cut):         # settled by the boxes alone
                     return cut
             return all(j.should_exclude(tile) for j in joined)
@@ -734,6 +736,7 @@ def _make_overlay(cs, spec, asys=None):
 
 _SHARED = {}          # cache_dir → (task_processor, async_system, accessor)
 RASTER_BYTES = {}     # name of a raster overlay tile -> its TIFF bytes, while cesium-native holds it
+RASTER_IMAGES = set() # names of the rasters raster_image() made an Image of
 
 
 def raster_image(name: str):
@@ -750,8 +753,12 @@ def raster_image(name: str):
         img.colorspace_settings.name = "sRGB"       # walks every material of the file
     if img.name != name:                            # the name was taken: the events know the raster by it
         RASTER_BYTES[img.name] = data
+    RASTER_IMAGES.add(name)
+    RASTER_IMAGES.add(img.name)
     return img
 TASK_THREADS = 0      # worker threads of cesium-native's task processor (requests and decoding); 0: its default
+NETWORK_THREADS = 0   # > 0: requests on that many threads of their own (asset_fixes.make_network_threads_accessor,
+#                       Ben Dyson's): off, see the Performance page ("Requests on threads of their own")
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
 
@@ -797,6 +804,8 @@ def _shared_externals(cs, cache_dir, max_loads):
     except Exception as e:                  # noqa: BLE001
         print(f"[3DTiles] no certifi CA bundle: {e}")
     inner = cs.curl.CurlAssetAccessor(copts)
+    if NETWORK_THREADS:
+        inner = asset_fixes.make_network_threads_accessor(cs, inner, int(NETWORK_THREADS))
     if cache_dir:
         # tilesets on a NAS: served with an ETag so the cache below keeps them
         inner = asset_fixes.make_network_file_accessor(cs, inner)

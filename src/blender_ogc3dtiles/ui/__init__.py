@@ -80,12 +80,13 @@ def _refresh_cesium_status():
 
 # ── Stream state ──────────────────────────────────────────────────────────────
 class _Rec:
-    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef", "hidden_t", "parked")
+    __slots__ = ("holder", "data", "last_wanted", "visible", "tile", "count", "ecef", "hidden_t", "parked", "stats")
 
     def __init__(self, holder, data, tile=None):
         self.hidden_t = time.monotonic()    # hidden since (a tile is built hidden)
         self.parked = False                 # hidden for long: out of the depsgraph (see "parking")
         self.count = -1         # points + vertices, counted when the cap first needs it
+        self.stats = None       # (faces, vertices, points, {image name: pixels}) for the Statistics table
         self.ecef = None        # holder matrix in ECEF, float64: globe navigation places the tile again from it
         self.holder = holder
         self.data = data
@@ -401,6 +402,7 @@ def _process_overlay_events(scene, props, st) -> bool:
             else:
                 pending.get(key, {}).pop(uid, None)
             continue
+        rec.stats = None                             # the Statistics table counts its images again
         try:
             if ovl.apply_event(obj, ev, alpha_for, order_for):   # new nodes: the overlay is this tile's color,
                 from .. import color_correct                      # corrected at once
@@ -409,7 +411,10 @@ def _process_overlay_events(scene, props, st) -> bool:
             print(f"[3DTiles] overlay {ev[0]} failed on {key}: {e}")
     if freed:
         # rasters cesium-native dropped: one removal for all of them (each images.remove went through the file)
-        doomed = [im for im in (bpy.data.images.get(n) for n in freed) if im is not None and im.users == 0]
+        from ..tileset.native_backend import RASTER_IMAGES     # few rasters ever became an Image (a clip mask):
+        made = [n for n in freed if n in RASTER_IMAGES]        # no lookup by name for the others
+        RASTER_IMAGES.difference_update(made)
+        doomed = [im for im in (bpy.data.images.get(n) for n in made) if im is not None and im.users == 0]
         if doomed:
             bpy.data.batch_remove(doomed)
     return True
@@ -522,6 +527,9 @@ def _apply_excluders(props, st, item) -> None:
     excluders = st.get("clip_ex_specs") or []
     # polygons have no place on the globe for a local tileset, so no tile test
     boxes = [] if st.get("clip_no_excluders") else _clip_box_units(props, item, st)
+    if boxes:                                        # the "keep" modes: boxes as outlines, tested in cesium-native
+        from .. import clipping
+        excluders, boxes = clipping.keep_box_excluders(item.clip_mode, item.uid, excluders, boxes)
     sig = repr((excluders, boxes, item.clip_mode))
     if sig != st.get("clip_ex_sig"):
         backend.set_excluders(excluders, boxes, item.clip_mode)
@@ -832,9 +840,16 @@ def _clip_depsgraph_watch(scene, depsgraph):
                 roots[_state["streams"][it.uid].get("root_obj")] = it
     if not watched:
         return
+    by_data = {}                                     # mesh or curve name -> the entries one of its objects clips
+    for oname, its in watched.items():
+        o = bpy.data.objects.get(oname)
+        if o is not None and o.data is not None:
+            by_data.setdefault(o.data.name, []).extend(its)
     for u in depsgraph.updates:
         idb = u.id
         name = getattr(idb, "name", None)
+        if name not in watched and name not in roots and name not in by_data:
+            continue                                 # a tile: nearly every update of a streaming step
         # a box move only needs its attributes (_clip_live) and tile excluder;
         # polygons are baked for the masks and Geometry Nodes, so they rebuild on
         # a move too, as does everything when the tileset moves
@@ -852,11 +867,8 @@ def _clip_depsgraph_watch(scene, depsgraph):
             for it in boxes[name]:
                 _state["streams"][it.uid]["clip_box_t"] = time.monotonic()
         elif isinstance(idb, (bpy.types.Mesh, bpy.types.Curve)):
-            for oname, its in watched.items():
-                o = bpy.data.objects.get(oname)
-                if o is not None and o.data is not None and o.data.name == name:
-                    for it in its:
-                        clip_mark_dirty(scene, it)
+            for it in by_data.get(name, ()):
+                clip_mark_dirty(scene, it)
 
 
 _clip_depsgraph_watch._bpy_persistent = True       # = @bpy.app.handlers.persistent
@@ -3429,6 +3441,33 @@ def _fmt_count(n: int) -> str:
     return f"{n / 1e6:.2f} M" if n >= 1e6 else (f"{n / 1e3:.1f} k" if n >= 1e4 else str(n))
 
 
+def _tile_counts(o):
+    """(faces, vertices, points, {image name: pixels}) of one tile object, or None when it is gone."""
+    if o is None:
+        return None
+    faces = verts = pts = 0
+    imgs, mats = {}, set()
+    for m in ([o] if o.type == "MESH" else [c for c in o.children if c.type == "MESH"]):
+        me = m.data
+        if me is None:
+            continue
+        if m.modifiers.get("Points") is not None or not len(me.polygons):
+            pts += len(me.vertices)
+        else:
+            faces += len(me.polygons)
+            verts += len(me.vertices)
+        for mat in me.materials:
+            if mat is None or mat.name in mats or mat.node_tree is None:
+                continue
+            mats.add(mat.name)
+            for n in mat.node_tree.nodes:
+                im = getattr(n, "image", None) if n.type == "TEX_IMAGE" else None
+                if im is not None and im.name not in imgs:
+                    w, h = im.size
+                    imgs[im.name] = w * h
+    return faces, verts, pts, imgs
+
+
 def tile_stats() -> list:
     """[{name, shown, loaded, queued, faces, verts, pts, tex, px}]: the total first, then one per running
     stream, over the tiles shown. The tiles' own meshes and the images their materials sample: what Geometry
@@ -3438,7 +3477,6 @@ def tile_stats() -> list:
     memo = _state.get("stats")
     if isinstance(memo, tuple) and now - memo[0] < STATS_PERIOD_S:
         return memo[1]
-    objs = bpy.data.objects
     keys = ("shown", "loaded", "queued", "faces", "verts", "pts")
     rows, all_imgs = [], {}
     for st in list(_state["streams"].values()):
@@ -3446,32 +3484,27 @@ def tile_stats() -> list:
         row["name"] = st.get("name", "?")
         row["loaded"] = len(st.get("tiles", {}))
         row["queued"] = 0 if st.get("paused") else int(st.get("pending", 0))
-        imgs, mats = {}, set()
+        imgs = {}
         for rec in list(st.get("tiles", {}).values()):
             if not getattr(rec, "visible", False):
                 continue
-            o = objs.get(getattr(rec, "holder", "") or "")
-            if o is None:
-                continue
-            row["shown"] += 1
-            for m in ([o] if o.type == "MESH" else [c for c in o.children if c.type == "MESH"]):
-                me = m.data
-                if me is None:
+            # a tile's counts do not change once it is built: kept on its record (reading 1,500 tiles' meshes,
+            # materials and image sizes took 23 ms a second with the section open; overlay rasters attached
+            # later are counted with the next tiles that show them)
+            got = getattr(rec, "stats", None)
+            if got is None:
+                got = _tile_counts(tile_object(getattr(rec, "holder", "") or ""))
+                if got is None:
                     continue
-                if m.modifiers.get("Points") is not None or not len(me.polygons):
-                    row["pts"] += len(me.vertices)
-                else:
-                    row["faces"] += len(me.polygons)
-                    row["verts"] += len(me.vertices)
-                for mat in me.materials:
-                    if mat is None or mat.name in mats or mat.node_tree is None:
-                        continue
-                    mats.add(mat.name)
-                    for n in mat.node_tree.nodes:
-                        im = getattr(n, "image", None) if n.type == "TEX_IMAGE" else None
-                        if im is not None and im.name not in imgs:
-                            w, h = im.size
-                            imgs[im.name] = w * h
+                try:
+                    rec.stats = got
+                except AttributeError:               # a record of another kind (the Python backend's)
+                    pass
+            row["shown"] += 1
+            row["faces"] += got[0]
+            row["verts"] += got[1]
+            row["pts"] += got[2]
+            imgs.update(got[3])
         row["tex"], row["px"] = len(imgs), sum(imgs.values())
         all_imgs.update(imgs)
         rows.append(row)

@@ -29,7 +29,47 @@ ORDER_PROP = "ogc_order"
 def _names(uid):
     b = f"{NODE_TAG} {uid}"
     return {"uv": b + " UV", "map": b + " Map", "tex": b + " Tex", "mix": b + " Mix",
-            "alpha": b + " Alpha", "fac": b + " Factor"}
+            "alpha": b + " Alpha", "fac": b + " Factor", "loc": b + " Location", "scl": b + " Scale"}
+
+
+# Where a raster lies on a tile (an offset and a scale of the tile's overlay coordinates) changes with every
+# raster attached, twice per tile on average while a view loads. As values of the material's Mapping node each
+# write had Blender go through every node tree of the file: 0.4 ms each, 0.9 ms per raster attached, 20 % of the
+# streaming loop's time with an imagery overlay. In an overlay slot the Mapping node reads them from the tile
+# object instead (two custom properties, Attribute nodes of type Object): a write of them touches no node tree.
+LOC_PROP = "ogc_ovl_"               # + overlay uid, on a tile object: Location of that overlay's Mapping node
+SCALE_PROP = "ogc_ovs_"             # ... and its Scale
+
+
+def _slot_mapping(mp) -> bool:
+    """This Mapping node reads its Location and Scale from the tile object (an overlay slot)."""
+    return bool(mp.inputs["Location"].is_linked)
+
+
+def mapping_values(mp, obj, uid) -> tuple:
+    """((tx, ty), (sx, sy)) of overlay ``uid`` on a tile: from the tile object for an overlay slot, else the
+    Mapping node's own values."""
+    if obj is not None and _slot_mapping(mp):
+        loc, sc = obj.get(LOC_PROP + uid), obj.get(SCALE_PROP + uid)
+        if loc is None or sc is None:
+            return (0.0, 0.0), (0.0, 0.0)
+        return (float(loc[0]), float(loc[1])), (float(sc[0]), float(sc[1]))
+    loc, sc = mp.inputs["Location"].default_value, mp.inputs["Scale"].default_value
+    return (loc[0], loc[1]), (sc[0], sc[1])
+
+
+def _set_mapping_props(obj, uid, translation, scale) -> bool:
+    """The overlay's place on this tile, on the object. True when it changed."""
+    changed = False
+    for key, value in ((LOC_PROP + uid, (float(translation[0]), float(translation[1]), 0.0)),
+                       (SCALE_PROP + uid, (float(scale[0]), float(scale[1]), 1.0))):
+        cur = obj.get(key)
+        if cur is None or _differs(cur, value):
+            obj[key] = value
+            changed = True
+    if changed:
+        obj.update_tag(refresh={"OBJECT"})          # the evaluated object, which the shader reads, takes them
+    return changed
 
 
 def _overlay_mixes(nt):
@@ -37,17 +77,18 @@ def _overlay_mixes(nt):
             if n.name.startswith(NODE_TAG) and n.name.endswith(" Mix") and n.type == "MIX"]
 
 
-def layers(nt) -> list:
+def layers(nt, obj=None) -> list:
     """[(image, UV map, (tx, ty), (sx, sy), opacity)] of the overlays a mesh tile material shows, bottom
-    first: what Match Colors needs to read the colors as they are drawn."""
+    first: what Match Colors needs to read the colors as they are drawn. ``obj``: the tile object, which
+    holds the place of the rasters in overlay slots."""
     out = []
     for mix in sorted(_overlay_mixes(nt), key=lambda m: m.get(ORDER_PROP, 0)):
         base = mix.name[:-len(" Mix")]
         tex, mp, uv, fac = (nt.nodes.get(base + s) for s in (" Tex", " Map", " UV", " Factor"))
         if tex is None or tex.image is None or mp is None or uv is None or uv.type != "UVMAP":
             continue
-        loc, sc = mp.inputs["Location"].default_value, mp.inputs["Scale"].default_value
-        out.append((tex.image, uv.uv_map, (loc[0], loc[1]), (sc[0], sc[1]),
+        loc, sc = mapping_values(mp, obj, base[len(NODE_TAG) + 1:])
+        out.append((tex.image, uv.uv_map, loc, sc,
                     float(fac.inputs[0].default_value) if fac is not None else 1.0))
     return out
 
@@ -137,10 +178,11 @@ def _differs(socket_value, xy) -> bool:
     return any(abs(float(a) - float(b)) > 1e-6 * max(1.0, abs(float(b))) for a, b in zip(socket_value, xy))
 
 
-def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0, points=False) -> bool:
+def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0, points=False, obj=None) -> bool:
     """Overlays sharing a projection share a texture coordinate set, so the
     nodes are keyed by overlay uid. ``order``: position in the overlay list,
-    later layers mix over earlier ones. ``points``: a tile without faces."""
+    later layers mix over earlier ones. ``points``: a tile without faces. ``obj``: the tile object, which
+    holds the raster's place in an overlay slot (LOC_PROP)."""
     if mat is None or not mat.use_nodes or mat.node_tree is None:
         return False
     from .tileset.native_backend import RASTER_BYTES, raster_image
@@ -167,10 +209,13 @@ def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0,
         elif img is not None and tex.image != img:
             tex.image = img
         loc, sc = mp.inputs["Location"], mp.inputs["Scale"]
-        if _differs(loc.default_value, translation):
-            loc.default_value = (translation[0], translation[1], 0.0)
-        if _differs(sc.default_value, scale):
-            sc.default_value = (scale[0], scale[1], 1.0)
+        if obj is not None and loc.is_linked:       # an overlay slot: on the object, no node is written
+            _set_mapping_props(obj, uid, translation, scale)
+        else:
+            if _differs(loc.default_value, translation):
+                loc.default_value = (translation[0], translation[1], 0.0)
+            if _differs(sc.default_value, scale):
+                sc.default_value = (scale[0], scale[1], 1.0)
         uv = nt.nodes.get(nm["uv"])
         if uv is not None and uv.type == "UVMAP" and uv.uv_map != f"{OVERLAY_UV_PREFIX}{tex_id}":
             uv.uv_map = f"{OVERLAY_UV_PREFIX}{tex_id}"
@@ -193,6 +238,16 @@ def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0,
     mp.inputs["Location"].default_value = (translation[0], translation[1], 0.0)
     mp.inputs["Scale"].default_value = (scale[0], scale[1], 1.0)
     mp.location = (-600, y)
+    if img.get(OWN) and not points:                 # an overlay slot: Location and Scale from the tile object
+        for key, sock, prop, dy in (("loc", "Location", LOC_PROP, -180), ("scl", "Scale", SCALE_PROP, -360)):
+            at = nt.nodes.new("ShaderNodeAttribute")
+            at.name = at.label = nm[key]
+            at.attribute_type = "OBJECT"
+            at.attribute_name = prop + uid
+            at.location = (-800, y + dy)
+            nt.links.new(at.outputs["Vector"], mp.inputs[sock])
+        if obj is not None:
+            _set_mapping_props(obj, uid, translation, scale)
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.name = tex.label = nm["tex"]
     tex.image = img
@@ -578,7 +633,7 @@ def apply_event(obj, ev, alpha_for_uid, order_for_uid=None) -> bool:
         points = obj.type == "MESH" and not obj.data.polygons
         made = False
         for m in obj.data.materials:
-            made |= bool(attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points))
+            made |= bool(attach(m, tid, uid, image, tr, sc, alpha_for_uid(uid), order, points, obj))
         from . import scatter, water
         if scatter.active():
             scatter.on_attach(obj, uid)

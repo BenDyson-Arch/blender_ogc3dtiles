@@ -433,7 +433,7 @@ def tile_samples(o, to_frame, rng, cache, box=None):
             img, uv_name = _texture(mat)
             got = lookup(img, me.uv_layers.get(uv_name) if uv_name else me.uv_layers.get("UVMap") or me.uv_layers[0], sel)
             col = got[0] if got is not None else None
-            for o_img, o_uv, loc, scale, opacity in ovl.layers(mat.node_tree):     # as drawn: mixed over, in order
+            for o_img, o_uv, loc, scale, opacity in ovl.layers(mat.node_tree, o):  # as drawn: mixed over, in order
                 got = lookup(o_img, me.uv_layers.get(o_uv), sel, place=(loc, scale))
                 if got is None:
                     continue

@@ -274,6 +274,83 @@ def boxes_cut(center, half_axes, boxes, mode) -> bool:
     return all(hits) if every else any(hits)
 
 
+def boxes_cut_fast(center, half_axes, boxes, want: int, every: bool) -> bool:
+    """boxes_cut for the tile excluder, which runs it on every tile cesium-native visits, at each selection.
+    ``half_axes``: a function that gives them, called only when the centre does not settle it: a tile is
+    inside a box only if its centre is, which is known from three products per box, and most tiles are not."""
+    cx, cy, cz = center
+    if want == 1:                                   # the "cut" modes: the tile must be inside
+        near = []
+        for box in boxes:
+            for a, b, d, t in box:
+                if abs(a * cx + b * cy + d * cz + t) >= 1.0:
+                    break
+            else:
+                near.append(box)
+                continue
+            if every:                               # outside one box: not inside every one
+                return False
+        if not near:
+            return False
+        boxes = near
+    half = half_axes()
+    hits = (obb_vs_box(center, half, b) == want for b in boxes)
+    return all(hits) if every else any(hits)
+
+
+def box_footprint(box) -> list:
+    """A clip box (ecef_to_unit_box rows) seen from above: the convex outline of its eight corners,
+    [[lon_rad, lat_rad], ...] counter-clockwise, as loops_to_lonlat gives an outline. Whatever is outside this
+    outline is outside the box, whichever way the box is turned."""
+    m = np.linalg.inv(np.vstack([np.asarray(box, np.float64), [0.0, 0.0, 0.0, 1.0]]))
+    pts = []
+    for sx in (-1.0, 1.0):
+        for sy in (-1.0, 1.0):
+            for sz in (-1.0, 1.0):
+                x, y, z = (m @ (sx, sy, sz, 1.0))[:3]
+                lat, lon, _h = ecef_to_geodetic(float(x), float(y), float(z))
+                pts.append((math.radians(lon), math.radians(lat)))
+    pts = sorted(set(pts))
+    if len(pts) < MIN_LOOP:
+        return []
+
+    def turn(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lower, upper = [], []
+    for p in pts:                                   # Andrew's monotone chain
+        while len(lower) >= 2 and turn(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    for p in reversed(pts):
+        while len(upper) >= 2 and turn(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    return [list(p) for p in hull] if len(hull) >= MIN_LOOP else []
+
+
+def keep_box_excluders(mode, uid, specs, boxes) -> tuple:
+    """(excluder specs, boxes left for the Python excluder). In the "keep" modes a tile is left out when it
+    is outside the volumes, and what is outside a box's footprint is outside the box: the boxes join the
+    polygons as outlines, tested by cesium-native itself (RasterizedPolygonsTileExcluder, inverted). A Python
+    excluder is called for every tile visited at every selection: 3,600 calls and 46 to 51 ms per selection
+    over Rome, against 5 to 6 ms this way (the binding gives Python's lock back and forth for each call, and
+    reading the tile's box takes 10 us). A tile over or under a box but inside its footprint is no longer left
+    out: it is loaded, and cut away like the tiles the box goes through. The "cut" modes need the heights:
+    their boxes stay with the Python excluder."""
+    if mode not in ("KEEP_ANY", "KEEP_ALL") or not boxes:
+        return list(specs), list(boxes)
+    feet = [box_footprint(b) for b in boxes]
+    if not all(feet):
+        return list(specs), list(boxes)
+    base = f"clipx_{uid}_box"
+    if mode == "KEEP_ALL":                          # outside one volume is enough: an excluder each
+        return list(specs) + [{"uid": f"{base}{i}", "kind": "CLIP", "polygons": [f], "invert": True}
+                              for i, f in enumerate(feet)], []
+    polys = [p for s in specs for p in s["polygons"]]       # KEEP_ANY: outside the union of them all
+    return [{"uid": f"{base}_u", "kind": "CLIP", "polygons": polys + feet, "invert": True}], []
+
+
 def looks_like_box(n_verts, n_faces) -> bool:
     """Default shape for a newly added object: a cube-like mesh is a box."""
     return n_verts == 8 and n_faces == 6

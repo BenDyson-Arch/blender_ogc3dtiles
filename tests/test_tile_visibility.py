@@ -417,6 +417,17 @@ def test_modifiers_that_are_not_the_pools_keep_a_tile_out(pool):
     assert io.pool_recycle([("later", [])], None) == [("later", [])]
 
 
+def test_a_splat_tile_from_the_pool_keeps_its_modifier_on_and_goes_back(pool):
+    key = "points|splats|root|42|"
+    io.MAT_TEMPLATES[key] = "OGC3D Template.002"
+    o, me, _mat = point_tile(pool, "s", key=key, mods=("Splats",))
+    assert io._pool_parts(o) is not None
+    io.set_tile_visible("s", False)
+    assert o.eye == {"vl": True} and not o.hide_viewport and o.modifiers[0].show_viewport   # nothing writes its group
+    assert io.pool_recycle([("s", [])], None) == [] and io._POOL[key] == [o.name]
+    assert io._pool_parts(point_tile(pool, "both", key=key, mods=("Splats", "Decimate"))[0]) is None
+
+
 def test_a_point_template_key_ends_like_the_others(pool, monkeypatch):
     monkeypatch.setattr(io, "addon_pref", lambda _name, default=None: default)
     scene = types.SimpleNamespace(ogc3dtiles=types.SimpleNamespace())

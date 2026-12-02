@@ -1360,8 +1360,9 @@ def _pool_ok(scene, root) -> bool:
 # switched off while the Points group follows the view (POINT_MODS_FOLLOW), and left on otherwise: showing it
 # again is then free. The clip group of a mesh tile is left on: it is evaluated again only when a clip volume
 # moves. (``hide_viewport`` on 10 of these tiles: 20 to 25 ms of update, 45 to 61 ms with 600 tiles.)
-POOL_MODS = ("Points", "OGC3D Clip")                 # the second is clip_nodes.GN_MOD
+POOL_MODS = ("Points", "OGC3D Clip", "Splats")       # the second is clip_nodes.GN_MOD
 POINT_KEY = "points|"                                # how a point tile's template key starts
+SPLAT_KEY = "points|splats|"                         # ... and a splat tile's: its pool objects carry Splats
 POINT_MODS_FOLLOW = [True]                           # points_follow_view() of the scene (the streaming step, and
 #                                                      sync_point_mods when a point setting changes)
 
@@ -1402,12 +1403,13 @@ def _untextured(tkey: str) -> bool:
 
 
 def _pool_mods_ok(o, points: bool) -> bool:
-    """A pool object's modifiers are the pool's: Geometry Nodes ones of POOL_MODS, each with its group."""
+    """A pool object's modifiers are the pool's: Geometry Nodes ones of POOL_MODS, each with its group; a
+    point tile has Points or Splats, a mesh neither."""
     seen = False
     for m in o.modifiers:
         if m.name not in POOL_MODS or m.type != "NODES" or m.node_group is None:
             return False
-        seen = seen or m.name == POOL_MODS[0]
+        seen = seen or m.name in (POOL_MODS[0], POOL_MODS[2])
     return seen == points
 
 
@@ -1504,6 +1506,7 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
             return 0
         tmpls.append(tmpl)
     points = pkey.startswith(POINT_KEY)
+    splats = pkey.startswith(SPLAT_KEY) and splats_supported()
     from ..clip_nodes import _cfg, apply_to_tile
     cfg = _cfg(root if top is None else top)
     if points:
@@ -1540,7 +1543,9 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
         o.parent = root                              # Blender resets the parent inverse itself when it sets a parent
         if inverse is not None:
             o.matrix_parent_inverse = inverse
-        if points:                                   # its modifiers, as a tile built the long way gets them
+        if splats:                                   # its modifiers, as a tile built the long way gets them
+            _add_splats_modifier(o)
+        elif points:
             _add_points_modifier(o, 0.05, display)
         if cfg and (points or cfg.get("geometry")):
             apply_to_tile(o, cfg)
@@ -1827,8 +1832,10 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
             slot_key = "\n".join(keys)
     elif pool and n_f and _fast("pool"):
         why = f"{len(p_mats)} materials"
-    elif pool and not n_f and payload.get("points") and not payload.get("splats") and not p_mats and _fast("pool"):
-        # a point tile coloured by its own colours: a pool object with its Points modifier (POOL_MODS)
+    elif pool and not n_f and payload.get("points") and not p_mats and _fast("pool") and (
+            not payload.get("splats") or splats_supported()):
+        # a point tile coloured by its own colours, or a splat tile: a pool object with its Points or Splats
+        # modifier (POOL_MODS)
         cols = payload.get("colors")
         tkey = None
         if cols is not None and len(cols) == n_v:
@@ -2056,7 +2063,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     lap("object: matrix_world")
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
-        _add_splats_modifier(obj)
+        if slot is None or obj.modifiers.get(POOL_MODS[2]) is None:      # a pool object has it
+            _add_splats_modifier(obj)
     elif payload.get("points"):
         if payload.get("splats"):
             obj["splats"] = True            # shown as coloured points below Blender 5.3
@@ -3056,9 +3064,8 @@ def render_visibility_pending() -> int:
 def flush_render_visibility() -> int:
     """Write the hide_render changes that were kept (one relations rebuild for all of them)."""
     n = 0
-    objs = bpy.data.objects
     for name, hidden in list(_render_pending.items()):
-        o = objs.get(name)
+        o = tile_object(name)                        # (objects.get goes through the list: 12 ms for a flush over Rome)
         if o is not None and o.hide_render != hidden:
             o.hide_render = hidden
             n += 1

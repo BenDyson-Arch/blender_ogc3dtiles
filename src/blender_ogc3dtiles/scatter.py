@@ -251,7 +251,8 @@ def apply(obj, uid, index, s) -> bool:
         mod = obj.modifiers.new(name, "NODES")
         mod.node_group = ng
         mod.show_in_editmode = False
-    loc, sc = mp.inputs["Location"].default_value, mp.inputs["Scale"].default_value
+    from .overlays import mapping_values
+    loc, sc = mapping_values(mp, obj, uid)          # (on the tile object in an overlay slot)
     _set(mod, ng, "Image", img)
     _set(mod, ng, "UV", uv_name)
     _set(mod, ng, "Offset", (loc[0], loc[1], 0.0))

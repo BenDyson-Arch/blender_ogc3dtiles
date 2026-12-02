@@ -364,3 +364,68 @@ def test_library_old_scatter_and_detail_entries():
     library.apply_entry(item, {"name": "a", "url": "v", "overlays": [{"name": "x", "detail_px": 2.0},
                                                                    {"name": "y", "detail_px": 6.0}]})
     assert item.overlay_detail_px == 2.0
+
+
+def _random_case(rng):
+    def unit_box():
+        c = [rng.uniform(-30, 30) for _ in range(3)]
+        h = [rng.uniform(1, 25) for _ in range(3)]
+        a = rng.uniform(0, 6.28)
+        turn = [[math.cos(a), -math.sin(a), 0, 0], [math.sin(a), math.cos(a), 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+        return clipping.ecef_to_unit_box(I4, turn, c, h)
+    boxes = [unit_box() for _ in range(rng.randint(1, 3))]
+    centre = [rng.uniform(-40, 40) for _ in range(3)]
+    s = rng.choice((0.5, 3.0, 12.0))
+    half = [[rng.uniform(-s, s) for _ in range(3)] for _ in range(3)]
+    return centre, half, boxes
+
+
+def test_the_excluders_fast_box_test_says_what_boxes_cut_says():
+    import random
+    rng = random.Random(7)
+    seen = set()
+    for _ in range(4000):
+        centre, half, boxes = _random_case(rng)
+        for mode in clipping.BOX_RULES:
+            want, every = clipping.box_rule(mode)
+            asked = []
+            got = clipping.boxes_cut_fast(centre, lambda: asked.append(1) or half, boxes, want, every)
+            assert got is clipping.boxes_cut(centre, half, boxes, mode), (mode, centre)
+            seen.add((mode, got, bool(asked)))
+    for mode in ("CUT_ANY", "CUT_ALL"):               # a centre outside every box settles it: no half axes asked for
+        assert (mode, False, False) in seen and (mode, True, True) in seen
+    assert ("KEEP_ANY", True, True) in seen and ("KEEP_ALL", True, True) in seen
+
+
+def test_a_box_footprint_holds_the_box_and_keep_modes_need_no_python_excluder():
+    from blender_ogc3dtiles.tileset.traversal import build_enu_to_ecef_matrix, ecef_to_geodetic
+    enu = build_enu_to_ecef_matrix(41.9, 12.45, 60.0)
+    turned = [[0.8, -0.6, 0, 100], [0.6, 0.8, 0, -50], [0, 0, 1, 20], [0, 0, 0, 1]]
+    box = clipping.ecef_to_unit_box(enu, turned, (0, 0, 0), (300, 200, 80))
+    foot = clipping.box_footprint(box)
+    assert 4 <= len(foot) <= 8
+
+    def inside(lon, lat):                             # a convex outline, counter-clockwise
+        return all((b[0] - a[0]) * (lat - a[1]) - (b[1] - a[1]) * (lon - a[0]) >= -1e-12
+                   for a, b in zip(foot, foot[1:] + foot[:1]))
+    import numpy as np
+    m = np.linalg.inv(np.vstack([np.asarray(box), [0, 0, 0, 1]]))
+    for p in ((0.99, 0.99, 0.99), (-0.99, 0.99, -0.99), (0, 0, 0), (0.5, -0.99, 0.2)):
+        lat, lon, _h = ecef_to_geodetic(*(m @ (*p, 1.0))[:3])
+        assert inside(math.radians(lon), math.radians(lat)), p
+    lat, lon, _h = ecef_to_geodetic(*(m @ (1.2, 1.2, 0.0, 1.0))[:3])        # beyond a corner
+    assert not inside(math.radians(lon), math.radians(lat))
+    polys = [[[0, 0], [1, 0], [1, 1]]]
+    item = types.SimpleNamespace(uid="abc", clip_mode="KEEP_ANY")
+    specs, left = clipping.keep_box_excluders("KEEP_ANY", "abc", clipping.clip_excluders(item, polys, n_boxes=1), [box])
+    assert left == [] and len(specs) == 1 and specs[0]["invert"] and not specs[0].get("and")
+    assert len(specs[0]["polygons"]) == 2             # outside the union of the polygon and the box
+    item.clip_mode = "KEEP_ALL"
+    specs, left = clipping.keep_box_excluders("KEEP_ALL", "abc", clipping.clip_excluders(item, polys, n_boxes=1), [box, box])
+    assert left == [] and len(specs) == 3 and all(s["invert"] and len(s["polygons"]) == 1 for s in specs)
+    assert len({s["uid"] for s in specs}) == 3
+    for mode in ("CUT_ANY", "CUT_ALL"):               # inside needs the heights: the box stays with Python
+        item.clip_mode = mode
+        before = clipping.clip_excluders(item, polys, n_boxes=1)
+        assert clipping.keep_box_excluders(mode, "abc", before, [box]) == (before, [box])
+    assert clipping.keep_box_excluders("KEEP_ANY", "abc", [], []) == ([], [])
