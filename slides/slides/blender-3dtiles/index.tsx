@@ -487,7 +487,7 @@ const P07Lod: Page = () => (
 );
 
 const P08SeeLod: Page = () => (
-  <Frame eyebrow="New in 0.6 and after" title="See the tiles and their levels">
+  <Frame eyebrow="Level of detail" title="See the tiles and their levels">
     <div style={{ display: 'flex', gap: 28 }}>
       <Card title="Tile bounds">
         A wire outline per visible tile, in the 3D view only. <i>Tile objects</i> outlines what a tile holds, splats
@@ -1036,14 +1036,15 @@ export const notes: (string | undefined)[] = [
   `Origin to Sun Position hands the place to Blender's Sun Position extension. Set a date and a time: the sun is where it was.`,
   `X-ray works on splats too. Kirants monastery in Armenia: as captured, then every splat a point of light in its own colour, then one tint. The building reads through its forest.`,
   `Every kind of camera selects tiles: perspective, orthographic exactly, panoramic as six cube views. Each inset is the view from above, one colour per tile: the wedge of a perspective camera, the frame of an orthographic one, the disc around a panorama.`,
+  `Clipping with Blender objects, live. Here a box keeps a block of Google's tiles around the Colosseum.`,
+  `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
+  `A whole server as one entry. The dots are Empties you can select, hide or fly to.`,
   `One sidebar tab. Add an entry, paste a URL, press Start.`,
   `The same sidebar with every section open: what each entry, the statistics and the shared nodes hold.`,
-  `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `The shared shader, first: the photo as captured, or clay under real lights.`,
   `All of it is one node group in every tile material. Edit it once.`,
-  `Clipping with Blender objects, live. Here a box keeps a block of Google's tiles around the Colosseum.`,
   `Point clouds through a shared Geometry Nodes group. The height reveal demo shows what one shared graph does to every tile.`,
-  `Splat tilesets as native Blender 5.3 splats, with their level of detail.`,
+  `Tile bounds, the latest addition, and colour by tile level: two ways to see what the level of detail does.`,
   `LiDAR classes read from the tiles, in the usual colours, with eye-dome lighting.`,
   `The compositor tree, the atmosphere preset, and Cycles.`,
   `Blender cannot pause a render to wait for tiles. The converged animation steps through the frames itself and renders each one once its tiles are in.`,
@@ -1052,7 +1053,6 @@ export const notes: (string | undefined)[] = [
   `Terrain is a tileset like the others. The window on the left is the local service that serves it.`,
   `Everything about one entry: the five types, then the six things its boxes do.`,
   `St Peter's in Rome: as loaded, after Match Colors, and with terrain blending.`,
-  `A whole server as one entry. The dots are Empties you can select, hide or fly to.`,
   `Metadata as colours: classes with a palette, numbers with a ramp.`,
   `Voxels as blocks, volumes, or as colours on other tilesets. Phases, in beta, build on the same voxel grid.`,
   `What it was tested on, kept generic.`,
@@ -1077,14 +1077,15 @@ export default [
   P09aSun,
   P17aSplatXray,
   P20Cameras,
+  P13Clipping,
+  P17Splats,
+  P24dAggregate,
   P06Sidebar,
   P06aSidebarAll,
-  P08SeeLod,
   P10Shader,
   P12Graphs,
-  P13Clipping,
   P15Points,
-  P17Splats,
+  P08SeeLod,
   P18Beauty,
   P19Render,
   P22Converged,
@@ -1093,7 +1094,6 @@ export default [
   P24aTerrain,
   P24bEntry,
   P24cSetIn,
-  P24dAggregate,
   P25Metadata,
   P26Voxels,
   P27Tested,
