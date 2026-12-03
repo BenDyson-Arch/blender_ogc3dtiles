@@ -1096,6 +1096,9 @@ def _start_item(scene, props, item) -> dict:
 
 
 def _start_stream(scene, props, st, choice, cache) -> None:
+    st["cache_mb"] = props.native_cache_mb          # the size this stream runs with (it applies at Start)
+    from ..tileset import native_backend as _nb     # the preference, read here too: a value set from Python
+    _nb.COARSE_GRID = bool(addon_pref("coarse_grid", True))      # does not call its update
     backend = make_backend(choice, max_sse=st["max_sse"] * _state.get("cap_factor", 1.0),
                            max_tiles=props.max_loaded_tiles,
                            max_cached_mb=props.native_cache_mb,
@@ -2775,6 +2778,9 @@ def _tick_native(scene, props, st, now) -> bool:
     batch = []
     live = st.setdefault("live", {})
     freed_now = backend.pop_freed()
+    if freed_now or st.get("unload_times"):         # for the hint under the cache setting (budget.cache_too_small)
+        from ..tileset.budget import note_unloads
+        note_unloads(st.setdefault("unload_times", []), now, len(freed_now))
     for key in freed_now:
         # a tile freed and loaded again in the same update is rebuilt (inside
         # backend.tick) before we get here: this free is for the object that
@@ -3580,6 +3586,12 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 sub.prop(props, "load_distance", text="Max Distance m")
             else:
                 sub.prop(props, "native_cache_mb", text="cesium-native cache MB")
+                n_out = _cache_hint(props)
+                if n_out:
+                    col = sub.column(align=True)
+                    col.label(text=f"Cache full: {n_out} tiles unloaded in 10 s", icon="INFO")
+                    col.label(text="as they left the view. A bigger cache keeps")
+                    col.label(text="them: more memory (RAM), slower updates.")
             row = sub.row(align=True)
             row.prop(props, "use_disk_cache", text="Disk cache")
             row.operator("ogc3dtiles.clear_cache", icon="TRASH", text="")
@@ -3607,6 +3619,17 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
         st_h.label(text="Statistics")
         if st_b:
             _draw_stats(st_b)
+
+
+def _cache_hint(props) -> int:
+    """Tiles unloaded in the last 10 s by a stream whose cesium-native cache is full, or 0 (budget.cache_too_small)."""
+    from ..tileset.budget import cache_too_small
+    now = time.monotonic()
+    worst = 0
+    for st in _state["streams"].values():
+        used = (st.get("stats") or {}).get("bytes") or 0
+        worst = max(worst, cache_too_small(used, st.get("cache_mb", props.native_cache_mb), st.get("unload_times") or [], now))
+    return worst
 
 
 STATS_PERIOD_S = 1.0

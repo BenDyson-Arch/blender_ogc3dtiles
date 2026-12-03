@@ -1768,7 +1768,7 @@ tiles. Until then the setting that exists does part of it: *cesium-native cache 
   waits for Blender's side of a kept tile to get cheaper (above).
 - The hand-over of a tile inside cesium-native's view update, where the main thread waits for Python's lock:
   1.3 to 2.9 ms per tile over Rome, more than the build (0.6 to 1.0 ms, median). What the load threads hold
-  the lock for was not looked at.
+  the lock for was not looked at (it was in [round 9](#round-9)).
 - Blender's update, 30 ms per 1,000 objects in the dependency graph, and 80 to 100 ms after a step that
   rebuilds its relations: a quarter to two thirds of those objects are idle, and taking them out sooner did
   not pay. The waiting pool objects in the graph go over their limit; not changed here.
@@ -1776,6 +1776,135 @@ tiles. Until then the setting that exists does part of it: *cesium-native cache 
 - Making pool objects, 0.7 to 1.2 ms per tile built on average: the node write of
   [What making a pool object costs](#what-making-a-pool-object-costs).
 - Voxel tiles, mesh tiles whose textures hold metadata, and the first tile of each kind are built the long way.
+
+## Round 9
+
+Measured on 3 December in the afternoon, Blender 5.3.0, one run at a time, the codes alternated, two runs each.
+The window was 1,920 x 1,137 px, its 3D viewport 1,574 x 1,007. No other Blender was open during the runs, the
+session was unlocked, and other processes took 3 to 25 % of the processors before a run (61 % before one,
+marked). The user was at the machine and used it. *View complete*: cesium-native reports every tile of the
+view loaded and nothing is waiting to be built, three samples in a row.
+
+### The coarser grid of globe and Image Plane tiles: what it costs and what it gives
+
+The grid of [Raster overlays](/features/raster-overlays#an-image-plane-imagery-on-its-own): 4 vertices a tile
+instead of 576. An Image Plane over Venice with the 1729 map (2500 then 900 m, 20 s each) and a bare WGS84
+globe with Natural Earth II (2,000 km, 300 km then 20 km, 20 s each):
+
+| | Each view complete after | Vertices of the tiles shown | Blender's update after a step, median per view | The grid step in a load thread, median (p10 to p90) |
+|---|---|---|---|---|
+| Plane, coarser grid, the code of round 8 | 3.8 / 1.4 and 4.4 / 1.5 s (the second after 61 % busy) | 476 | 2.6 / 29 and 2.6 / 20 ms | 8.3 (2.9 to 26) and 9.1 (2.9 to 43) ms |
+| Plane, coarser grid, now | 3.7 / 2.0 and 5.1 / 2.0 s | 476 | 2.8 / 24 and 2.5 / 22 ms | 8.0 (2.8 to 24) and 10.5 (3.8 to 37) ms |
+| Plane, full grid | 4.3 / 1.3 and 4.5 / 1.9 s | 68,544 | 2.2 / 25 and 2.7 / 20 ms | 3.8 (1.2 to 7.2) and 4.8 (1.6 to 9.9) ms |
+| Globe, coarser grid, the code of round 8 | 5.5 / 2.7 / 2.2 and 5.2 / 2.9 / 2.8 s | 416 | 4.6 / 8.4 / 7.0 and 5.7 / 7.4 / 7.6 ms | 37 (6.6 to 78) and 41 (8.2 to 83) ms |
+| Globe, coarser grid, now | 4.2 / 2.5 / 2.2 s (one run) | 416 | 5.1 / 7.3 / 12 ms | 35 (9.8 to 78) ms |
+| Globe, full grid | 3.5 / 2.1 / 2.2 and 7.5 / 1.7 / 1.7 s | 59,904 | 7.8 / 36 / 18 and 14 / 35 / 8.4 ms | 4.4 (1.0 to 8.8) and 5.3 (1.4 to 17) ms |
+
+(The second run of "globe, coarser grid, now" is left out: its view never changed, the window was probably
+covered.) The same tiles load in every row: 282 then 440 on the plane, 527, 759 then 979 on the globe.
+
+- **On the plane** the coarser grid costs nothing that shows: the views are complete as soon, and Blender's
+  update is the same (119 tiles: the cost of an update is the object, not its vertices).
+- **On the globe** it is a trade. The check takes 30 ms more per tile in a load thread, nearly all of it
+  waiting for Python's lock, and the second and third views were complete 2.2 to 2.9 s after the move instead
+  of 1.7 to 2.2 s. Blender's update after a step is 5 to 12 ms instead of 8 to 36 ms.
+- A redraw of the still view at the end takes the same either way: 7 to 13 ms in all rows (five times ten
+  redraws timed, median), so the GPU does not care about 60,000 vertices.
+
+So it is not "never slower", and it is a preference now: *Globe and Image Plane tiles on a coarser mesh*
+(Preferences > Add-ons > the add-on > Developer, on by default). Off, tiles keep cesium-native's grid.
+
+What was tried to shorten the wait in the load threads:
+
+- **A tile's edges worked out once.** A globe tile's edges were worked out for its 24 x 24 grid, then again
+  for the grid kept: a dozen numpy calls on arrays of 3,000 numbers for a mesh that was thrown away. They are
+  now worked out once, after the grid is chosen. A tile's whole preparation in its load thread, on the plane:
+  35 and 39 ms before (median), 26 and 33 ms now. Kept.
+- **One load thread at a time in Python** (a lock around a tile's preparation, the texture files written
+  outside it). The idea: a numpy call on more than 500 numbers lets go of Python's lock, and with a dozen
+  threads free to take it each waits its turn again after every call. Measured on the plane, the globe and
+  Google 3D Tiles over Rome (the walk, two runs each): views complete after 21.2 / 12.2 / 19.3 and 18.1 / 12.3 /
+  19.9 s with the lock, 19.5 / 11.8 / 18.6 and 19.0 / 11.5 / 20.4 s without; a tile's preparation 23 and 27 ms
+  with it on the plane, 26 and 33 ms without; the main thread's wait per tile handed over (below) 2.2 and
+  2.1 ms with it, 1.2 and 2.2 ms without. Nothing two runs can tell apart: the wait is not for the other load
+  threads but for the main thread, which holds the lock while it builds and draws, and gives it up every 5 ms
+  at most. Not kept.
+
+### What a tile's hand-over costs the main thread, and what is left of it
+
+The time of cesium-native's view update on the main thread, less the builds made inside it, per tile built:
+1.2, 2.1, 2.2 and 2.2 ms over Rome in four walks (2.0 and 2.3 ms with the cache at 1,024 MB), 1.0 to 1.3 ms
+while the view turns, 0.65 to 1.1 ms on the plane, 0.74 to 1.2 ms on the globe. Round 8 found 1.3 to 2.9 ms.
+
+What Ben Dyson's fork moved to the load threads, and what the add-on has of it:
+
+| | In the load thread here | Left on the main thread |
+|---|---|---|
+| Edges and the edge of each corner | yes (`native_mesh._topology`) | two `foreach_set`, `update()` without the edge pass: 0.016 ms |
+| Sharp edges of a tile without normals | yes (the same) | one `foreach_set`: 0.008 ms |
+| Unit normals | yes (`_unit_normals`) | one `foreach_set` into `custom_normal`: 0.007 ms |
+| UVs per corner, V turned over | yes (`extract_mesh_payload`) | one `foreach_set`: 0.015 ms |
+| Checks (indices in range, numbers finite), degenerate triangles | yes (`_topology`, `_drop_degenerate`) | none: `validate()` only runs on a tile that fails them |
+| First corner of each face, material slots typed, the tile's matrix | yes (`_hand_over`, `tile_matrices`, round 8) | one `foreach_set`, one matrix product |
+| Vertex welding | no: the vertices are handed over as the tile has them | none |
+| Texture pixels decoded | no: a JPEG goes to Blender as its file, which is cheaper on the main thread than float pixels (0.007 ms into a pool image against 3 ms for 1,024 px) | Blender decodes at the first draw |
+
+(Costs alone, a tile of 3,200 triangles: [glTF to Blender](/dev/gltf-to-blender).) So nothing of a tile's
+arrays is computed on the main thread any more. What is left of the 1 to 2 ms is not work: it is the main
+thread asking for Python's lock back from a load thread, once per tile that cesium-native hands over inside
+its view update, and the binding's own calls into Python around it. The load-thread lock above was the try
+at it, and did not move it. What would: the binding handing over a batch of tiles in one call, or the load
+threads' numpy done in C++ in the binding. Neither is in the add-on's reach.
+
+### Writes compared before they are made: what the comparison costs
+
+`node_writes.put` reads a value and writes it only when it differs (round 8). In a background Blender, medians
+of 200 calls, with 10, 1,000 and 3,000 materials in the file (the same figures for all three):
+
+| | A float | A vector of 3 |
+|---|---|---|
+| `put`, the value unchanged: a read and a compare | 0.5 us | 2.2 us |
+| A plain write of the same value | 6.7 us | 6.9 us |
+| `put`, the value changed: compare, then write | 7.3 us | |
+| A plain write of a new value | 6.7 us | |
+
+The comparison is 0.5 us for a number and 2 us for a vector, and it replaces a write that costs 7 us here
+and tags its material for the next update. And no mesh tile from the pool calls it: its callers are the
+metadata group, the elevation frame, the clip planes and the Points groups, when a setting or a range
+changes. A point tile's modifier inputs are compared the same way, four per tile: under 10 us a tile.
+Nothing measurable.
+
+### The cache size: 512 or 1,024 MB by default
+
+cesium-native counts decoded textures in its cache (round 8), so 512 MB holds about 900 Google tiles. Google
+3D Tiles over Rome, the walk (3000, 1200, 400 m, 40 s each) and the view turning at 1,200 m (20 degrees a
+second, 120 s), two runs each:
+
+| | 512 MB | 1,024 MB |
+|---|---|---|
+| The walk: each view complete after | 19.5 / 11.8 / 18.6 and 19.0 / 11.5 / 20.4 s | 16.9 / 10.2 / 18.8 and 19.8 / 16.5 / 19.6 s |
+| ... tiles loaded at the end, cesium-native's count | 2,883, 1,378 MB | 2,883, 1,378 MB |
+| ... Blender's updates in all, memory at the end | 12.4 and 12.5 s, 6.6 and 7.1 GB | 11.7 and 13.5 s, 6.7 and 8.1 GB |
+| The view turning: tiles built in 120 s | 8,296 and 9,542 | 9,827 and 8,086 |
+| ... loaded / shown at the end | 956 / 503 and 1,012 / 578 | 1,719 / 627 and 1,619 / 628 |
+| ... Blender's update, median (p90) | 22 (34) and 22 (42) ms | 34 (48) and 31 (44) ms |
+| ... redraws in the 120 s | 1,439 and 1,510 | 1,340 and 1,253 |
+| ... memory at the end | 4.4 and 4.2 GB | 5.5 and 5.4 GB |
+
+The walk does not see the setting: its views alone need 900 to 1,380 MB, and cesium-native never drops a tile
+in view. While the view turns, 1,024 MB keeps 700 tiles more and shows 50 to 125 more at the end, but as many
+tiles are built (a turn needs about 2,200 tiles: the cache is still too small to end the unloading), Blender's
+update is half as long again, and Blender takes 1.1 GB more. Not clearly better: **the default stays at 512
+MB.** What the user gets instead is a hint: under *cesium-native cache MB*, when the cache is full and 20 tiles
+or more were unloaded in the last 10 seconds, the panel says so and names the trade (more memory, slower
+updates). In the turning view it showed after 15 s, with 470 to 1,040 tiles unloaded per 10 s.
+
+### What is left
+
+- The load threads' wait for Python's lock: 8 to 39 ms per tile prepared on a plane or over Rome for about a
+  millisecond of work, and 35 ms more per globe tile for the coarser grid. It delays no view on the plane and
+  about half a second on a globe.
+- The hand-over, 1 to 2 ms of the main thread per tile: the binding's.
 
 ## Tile materials from a template
 

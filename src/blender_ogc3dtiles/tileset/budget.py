@@ -56,3 +56,30 @@ def build_budget_ms(full: float, nav: float = 0.0, navigating: bool = False, idl
     if idle:
         return min(max(full, blender), IDLE_CAP * full)
     return full
+
+
+# ── cesium-native's cache: is it too small for this view? ─────────────────────
+CACHE_FULL_SHARE = 0.9      # of the cache size, counted by cesium-native
+CACHE_UNLOADS = 20          # tiles unloaded in the window below
+CACHE_WINDOW_S = 10.0
+
+
+def note_unloads(times: list, now: float, count: int) -> None:
+    """Remember ``count`` tiles unloaded at ``now`` in ``times`` ([time, count] pairs), and forget what is older
+    than the window."""
+    if count > 0:
+        times.append([now, int(count)])
+    while times and now - times[0][0] > CACHE_WINDOW_S:
+        times.pop(0)
+
+
+def cache_too_small(used_bytes: float, cache_mb: float, times: list, now: float) -> int:
+    """How many tiles were unloaded in the last CACHE_WINDOW_S seconds while cesium-native's cache was full, or
+    0 when nothing says the cache is too small. cesium-native keeps the tiles that left the view up to its
+    cache size, and counts their decoded textures in it (about 0.6 MB per Google tile): once full, a tile
+    that leaves the view is unloaded at once, and loaded again when the view comes back. That is memory of
+    the computer, not of the graphics card."""
+    if cache_mb <= 0 or used_bytes < CACHE_FULL_SHARE * cache_mb * 1024 * 1024:
+        return 0
+    n = sum(c for t, c in times if now - t <= CACHE_WINDOW_S)
+    return n if n >= CACHE_UNLOADS else 0

@@ -253,8 +253,14 @@ all load either way. The 98 tiles shown hold 392 vertices instead of 56,448; 4 v
 the 90th percentile, the bigger tiles). The bare globe with Natural Earth II, 25 s: the same 1,510 tiles, 852
 shown, 12,977 vertices instead of 490,752. A tile's build on Blender's main thread does not change (0.48 ms
 against 0.40, medians): its cost is the object, not the vertices. In the load threads the check costs 0.4 to
-0.9 ms of numpy a tile; with the threads waiting for one another on Python's lock, a tile spends 17 ms there
-(median; 6 to 80 ms from the 10th to the 90th percentile), against 3.4 ms to press the full grid before.
+0.9 ms of numpy a tile; waiting for Python's lock, a tile spends 8 to 10 ms there on a plane and 35 to 41 ms
+on a globe (medians), against 4 to 5 ms with the full grid.
+
+Is it worth it? Measured again with and without ([Performance](/dev/performance#round-9)): on a plane the
+views are complete as soon either way. On a bare globe a view is complete about half a second later with the
+coarser mesh (2.2 to 2.9 s after a move instead of 1.7 to 2.2 s), and Blender's update after each step is 5
+to 12 ms instead of 8 to 36 ms. It stays on by default. **Globe and Image Plane tiles on a coarser mesh**, in
+the add-on preferences under *Developer*, turns it off: tiles then keep cesium-native's grid.
 
 Measured over Venice before the coarser mesh (Google 3D Tiles and the plane, Material Preview, 3,674 plane tiles of 576 vertices):
 the build of a plane tile on Blender's main thread is 0.75 ms (median; 0.51 to 1.76 ms from the 10th to the

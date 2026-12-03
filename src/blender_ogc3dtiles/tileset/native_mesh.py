@@ -580,10 +580,13 @@ def _splat_arrays(cs, model, prim, T, n):
     return rot_wxyz, scl.astype(np.float32), sh, alpha
 
 
-def extract_mesh_payload(cs, model, read_metadata=False):
+def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures=True):
     """Flatten every primitive of ``model``'s default scene into one mesh.
     Returns None when something is unsupported (caller falls back to GLB).
-    ``read_metadata`` adds the feature metadata, see ``feature_meta``."""
+    ``read_metadata`` adds the feature metadata, see ``feature_meta``.
+    ``topology=False``: the caller works out the edges and the hand-over arrays itself (``_topology``,
+    ``_hand_over``): a globe or Image Plane tile, whose grid is made coarser first.
+    ``textures=False``: the caller writes the texture files itself (``_write_textures``)."""
     prims = []
     for prim, T in _iter_primitives(model):
         prims.append((prim, T))
@@ -765,7 +768,7 @@ def extract_mesh_payload(cs, model, read_metadata=False):
         counts = {len(s) for s in splat_sh}
         if len(counts) == 1 and splat_sh[0]:
             sh_out = [np.concatenate([s[i] for s in splat_sh]) for i in range(len(splat_sh[0]))]
-    return finalize_payload({
+    return finalize_payload(topology=topology, textures=textures, payload={
         "verts": V,
         "splats": splats,
         "splat_rotation": np.concatenate(splat_rot) if splats else None,
@@ -789,8 +792,9 @@ def extract_mesh_payload(cs, model, read_metadata=False):
     })
 
 
-def finalize_payload(payload):
-    """Shared tail for both payload producers.
+def finalize_payload(payload, topology=True, textures=True):
+    """Shared tail for both payload producers. ``topology=False`` leaves ``_topology`` and ``_hand_over`` to
+    the caller, ``textures=False`` leaves ``_write_textures`` to it.
 
     * ``offset``: the float64 centroid of the vertices. It is subtracted here
       and re-applied on the tile's object matrix (in float64, see
@@ -818,10 +822,13 @@ def finalize_payload(payload):
     payload["point_spacing"] = spacing
     _drop_degenerate(payload)
     _unit_normals(payload)
-    _topology(payload)
+    if topology:
+        _topology(payload)
     _splat_ready(payload)
-    _hand_over(payload)
-    _write_textures(payload)
+    if topology:
+        _hand_over(payload)
+    if textures:
+        _write_textures(payload)
     return payload
 
 

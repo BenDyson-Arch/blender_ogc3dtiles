@@ -32,6 +32,15 @@ def _sync_decoded(prefs) -> None:
         pass
 
 
+def _sync_coarse(prefs) -> None:
+    """The load threads read native_backend.COARSE_GRID."""
+    try:
+        from .tileset import native_backend
+        native_backend.COARSE_GRID = bool(getattr(prefs, "coarse_grid", True))
+    except Exception:                                # noqa: BLE001
+        pass
+
+
 # ── Prefs class ───────────────────────────────────────────────────────────────
 
 def _set_network_file_cache(on):
@@ -239,6 +248,16 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "loaded from now on",
         default=False,
         update=lambda self, _ctx: _sync_decoded(self))
+    coarse_grid: BoolProperty(
+        name="Globe and Image Plane tiles on a coarser mesh",
+        description="cesium-native makes every tile of the globe a grid of 24 x 24 vertices. The load threads "
+                    "keep only the vertices the imagery and the surface need: 4 on a city-sized tile. Blender "
+                    "then updates the scene sooner after each step on a globe (5 to 12 ms instead of 8 to 36). "
+                    "The check costs "
+                    "each tile about 30 ms more in a load thread on a globe, and a view of a bare globe may "
+                    "be complete half a second later. Off = the full grid. Applies to tiles loaded from now on",
+        default=True,
+        update=lambda self, _ctx: _sync_coarse(self))
     cesium_install_path: StringProperty(
         name="cesium-native-python source dir",
         description=(
@@ -348,6 +367,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         body.prop(self, "material_templates")
         body.prop(self, "tile_pool")
         body.prop(self, "decoded_textures")
+        body.prop(self, "coarse_grid")
         if wheel_install:
             body.prop(self, "cesium_wheel_repo", text="Wheel release repo")
             row = body.row(align=True)
@@ -413,6 +433,7 @@ def register():
         ad = bpy.context.preferences.addons.get(__package__)
         if ad is not None:
             _sync_decoded(ad.preferences)
+            _sync_coarse(ad.preferences)
     except Exception:                                # noqa: BLE001
         pass
 

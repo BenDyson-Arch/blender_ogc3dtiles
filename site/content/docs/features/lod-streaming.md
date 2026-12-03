@@ -197,6 +197,12 @@ The section is open by default. It holds the disk cache and its bin, and:
 
 - **cesium-native cache MB**: memory for tiles that are loaded but no longer shown, so that coming
   back to a view is instant. It is not a ceiling on what is shown: tiles in view are never dropped.
+  It is memory of the computer (RAM), not of the graphics card. cesium-native counts the decoded textures
+  in it, about 0.6 MB per Google tile, so the default of 512 MB holds about 900 of them: one view over a
+  city. When the cache is full and tiles are unloaded as they leave the view (20 or more in 10 seconds), a
+  hint shows under the setting. A bigger cache keeps those tiles, so orbiting a place stops loading them
+  again; it also means more of Blender's memory (about 1 GB more at 1,024 MB) and slower updates while
+  streaming (a third to a half longer, measured). See [Performance](/dev/performance#round-9).
 - With the pure Python backend: *Max Tiles*, *Foveation cone*, *Edge SSE relax*, *Detail falloff* and
   *Max distance*.
 - Build time while navigating, the disk cache, and statistics per tileset.

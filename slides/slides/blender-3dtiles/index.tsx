@@ -8,6 +8,7 @@ import { shot } from '@assets/shots';
 
 const rome = shot('rome_google_3dtiles.jpg');
 const sidebar = shot('sidebar.jpg');
+const coarseMesh = shot('image_plane_coarse_mesh.jpg');
 const sidebarAll = shot('sidebar_expanded.jpg');
 const overlays = shot('raster_overlays.jpg');
 const lodCamera = shot('lod_camera_view.jpg');
@@ -878,6 +879,25 @@ const P24ePlane: Page = () => (
   </Frame>
 );
 
+const P24fCoarse: Page = () => (
+  <Frame eyebrow="Image Plane and globe" title="576 vertices a tile, now 4">
+    <TwoCol
+      leftWidth={640}
+      left={
+        <Bullets size={24}>
+          <Li k="Before">cesium-native makes every globe tile a grid of 24 x 24 vertices, whatever its size.</Li>
+          <Li k="Now">the load threads keep the vertices the imagery needs: 4 on a city-sized tile, more where the Earth bends.</Li>
+          <Li k="Checked">every dropped vertex: the imagery moves by less than half a texel, and tile edges still meet.</Li>
+          <Li k="Venice, 119 tiles shown">476 vertices instead of 68,544. A bare globe, 104 tiles: 416 instead of 59,904.</Li>
+          <Li k="Blender's update">on the globe, 5 to 12 ms after a step instead of 8 to 36.</Li>
+          <Li k="The price">30 ms more per globe tile in a load thread, waiting for Python's lock; a globe view complete 0.5 s later. A preference turns it off.</Li>
+        </Bullets>
+      }
+      right={<Shot src={coarseMesh} width={1000} height={604} position="50% 50%" caption="The Venice map on an Image Plane in wireframe: 576 vertices a tile before, 4 vertices a tile now" />}
+    />
+  </Frame>
+);
+
 const P24aTerrain: Page = () => (
   <Frame eyebrow="Terrain" title="Any terrain as a tileset, from a server on your own machine too">
     <TwoCol
@@ -1091,6 +1111,7 @@ export const notes: (string | undefined)[] = [
   `Files: local and NAS tilesets, libraries, copy into project, exports.`,
   `Raster overlays the way Cesium for Unreal does them, with presets that need no key.`,
   `An Image Plane carries only its overlays. Here an 18th-century map of Venice, georeferenced in Allmaps, floats above Google's tiles, which show wherever the map has no data.`,
+  `The same plane in wireframe. A coarser grid, checked vertex by vertex in the load threads: far fewer vertices for Blender to update, for a longer wait in the load threads.`,
   `Terrain is a tileset like the others. The window on the left is the local service that serves it.`,
   `Everything about one entry: the six types, then the six things its boxes do.`,
   `St Peter's in Rome: as loaded, after Match Colors, and with terrain blending.`,
@@ -1134,6 +1155,7 @@ export default [
   P23Files,
   P24Overlays,
   P24ePlane,
+  P24fCoarse,
   P24aTerrain,
   P24bEntry,
   P24cSetIn,

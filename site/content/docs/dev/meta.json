@@ -4,6 +4,7 @@
   "pages": [
     "setup-and-tests",
     "architecture",
+    "gltf-to-blender",
     "performance",
     "cesium-native",
     "extensions-platform",

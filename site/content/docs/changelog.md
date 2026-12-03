@@ -8,6 +8,20 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A hint when cesium-native's cache is too small.** Under *cesium-native cache MB* (LOD / Streaming > Cache),
+  when the cache is full and 20 tiles or more were unloaded in the last 10 seconds as they left the view, the
+  panel says so and names the trade: a bigger cache keeps them, for more memory (RAM, not the graphics card)
+  and slower updates. The default stays at 512 MB: at 1,024 MB a turning view over Rome still unloads as many
+  tiles, Blender's update is a third to a half longer and Blender takes 1.1 GB more. See
+  [Performance](/dev/performance#round-9).
+- **The coarser mesh of globe and Image Plane tiles is a preference.** *Globe and Image Plane tiles on a coarser
+  mesh* (Preferences > the add-on > Developer, on by default). Measured with and without: the same on a plane;
+  on a bare globe a view is complete about half a second later with it, and Blender's update after each step
+  is 5 to 12 ms instead of 8 to 36. A globe tile's edges are also worked out once now, not twice.
+- **Vertex colours converted in fewer passes.** The load thread turns 8 or 16-bit colours into Blender's float
+  colours with one copy and one division instead of five passes: 0.66 ms instead of 1.78 for 100,000 points.
+- **A page on what is converted between glTF and Blender**, with the cost of each step:
+  [glTF to Blender](/dev/gltf-to-blender).
 - **Tileset names follow 3dtiled's rule, and are documented.** An entry still named from its URL is renamed
   after the name its `tileset.json` gives itself. The lookup now reads what the 3dtiled project reads, in the
   same order: `asset.extras` (`name`, `title`, `label`, and `builder.name`, which a 3dtiled aggregate writes),

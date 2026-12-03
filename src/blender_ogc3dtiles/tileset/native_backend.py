@@ -240,49 +240,11 @@ class _GlbPreparer:
                 if payload is not None:
                     return ReadyTile(key, "", [], np.eye(4).tolist(), 0, None, up_axis, payload) if payload else None
             if self._owner.direct_mesh:
-                try:
-                    from . import native_mesh
-                    payload = native_mesh.extract_mesh_payload(cs, model, self._owner.read_metadata)
-                except Exception as exc:          # noqa: BLE001
-                    payload = None
-                    print("[3DTiles/native] direct mesh failed for %s, using GLB: %r" % (url, exc))
-                if payload is not None:
-                    rtc = None
-                    try:
-                        # a property in the binding (calling it raised and
-                        # dropped every b3dm RTC_CENTER on this path)
-                        ext = model.ext_cesium_rtc
-                        if callable(ext):
-                            ext = ext()
-                        if ext is not None and len(ext.center) == 3:
-                            rtc = [float(v) for v in ext.center]
-                    except Exception:
-                        pass
-                    plane = self._owner.plane
-                    if self._owner._globe and not payload["points"]:
-                        # a globe or Image Plane tile: a coarser grid where it keeps the imagery in place
-                        # (image_plane.coarsen_payload), then, for a plane, the vertices onto the plane, here
-                        # off the main thread. The overlay texture coordinates are already computed
-                        from .. import image_plane
-                        H = tile_ecef_matrix(T, rtc, up_axis)
-                        t0 = time.perf_counter()
-                        n0 = len(payload["verts"])
-                        if COARSE_GRID and image_plane.coarsen_payload(payload, H, plane) is not None:
-                            from . import native_mesh
-                            native_mesh._topology(payload)
-                            native_mesh._hand_over(payload)     # loop_start, face_mat, sharp flags of the new faces
-                        t1 = time.perf_counter()
-                        if image_plane.COARSEN_PROFILE is not None:
-                            image_plane.COARSEN_PROFILE.append((n0, len(payload["verts"]), t1 - t0))
-                        if plane is not None:
-                            image_plane.press_payload(payload, H, plane)
-                            if image_plane.PRESS_PROFILE is not None:
-                                image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t1))
-                    # the tile's matrix in ECEF with the payload's offset, here rather than on the main thread
-                    # (after the Image Plane press, which moves the offset)
-                    native_mesh.tile_matrices(payload, tile_ecef_matrix(T, rtc, up_axis))
-                    n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
-                    return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
+                from . import native_mesh
+                ready = self._direct_mesh(cs, model, url, key, T, up_axis)
+                if ready is not None:
+                    native_mesh._write_textures(ready.mesh_payload)
+                    return ready
             png_files = {}
             tmpdir = self._owner._tmpdir
             # KTX2 images were transcoded to RGBA8 by cesium-native (we set
@@ -325,6 +287,62 @@ class _GlbPreparer:
         except Exception as exc:  # never let an exception cross into C++
             print("[3DTiles/native] prepare failed for %s: %r" % (url, exc))
             return None
+
+    def _direct_mesh(self, cs, model, url, key, T, up_axis):
+        """The tile as a payload of arrays for Blender (native_mesh), or None. Python and numpy only, no file
+        is written here. (A lock around it, so that one load thread at a time ran its Python, was tried in
+        round 9: views complete as soon, the main thread waits as long. Not kept.)"""
+        from . import native_mesh
+        try:
+            # a globe or Image Plane tile has its grid made coarser below: its edges are worked out
+            # once, after that, and not for the 24 x 24 grid first (a dozen numpy calls on arrays of
+            # 3,000 numbers, each of which lets go of Python's lock, for a mesh that is thrown away)
+            globe = bool(self._owner._globe)
+            payload = native_mesh.extract_mesh_payload(cs, model, self._owner.read_metadata,
+                                                       topology=not globe, textures=False)
+        except Exception as exc:          # noqa: BLE001
+            payload = None
+            print("[3DTiles/native] direct mesh failed for %s, using GLB: %r" % (url, exc))
+        if payload is None:
+            return None
+        rtc = None
+        try:
+            # a property in the binding (calling it raised and
+            # dropped every b3dm RTC_CENTER on this path)
+            ext = model.ext_cesium_rtc
+            if callable(ext):
+                ext = ext()
+            if ext is not None and len(ext.center) == 3:
+                rtc = [float(v) for v in ext.center]
+        except Exception:
+            pass
+        plane = self._owner.plane
+        if globe and payload["points"]:
+            native_mesh._hand_over(payload)
+        if globe and not payload["points"]:
+            # a globe or Image Plane tile: a coarser grid where it keeps the imagery in place
+            # (image_plane.coarsen_payload), then, for a plane, the vertices onto the plane, here
+            # off the main thread. The overlay texture coordinates are already computed
+            from .. import image_plane
+            H = tile_ecef_matrix(T, rtc, up_axis)
+            t0 = time.perf_counter()
+            n0 = len(payload["verts"])
+            if COARSE_GRID:
+                image_plane.coarsen_payload(payload, H, plane)
+            native_mesh._topology(payload)      # of the grid that is kept, coarser or not
+            native_mesh._hand_over(payload)     # loop_start, face_mat, sharp flags of its faces
+            t1 = time.perf_counter()
+            if image_plane.COARSEN_PROFILE is not None:
+                image_plane.COARSEN_PROFILE.append((n0, len(payload["verts"]), t1 - t0))
+            if plane is not None:
+                image_plane.press_payload(payload, H, plane)
+                if image_plane.PRESS_PROFILE is not None:
+                    image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t1))
+        # the tile's matrix in ECEF with the payload's offset, here rather than on the main thread
+        # (after the Image Plane press, which moves the offset)
+        native_mesh.tile_matrices(payload, tile_ecef_matrix(T, rtc, up_axis))
+        n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
+        return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
 
     # main thread ---------------------------------------------------------
     def prepare_in_main_thread(self, tile, load_result):

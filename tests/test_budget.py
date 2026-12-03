@@ -44,3 +44,19 @@ def test_blender_time_counts_only_a_busy_loop():
     assert blender_ms(0.300, 0.060, 0.05) == 240.0
     assert blender_ms(0.300, 0.060, 0.05, previous=100.0) == 170.0
     assert blender_ms(0.050, 0.010, 0.05, previous=100.0) == 50.0    # and comes down when Blender keeps up
+
+
+def test_cache_too_small_needs_a_full_cache_and_recent_unloads():
+    from blender_ogc3dtiles.tileset.budget import cache_too_small, note_unloads
+    mb = 1024 * 1024
+    times = []
+    note_unloads(times, 100.0, 15)
+    note_unloads(times, 104.0, 12)
+    assert cache_too_small(500 * mb, 512, times, 105.0) == 27          # full, 27 tiles gone in 10 s
+    assert cache_too_small(300 * mb, 512, times, 105.0) == 0           # not full: they went for another reason
+    assert cache_too_small(500 * mb, 0, times, 105.0) == 0             # no cache size
+    assert cache_too_small(500 * mb, 512, times, 112.0) == 0           # 12 in the last 10 s: too few
+    note_unloads(times, 120.0, 0)                                      # old ones are forgotten
+    assert times == []
+    note_unloads(times, 121.0, 3)
+    assert cache_too_small(600 * mb, 512, times, 121.5) == 0

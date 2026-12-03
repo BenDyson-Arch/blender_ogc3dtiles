@@ -497,6 +497,38 @@ tile.modifiers        -> OGC3D Geometry`}</Code>
   </Frame>
 );
 
+const P06bConvert: Page = () => (
+  <Frame eyebrow="glTF to Blender" title="What is converted, and on which thread">
+    <TwoCol
+      leftWidth={1060}
+      left={
+        <BuildTable
+          head={['A tile of 3,200 triangles, alone', 'Load thread', 'Main thread']}
+          rows={[
+            ['Positions, less their mean (float64 in the matrix)', 'numpy', '0.018 ms'],
+            ['Indices to one C int per corner; first corner per face', 'numpy', '0.017 ms'],
+            ['UVs per vertex to per corner, V turned over', '0.11 ms', '0.015 ms'],
+            ['Edges and the edge of each corner (glTF has none)', '0.25 ms', '0.016 ms'],
+            ['Normals as a custom_normal attribute', '0.06 ms', '0.007 ms'],
+            ['Colours, 8 or 16-bit to float32 RGBA', '0.02 ms', '0.008 ms'],
+            ['JPEG or PNG: the file itself, packed', '0.67 ms', '0.007 ms'],
+            ['Decoded pixels (KTX2, overlays): a TIFF header', '0.06 ms', '0.03 ms'],
+          ]}
+        />
+      }
+      right={
+        <Bullets size={24}>
+          <Li k="The rule">numpy in the load thread makes each array as Blender takes it; the main thread makes one foreach_set per array.</Li>
+          <Li k="Normals">the old call, per face corner on the main thread: 2.6 ms. The attribute: 0.007 ms, the same shading.</Li>
+          <Li k="Images">no row flipped, no float pixels: a JPEG stays a JPEG, pixels get a TIFF header.</Li>
+          <Li k="Splats">colour to SH DC term, 18 attributes: 2.9 ms load, 1.7 ms main for 50,000.</Li>
+          <Li k="Measured">background Blender 5.3, medians of 31 meshes.</Li>
+        </Bullets>
+      }
+    />
+  </Frame>
+);
+
 const P07Groups: Page = () => (
   <Frame eyebrow="Shared node groups" title="Thousands of tiles, one graph per kind">
     <TwoCol
@@ -626,6 +658,7 @@ export const notes: (string | undefined)[] = [
   `Each step timed on real tiles. What a load thread can compute from the arrays moved there; the material and image are what is left, and they grow with the file.`,
   `Two backends with the same contract. cesium-native is the one to install; the Python one keeps mesh tilesets working without it.`,
   `The tile preparer: decode in cesium-native's load threads, build meshes on the main thread.`,
+  `Every conversion between cesium-native's glTF data and a Blender mesh, with its cost alone. The load thread prepares, the main thread copies.`,
   `Shared node groups are the design choice that makes thousands of tiles editable as one.`,
   `Clipping happens at three levels: tiles never loaded, pixels cut in the shader, faces deleted for exports.`,
   `Each kind of Blender camera maps to a cesium-native view state; panoramas become six cube views.`,
@@ -649,6 +682,7 @@ export default [
   P04dSteps,
   P05Backends,
   P06Threads,
+  P06bConvert,
   P07Groups,
   P08Clip,
   P09Cameras,
