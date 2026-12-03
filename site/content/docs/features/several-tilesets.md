@@ -32,9 +32,10 @@ Ion, globe and terrain entries need the cesium-native backend.
 - Each tileset has a root Empty, `3D Tiles · <name>`, and a collection, `Tiles · <name>`. Move, rotate
   or scale the Empty to place the tileset; streaming follows.
 - Every root Empty rides one Empty, *OGC3D Globe*, through a *Child Of* constraint rather than parenting, so
-  the Outliner shows a single tree: the `3D Tiles` collection, the Globe, and each tileset's collection with
-  its root. The Globe is listed first, in a collection of its own named like it: the Outliner lists a
-  collection's child collections before its objects, so an object alone would come last. The Globe stays where it is unless
+  the Outliner shows a single tree. The `3D Tiles` collection holds two collections: `OGC3D Globe`, with
+  the Globe, then `Tilesets`, with each tileset's collection and its root, so the Globe reads as their
+  parent. A file saved with the older layout is put in this order at the next Start, with the ticks and eyes
+  of its collections kept. The Globe stays where it is unless
   [Globe Navigation](/features/beta) moves it; move it yourself to move every tileset at once.
 - Under the entry's fields, each of *Raster overlays*, *Clipping*, *Color correction* and *Terrain blending
   (beta)* is a box with a checkbox. Once ticked, the arrow at the right of its first row folds the box
