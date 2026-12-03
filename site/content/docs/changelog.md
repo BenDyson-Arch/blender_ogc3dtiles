@@ -25,7 +25,11 @@ main branch and not in a release zip yet.
   1.5 to 1.7 ms per tile instead of 12 to 13); "texel splats" are not a kind of tile (the lists said so by
   mistake: it is mesh tiles whose textures hold metadata); Blender evaluates the scene once per streaming step
   already; how many objects sit idle in Blender's dependency graph during a stream, and how many tiles are
-  unloaded and loaded again while the view turns, with what that says about the next steps.
+  unloaded and loaded again while the view turns, with what that says about the next steps. Why tiles go
+  while the view turns: cesium-native's cache counts the decoded pixels of every JPEG texture, which the
+  add-on never reads (590 kB per Google tile, so 512 MB is one view at 1,200 m). Dropping them keeps every
+  tile of an orbit, at 16 GB of Blender memory instead of 6.5 and half the redraws: measured, left off
+  (`native_mesh.DROP_DECODED_JPEG`). One update per streaming step is credited to Ben Dyson.
 - **Image Plane: Height moves the plane with no reload.** The tiles are pressed at height 0 and Height is the
   Z of the plane's root Empty, through a driver: it moves at once and can be keyframed. Shape and area still
   restart the plane.

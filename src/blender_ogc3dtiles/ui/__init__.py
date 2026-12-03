@@ -2647,6 +2647,11 @@ def _put_tiles_back(scene, props, st) -> bool:
 # cesium-native starts the next downloads only when it is asked for a selection, once per step. So tiles that
 # finish loading are gathered (the backend queues them: nothing changes in Blender, the step takes a few ms
 # and comes 10 times a second), then built, shown and hidden together every Gather tiles for ms.
+#   One update of Blender's dependency graph per step is Ben Dyson's idea: his fork lists it among its changes
+# (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental, issue 6 on jo-chemla's repository,
+# "one depsgraph update per tick"). The gathering here is the part of it that was ported: the tiles of several
+# steps built, shown and hidden in one, 150 ms apart while the view moves. Counted since (performance page,
+# "Round 8"): a step that changes something is followed by exactly one evaluation, and none is forced inside it.
 #   Order within the step that builds: the gathered tiles; then the tiles cesium-native unloaded meanwhile
 # (after the builds: a tile unloaded and loaded again must lose its old object, not its new one); then the
 # overlay events; then a selection, and its visibility. cesium-native takes a gathered tile for shown as soon

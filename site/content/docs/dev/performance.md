@@ -671,7 +671,8 @@ per 1,000 objects, is paid less often), but the redraw grows by as much, since i
 Solid, where a redraw is cheap, gathering for 400 ms built fewer tiles (5,881 against 6,938). So gathering is
 off by default with the view at rest (0), and stays as a setting.
 
-While the view moves it is on, 150 ms, whatever the setting: the steps are short then, each tile or two came
+While the view moves it is on, 150 ms, whatever the setting (one update per step is Ben Dyson's idea, from his
+fork: [issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)): the steps are short then, each tile or two came
 with its own update and redraw, and the view only shows the tiles between two redraws anyway. With the view
 turning 20 degrees a second over Rome for 120 s:
 
@@ -1486,7 +1487,11 @@ for this page has such a texture.
 
 ### One update per step: it already is
 
-Blender evaluates its dependency graph once after a step that changed something, and never inside a step.
+One update of the dependency graph per step is Ben Dyson's idea: he lists "one depsgraph update per tick" among
+the changes of his fork ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)). The part of it
+ported here is the gathering of tiles while the view moves ([Fewer, larger steps](#fewer-larger-steps)). This
+round only counted, and changed nothing: Blender evaluates its dependency graph once after a step that changed
+something, and never inside a step.
 Counted with handlers on `depsgraph_update_pre` and `_post` (a handler called while the step runs is an
 evaluation that the step forced), the code as it was:
 
@@ -1705,8 +1710,62 @@ that comes back brings every parked tile back with it, in a rebuild), and the vi
 So the default stays at 512 MB. For a view that turns around one place, a larger cache gives a fuller picture
 and a slower one.
 
+### Why tiles go while the view turns: what the cache counts
+
+Seen at the screen: while orbiting, the tiles that leave the view are gone when the view comes back, for as
+long as the orbit lasts, and moving through a scene seems kinder. The four suspects, each measured (Google 3D
+Tiles over Rome at 1,200 m, 120 s; *moving round*: the view's pivot on a circle of 600 m, once in 18 s, the
+direction fixed):
+
+- **The view turning against the view moving: no difference.** Turning, 72 and 79 % of the builds are of a
+  tile unloaded earlier in the run; moving round, 81 %. The rule is the same, and so is the result. Moving
+  through a scene keeps its tiles when one view needs less than the cache holds: closer, or slower.
+- **The 150 ms gathering and the view group: not involved.** cesium-native unloads by its own count, below.
+- **cesium-native's unload order: as documented.** It drops the tiles that the last selection did not use,
+  least recently used first, as soon as it is over its cache size, and never a tile in view.
+- **The cache size is the cause, through what it counts.** cesium-native reported 511 to 548 MB (median)
+  all along these runs, for 890 to 930 tiles: 590 to 600 kB per tile. Most of it is pixels: it decodes every
+  texture and keeps them with the tile, 262 kB for a 256 px JPEG whose file is 13 kB. The add-on hands a JPEG
+  to Blender as its file and never reads those pixels. So 512 MB is about one view at 1,200 m over a city (780
+  tiles shown, 1,280 loaded when it is complete), and nothing that leaves the view can stay.
+
+A load thread can drop those pixels before cesium-native measures the tile (the binding lets a tile's image
+be given empty pixels; `native_mesh.DROP_DECODED_JPEG`). With them dropped, the cache at 512 MB, one or two
+runs each:
+
+| | Pixels kept (as it is) | Pixels dropped |
+|---|---|---|
+| cesium-native's count per tile | 590 to 600 kB | 87 to 92 kB |
+| The view turning: tiles built, of which again after an unload | 7,221 and 10,967, 72 and 79 % | 3,629 and 3,685, none |
+| ... tiles unloaded | 8,766 and 12,137 | none |
+| ... loaded / shown / still to load at the end | 817 / 267 / 522 and 805 / 495 / 223 | 3,629 / 752 / 0 and 3,685 / 770 / 0 |
+| ... Blender's update, median (p90) | 24 (37) and 22 (30) ms | 52 (245) and 41 (221) ms |
+| ... redraws in the 120 s | 1,989 and 1,793 | 804 and 955 |
+| ... memory of the Blender process at the end | 6.5 GB | 16.2 GB |
+| The view moving round: built, again after an unload | 12,565, 81 % | 3,562, none |
+| ... redraws, memory | 1,686 | 787, 15.4 GB |
+| The walk (3000, 1200, 400 m): tiles loaded at the end | 1,417 | 2,817 |
+| ... each view complete after | 14.3 / 7.3 / 7.9 s | 14.7 / 10.5 / 16.2 s |
+| ... Blender's updates, memory | 6.0 s, 7.7 GB | 9.9 s, 12.4 GB |
+
+It does what was asked: no tile is unloaded, the view is complete while it turns (750 to 770 tiles shown and
+none to load, against 270 to 500 shown and 220 to 520 to load), and half to a third as many tiles are built.
+And it is not on, because of what the kept tiles cost in Blender, not in cesium-native: a loaded tile is
+3.5 MB of Blender's memory whether it is shown or not (16 GB for an orbit on a 32 GB machine, and 512 MB
+would let 5,500 tiles stay), its object stays in the dependency graph (2,600 to 2,800 hidden tiles: the update
+takes twice as long and the view is redrawn half as often), and a walk completes its later views in up to
+twice the time. The same tiles are placed the same (1,417 tiles in both walks, equal matrices).
+
+What would make it right, in this order: free a hidden tile's decoded image in Blender (`buffers_free`, the
+3.5 MB; the packed JPEG is read again when the tile shows), take long-hidden tiles out of the graph without
+bringing all of them back when one returns, then drop the pixels and give the setting its meaning back in
+tiles. Until then the setting that exists does part of it: *cesium-native cache MB* at 2,048 keeps 1,850 to
+2,000 tiles (the section above).
+
 ### What is left
 
+- Tiles that leave the view while it turns are unloaded: the cause is known and its cure is measured, and
+  waits for Blender's side of a kept tile to get cheaper (above).
 - The hand-over of a tile inside cesium-native's view update, where the main thread waits for Python's lock:
   1.3 to 2.9 ms per tile over Rome, more than the build (0.6 to 1.0 ms, median). What the load threads hold
   the lock for was not looked at.

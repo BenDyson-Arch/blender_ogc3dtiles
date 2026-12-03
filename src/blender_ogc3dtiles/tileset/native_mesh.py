@@ -263,6 +263,28 @@ def level0(asset):
 
 
 PREFER_DECODED = False      # textures as the pixels cesium-native decoded, never as the JPEG or PNG file
+# cesium-native decodes every texture and keeps the pixels with the tile: 262 kB for a 256 px JPEG of 13 kB.
+# They count in its cache (maximum_cached_bytes), which decides how many tiles that are no longer shown stay
+# loaded: 590 kB per Google tile over Rome, so 512 MB is 890 tiles, about one view at 1,200 m, and a tile that
+# leaves the view is unloaded at once (three builds in four are reloads while the view turns or moves round).
+# A JPEG goes to Blender as its file, taken from the tile's buffer, and its pixels are never read. Dropped
+# here, in the load thread, before cesium-native measures the tile, a tile counts 90 kB and none is unloaded:
+# measured, and off. Blender itself then holds 3,600 tiles instead of 820, 16 GB of memory instead of 6.5,
+# its update takes twice as long and a walk completes its views later (performance page, "Round 8"). Only
+# ever for a JPEG: the buffer still holds the file for whatever reads the tile again (a tile upsampled for a
+# raster overlay), which is not so for pixels that were the only copy (KTX2) or were handed over (PNG).
+DROP_DECODED_JPEG = False
+
+
+def _drop_decoded(img) -> None:
+    if not DROP_DECODED_JPEG:
+        return
+    try:
+        asset = _val(img.asset)
+        if asset is not None and int(asset.compressed_pixel_format) == 0:
+            asset.pixel_data = np.zeros(0, np.uint8)
+    except Exception:                               # noqa: BLE001 (a binding without the setter: as before)
+        pass
 
 
 def _image_payload(cs, model, image_index: int):
@@ -277,6 +299,7 @@ def _image_payload(cs, model, image_index: int):
             buf = model.buffers[bv.buffer].cesium.data
             data = np.asarray(buf)[bv.byte_offset:bv.byte_offset + bv.byte_length].tobytes()
             if data[:3] == b"\xff\xd8\xff":
+                _drop_decoded(img)
                 return {"name": name, "kind": "file", "data": data, "ext": "jpg"}
             if data[:8] == b"\x89PNG\r\n\x1a\n":
                 # Blender reads a PNG on its main thread at the tile's first draw: 21 ms for a 1024 px texture,
