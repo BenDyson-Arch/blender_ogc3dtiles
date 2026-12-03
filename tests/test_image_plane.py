@@ -317,7 +317,8 @@ def test_lower_levels_keep_more_vertices():
 def test_seams_and_point_tiles_are_left_alone():
     payload, _P, _uv = _ellipsoid_tile(14, 45.4, 12.3)
     payload["overlay_uvs"][0] = payload["overlay_uvs"][0].copy()
-    payload["overlay_uvs"][0][0] += 0.5                    # a vertex with two coordinates
+    corner = np.flatnonzero(payload["faces"].ravel() == 0)[-1]
+    payload["overlay_uvs"][0][corner] += 0.5               # a corner of the tile with two coordinates
     assert ip.coarsen_payload(payload, np.eye(4), None) is None
     payload, _P, _uv = _ellipsoid_tile(14, 45.4, 12.3)
     payload["points"] = True

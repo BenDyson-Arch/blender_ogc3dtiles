@@ -305,6 +305,143 @@ def grid_faces(n: int, flip: bool = False) -> np.ndarray:
     return np.ascontiguousarray(F[:, [0, 2, 1]] if flip else F, dtype=np.int32)
 
 
+_CORNERS: dict = {}                 # faces of a layout -> (first, last) corner of each vertex
+
+
+def _corner_maps(F, n: int):
+    """For each vertex, a corner (row of the per-corner arrays) that uses it, and the last one: per-vertex
+    values without going through the per-corner arrays whole. Cached per face layout: the ellipsoid's tiles
+    share it."""
+    F = np.asarray(F)
+    key = (n, len(F), tuple(int(v) for v in F[0]), tuple(int(v) for v in F[-1]))
+    maps = _CORNERS.get(key)
+    if maps is None:
+        flat = F.ravel()
+        first = np.full(n, -1, np.int64)
+        last = np.full(n, -1, np.int64)
+        first[flat[::-1]] = np.arange(len(flat))[::-1]
+        last[flat] = np.arange(len(flat))
+        maps = (first, last) if (first >= 0).all() else None
+        if len(_CORNERS) > 16:
+            _CORNERS.clear()
+        _CORNERS[key] = maps
+    return maps
+
+
+def _lattice(lat, lon):
+    """The points as an (m, m) array of their indices, [longitude, latitude], when each column has one
+    latitude and each row one longitude (a sample of cesium-native's grid), else None."""
+    m = int(round(math.sqrt(len(lat))))
+    idx = np.arange(m * m).reshape(m, m)
+    for g in (idx, idx.T):
+        la, lo = lat[g], lon[g]
+        lo = (lo - lo[0, 0] + math.pi) % (2 * math.pi) - math.pi
+        dla, dlo = np.diff(la[0]), np.diff(lo[:, 0])
+        if not ((np.all(dla > 0) or np.all(dla < 0)) and (np.all(dlo > 0) or np.all(dlo < 0))):
+            continue
+        if np.abs(la - la[:1, :]).max() <= 1e-3 * np.abs(dla).min() and \
+                np.abs(lo - lo[:, :1]).max() <= 1e-3 * np.abs(dlo).min():
+            return g
+    return None
+
+
+def _plane_xy(P, cfg):
+    """Where the points lie for the barycentric weights: on the plane for a flat plane, else on the tangent
+    plane at their centre."""
+    if cfg is not None and cfg.get("shape") != "CURVED":
+        la0, lo0, h0 = cfg["origin"]
+        q = (P - _ecef(la0, lo0, h0)) @ enu_basis(la0, lo0).T
+    else:
+        c = P.mean(axis=0)
+        cl, co = _geodetic(c[None, :])
+        q = (P - c) @ enu_basis(math.degrees(cl[0]), math.degrees(co[0])).T
+    return np.ascontiguousarray(q[:, :2])
+
+
+def _apply_grid(payload, keep, n, to_ecef, loop_of):
+    """The payload cut down to the vertices ``keep`` ((n + 1) x (n + 1), grid order), with cesium-native's
+    winding. ``to_ecef(ids)``: ECEF of vertices; ``loop_of(key, ids)``: per-vertex values of a per-corner
+    array."""
+    F0 = np.asarray(payload["faces"][0])
+    N = len(payload["verts"])
+    P0, Pk = to_ecef(F0), to_ecef(keep)
+    up = geodetic_normals(P0[:1])[0]
+    orig = np.dot(np.cross(P0[1] - P0[0], P0[2] - P0[0]), up)
+    newF = grid_faces(n)
+    mine = np.dot(np.cross(Pk[newF[0, 1]] - Pk[newF[0, 0]], Pk[newF[0, 2]] - Pk[newF[0, 0]]), up)
+    if (orig > 0) != (mine > 0):
+        newF = grid_faces(n, flip=True)
+    corners = newF.ravel()
+    if payload.get("uvs") is not None:
+        payload["uvs"] = np.ascontiguousarray(loop_of("uvs", keep)[corners], dtype=np.float32)
+    for tid in list((payload.get("overlay_uvs") or {}).keys()):
+        payload["overlay_uvs"][tid] = np.ascontiguousarray(loop_of(("ov", tid), keep)[corners], dtype=np.float32)
+    payload["verts"] = np.ascontiguousarray(np.asarray(payload["verts"])[keep])
+    for key in ("normals", "colors"):
+        a = payload.get(key)
+        if a is not None and len(a) == N:
+            payload[key] = np.ascontiguousarray(np.asarray(a)[keep])
+    fm = payload.get("face_mat")
+    payload["faces"] = newF
+    payload["face_mat"] = np.full(len(newF), int(fm[0]) if fm is not None and len(fm) else 0, np.int32)
+    for key in ("edges", "corner_edge", "sharp_edge", "sound"):
+        payload.pop(key, None)
+    return N, len(keep)
+
+
+def _loop_arrays(payload):
+    out = {}
+    if payload.get("uvs") is not None:
+        out["uvs"] = np.asarray(payload["uvs"])
+    for tid, a in (payload.get("overlay_uvs") or {}).items():
+        out[("ov", tid)] = np.asarray(a)
+    return out
+
+
+def _one_cell(payload, V, off, H, cfg, texels, max_px):
+    """The common case, a tile small enough for one cell per side, looked at on every third row and column of
+    its vertices only (and with a margin: under half the limit there). Every array stays under ~500 numbers:
+    numpy lets go of Python's lock on bigger ones, and the load threads then wait for one another (40 ms a tile
+    instead of 1). Returns the result, or None to look at the tile in full."""
+    N = len(V)
+    r = int(round(math.sqrt(N)))
+    F = payload["faces"]
+    if r < 4 or r * r != N or len(F) != 2 * (r - 1) ** 2:
+        return None
+    maps = _corner_maps(F, N)
+    if maps is None:
+        return None
+    first, last = maps
+    rows = np.unique(np.append(np.arange(0, r, 3), r - 1))
+    S = np.arange(N).reshape(r, r)[np.ix_(rows, rows)].ravel()
+
+    def to_ecef(ids):
+        return (np.asarray(V[ids], np.float64) + off) @ H[:3, :3].T + H[:3, 3]
+    P = to_ecef(S)
+    lat, lon = _geodetic(P)
+    if np.abs(lat).max() > math.radians(89.9):
+        return None
+    gs = _lattice(lat, lon)
+    if gs is None:
+        return None
+    loops = _loop_arrays(payload)
+    uv_sets = []
+    for k, a in loops.items():
+        if len(a) != len(F) * 3:
+            return None
+        v = np.asarray(a[first[S]], np.float64)
+        if np.abs(v - a[last[S]]).max(initial=0.0) > 1e-6:      # a seam
+            return None
+        if k != "uvs" or len(loops) == 1:
+            uv_sets.append(v)
+    m = gs.shape[0]
+    curved = not (cfg is not None and cfg.get("shape") != "CURVED")
+    if grid_error(gs, np.array([0, m - 1]), _plane_xy(P, cfg), P, uv_sets, texels, curved=curved) > 0.5 * max_px:
+        return None
+    keep = S[gs[np.ix_([0, m - 1], [0, m - 1])].ravel()]
+    return _apply_grid(payload, keep, 1, to_ecef, lambda k, ids: np.asarray(loops[k][first[ids]], np.float64))
+
+
 def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, max_px=GRID_ERROR_PX):
     """A native_mesh payload of an ellipsoid tile (a WGS84 globe's, an Image Plane's) on a coarser grid, in
     place, before it is pressed: the fewest GRID_STEPS segments per side that keep ``grid_error`` under
@@ -312,14 +449,17 @@ def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, m
     are measured where they will lie, on the plane. Returns (vertices before, after), or None when the tile
     is left as it is (not a grid, a seam in its coordinates, per-vertex metadata, nothing coarser fits).
     The caller works out the mesh's edges again (native_mesh._topology)."""
-    V = np.asarray(payload.get("verts"), np.float64)
     F = payload.get("faces")
     if payload.get("points") or F is None or not len(F) or payload.get("features") or payload.get("vertex_columns"):
         return None
-    N = len(V)
+    V = np.asarray(payload.get("verts"))
     H = np.asarray(tile_to_ecef, np.float64).reshape(4, 4)
     off = np.asarray(payload.get("offset") or (0.0, 0.0, 0.0), np.float64)
-    P = (V + off) @ H[:3, :3].T + H[:3, 3]
+    res = _one_cell(payload, V, off, H, cfg, texels, max_px)
+    if res is not None:
+        return res
+    N = len(V)
+    P = (np.asarray(V, np.float64) + off) @ H[:3, :3].T + H[:3, 3]
     lat, lon = _geodetic(P)
     g = grid_of(lat, lon)
     if g is None:
@@ -327,21 +467,12 @@ def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, m
     r = g.shape[0]
     F = np.asarray(F)
     loops = {}                                      # per-corner arrays, per vertex
-    if payload.get("uvs") is not None:
-        loops["uvs"] = per_vertex(payload["uvs"], F, N)
-    for tid, a in (payload.get("overlay_uvs") or {}).items():
-        loops[("ov", tid)] = per_vertex(a, F, N)
+    for k, a in _loop_arrays(payload).items():
+        loops[k] = per_vertex(a, F, N)
     if any(v is None for v in loops.values()):
         return None
     flat = cfg is not None and cfg.get("shape") != "CURVED"
-    if flat:
-        la0, lo0, h0 = cfg["origin"]
-        q = (P - _ecef(la0, lo0, h0)) @ enu_basis(la0, lo0).T
-    else:
-        c = P.mean(axis=0)
-        cl, co = _geodetic(c[None, :])
-        q = (P - c) @ enu_basis(math.degrees(cl[0]), math.degrees(co[0])).T
-    xy = np.ascontiguousarray(q[:, :2])
+    xy = _plane_xy(P, cfg)
     uv_sets = [v for k, v in loops.items() if k != "uvs"] or [v for v in loops.values()]
     steps = [n for n in GRID_STEPS if n < r - 1]
 
@@ -355,8 +486,7 @@ def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, m
         if e <= 0.5 * max_px or e > max_px:
             return e <= max_px
         return grid_error(g, grid(n), xy, P, uv_sets, texels, curved=not flat) <= max_px
-    # the error shrinks as the steps grow. Most tiles are small and fit in one cell; the others: the first step
-    # that fits, by halves (four tries at most)
+    # the error shrinks as the steps grow: the first step that fits, by halves
     lo, hi = 0, len(steps) - 1
     if hi < 0:
         return None
@@ -374,33 +504,7 @@ def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, m
             lo = mid + 1
     sel = grid(steps[lo])
     keep = g[np.ix_(sel, sel)].ravel()
-    n = len(sel) - 1
-    # the winding of cesium-native's triangles: the first one's normal against the up of its first vertex
-    up = geodetic_normals(P[F[:1, 0]])[0]
-    orig = np.dot(np.cross(P[F[0, 1]] - P[F[0, 0]], P[F[0, 2]] - P[F[0, 0]]), up)
-    Pk = P[keep]
-    newF = grid_faces(n)
-    mine = np.dot(np.cross(Pk[newF[0, 1]] - Pk[newF[0, 0]], Pk[newF[0, 2]] - Pk[newF[0, 0]]), up)
-    if (orig > 0) != (mine > 0):
-        newF = grid_faces(n, flip=True)
-    payload["verts"] = np.ascontiguousarray(np.asarray(payload["verts"])[keep])
-    for key in ("normals", "colors"):
-        a = payload.get(key)
-        if a is not None and len(a) == N:
-            payload[key] = np.ascontiguousarray(np.asarray(a)[keep])
-    corners = newF.ravel()
-    for k, pv in loops.items():
-        vals = np.ascontiguousarray(pv[keep][corners], dtype=np.float32)
-        if k == "uvs":
-            payload["uvs"] = vals
-        else:
-            payload["overlay_uvs"][k[1]] = vals
-    fm = payload.get("face_mat")
-    payload["faces"] = newF
-    payload["face_mat"] = np.full(len(newF), int(fm[0]) if fm is not None and len(fm) else 0, np.int32)
-    for key in ("edges", "corner_edge", "sharp_edge", "sound"):
-        payload.pop(key, None)
-    return N, len(keep)
+    return _apply_grid(payload, keep, len(sel) - 1, lambda ids: P[ids], lambda k, ids: loops[k][ids])
 
 
 def height_driver_path(index: int) -> str:
