@@ -3293,9 +3293,8 @@ def _draw_overlays(b, it, st) -> None:
             ob.prop(ov, "url", text="URL")
         if ov.kind == "GEOJSON":
             ob.prop(ov, "url", text="File or URL")
-            r = ob.row(align=True)
-            r.prop(ov, "geojson_color", text="Colour")
-            r.prop(ov, "line_width", text="Line width (m)")
+            ob.prop(ov, "geojson_color", text="Colour")
+            ob.prop(ov, "line_width", text="Line width (m)")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
         if ov.kind in ("ION", "BING", "GOOGLE"):

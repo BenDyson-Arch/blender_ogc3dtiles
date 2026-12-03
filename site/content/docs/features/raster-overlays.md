@@ -202,10 +202,10 @@ holes.
   without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
   the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
   orthophotos, which include the overseas territories) gives way to the area, and the Area box shows.
-- A GeoJSON overlay on a plane draws its features in its own colour: red at half opacity over the map, lines
+- A GeoJSON overlay on a plane draws its features in its own colour: blue at 0.6 opacity over the map, lines
   15 m wide, for instance.
 
-  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons and two lines in red at half opacity, the lines 15 m wide](/img/image_plane_geojson_styled.jpg)
+  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons and two lines in blue at 0.6 opacity, the lines 15 m wide](/img/image_plane_geojson_styled.jpg)
 
 - A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
   is revealed as the box slides over it.
