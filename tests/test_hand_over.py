@@ -71,3 +71,52 @@ def test_tile_matrix_without_offset_and_inverse_for_points():
     q = {"offset": None, "points": True, "splats": True}
     nm.tile_matrices(q, ecef)
     assert "tile_ecef_inv" not in q                          # splat tiles have no Points modifier
+
+
+def test_load_threads_stand_aside_during_the_main_threads_turn(monkeypatch):
+    """native_backend.main_turn: a load thread that reaches wait_for_main during the turn goes on when the
+    turn ends (or after MAIN_TURN_MAX_S), the main thread itself never waits, and the switch turns it off."""
+    import threading
+    import time
+
+    from blender_ogc3dtiles.tileset import native_backend as nb
+
+    def load_thread(out):
+        t = time.perf_counter()
+        nb.wait_for_main()
+        out.append(time.perf_counter() - t)
+
+    monkeypatch.setattr(nb, "MAIN_TURN", True)
+    monkeypatch.setattr(nb, "MAIN_TURN_MAX_S", 5.0)
+    waited = []
+    with nb.main_turn():
+        with nb.main_turn():                                 # a turn inside a turn ends with the outer one
+            pass
+        th = threading.Thread(target=load_thread, args=(waited,))
+        th.start()
+        t = time.perf_counter()
+        nb.wait_for_main()                                   # the main thread: straight through
+        assert time.perf_counter() - t < 0.05
+        time.sleep(0.15)
+        assert th.is_alive() and not waited
+    th.join(2.0)
+    assert not th.is_alive() and 0.1 < waited[0] < 2.0
+    free = []
+    th = threading.Thread(target=load_thread, args=(free,))  # no turn: straight through
+    th.start()
+    th.join(2.0)
+    assert free[0] < 0.05
+    monkeypatch.setattr(nb, "MAIN_TURN_MAX_S", 0.1)          # a turn that lasts: the load thread goes on anyway
+    late = []
+    with nb.main_turn():
+        th = threading.Thread(target=load_thread, args=(late,))
+        th.start()
+        th.join(2.0)
+        assert not th.is_alive() and 0.05 < late[0] < 1.0
+    monkeypatch.setattr(nb, "MAIN_TURN", False)              # switched off: nobody waits
+    off = []
+    with nb.main_turn():
+        th = threading.Thread(target=load_thread, args=(off,))
+        th.start()
+        th.join(2.0)
+    assert off[0] < 0.05 and nb._LOADS_GO.is_set()

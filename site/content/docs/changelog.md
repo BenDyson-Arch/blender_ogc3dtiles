@@ -14,6 +14,38 @@ main branch and not in a release zip yet.
 - **Docs: a tileset that pages itself.** [Several tilesets](/features/several-tilesets#a-tileset-of-tilesets)
   explains the 990 km rule, and how a producer marks paging files (`extras.cell`) so they are never taken for
   datasets.
+- **Google tiles were 20 cm off, vertex by vertex.** A glTF node can carry a translation, and a Google
+  Photorealistic tile's is its place on Earth, 4,600 km over Rome. The reader applied it, then rounded the
+  positions to float32 before subtracting the tile's centre: every vertex was moved onto a grid half a metre
+  wide, 0.20 m on average and up to 0.38 m (measured on 532 tiles). Positions now stay in double precision
+  until the centre is subtracted: under 0.01 mm. Tiles without a node transform are unchanged. See
+  [Performance](/dev/performance#positions-were-rounded-too-early-20-cm-on-every-google-tile).
+- **3D BAG, and tiles like it, take the fast reader.** Tiles whose positions are stored as plain 16-bit
+  integers (`KHR_mesh_quantization` without the normalized flag, which meshopt tilesets such as 3D BAG use)
+  were not read by the fast reader and went through Blender's glTF importer: 650 ms of the main thread a
+  tile of 66,000 triangles, against 3.3 ms now. Draco, meshopt with normalized attributes and KTX2 tiles
+  already took the fast reader (counted on public tilesets). See
+  [Performance](/dev/performance#fast-reader-vs-gltf-importer).
+- **Tiles are read in fewer passes.** What round 9 did for colours, for the rest: positions, normals,
+  triangles, UVs, overlay coordinates, edges, splat rotations and scales, point columns. The same numbers to
+  the bit, in a third to a half of the time in the load threads: a tile of 100,000 points 6.5 ms instead of
+  17.4, of 128,000 splats 14 ms instead of 36, a mesh tile of 33,000 triangles with normals and overlays 6.3 ms
+  instead of 20 (medians). With *Read feature metadata* on, a tile's table no longer costs the main thread
+  its JSON text and its columns (3.6 ms and 0.7 to 1.1 ms a column for 1,000 rows), and is read from the
+  binding four times sooner. See [Performance](/dev/performance#round-10).
+- **A tile's hand-over waits a third less.** cesium-native hands tiles to Blender's main thread one at a time,
+  and for each the main thread queued for Python's lock behind the load threads: 2.8 ms a tile over Rome. The
+  load threads now stand aside while tiles are handed over and built: 1.9 ms, and the views are complete as
+  soon (measured without a window, seven runs each way).
+- **The Outliner: the Globe, then the tilesets.** `3D Tiles` now holds two collections: `OGC3D Globe`, with
+  the Globe Empty, then `Tilesets`, with every tileset's collection and its Empty. A file from before is put
+  in this order at the next Start; the ticks and eyes of the tileset collections, and of the datasets under
+  them, are kept.
+- **Globe Navigation (beta) folds.** Its section of *Scene Origin* is a fold, closed until asked for. While
+  the mode is on, the closed fold's header keeps a button to stop it.
+- **The cache warning shows in the first panel.** When cesium-native's cache is too small (the hint of
+  *LOD / Streaming > Cache*), the status of *OGC 3D Tiles* says *Cache full: LOD / Streaming*, whether that
+  panel is open or folded.
 - **A hint when cesium-native's cache is too small.** Under *cesium-native cache MB* (LOD / Streaming > Cache),
   when the cache is full and 20 tiles or more were unloaded in the last 10 seconds as they left the view, the
   panel says so and names the trade: a bigger cache keeps them, for more memory (RAM, not the graphics card)

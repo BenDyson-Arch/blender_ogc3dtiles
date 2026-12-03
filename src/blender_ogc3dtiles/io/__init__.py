@@ -40,6 +40,11 @@ from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 USER_AGENT = "blender-ogc3dtiles/0.6.11"     # keep in step with blender_manifest.toml
 TIMEOUT_S = 30
 COLLECTION_NAME = "3D Tiles"
+TILESETS_NAME = "Tilesets"                   # 3D Tiles / Tilesets: every tileset's collection
+TILESETS_MARK = "ogc3dtiles_tilesets"        # on that collection (found by the mark, not the name)
+TILESET_COLL_PREFIX = "Tiles · "             # a tileset's collection (ui._coll_name)
+GLOBE_COLL_NAME = "OGC3D Globe"              # 3D Tiles / OGC3D Globe: the Globe Empty (globe_nav.globe_first)
+GLOBE_COLL_MARK = "ogc3dtiles_globe_collection"
 
 # Blender's glTF importer converts glTF Y-up to Blender Z-up: (x, y, z) → (x, -z, y)
 _YUP_TO_ZUP = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0],
@@ -396,7 +401,12 @@ class TileDownloadManager:
 # ── Blender import ───────────────────────────────────────────────────────────
 
 def ensure_collection(scene: bpy.types.Scene, sub: Optional[str] = None) -> bpy.types.Collection:
-    """``3D Tiles`` collection, or ``3D Tiles / <sub>`` child collection."""
+    """``3D Tiles`` collection, or the tileset collection ``3D Tiles / Tilesets / <sub>``.
+
+    The Outliner layout: ``3D Tiles`` holds two collections, ``OGC3D Globe`` (the Globe Empty, see
+    globe_nav.globe_first) then ``Tilesets`` (one collection per tileset, each with its root Empty), so the
+    Globe reads as the tilesets' parent. A file from before, with the tileset collections straight under
+    ``3D Tiles``, is put in this layout the first time a tileset collection is asked for (every Start)."""
     coll = bpy.data.collections.get(COLLECTION_NAME)
     if coll is None:
         coll = bpy.data.collections.new(COLLECTION_NAME)
@@ -404,12 +414,118 @@ def ensure_collection(scene: bpy.types.Scene, sub: Optional[str] = None) -> bpy.
         scene.collection.children.link(coll)
     if not sub:
         return coll
+    group = tilesets_collection(coll)
     child = bpy.data.collections.get(sub)
     if child is None:
         child = bpy.data.collections.new(sub)
-    if coll.children.get(child.name) is None:
-        coll.children.link(child)
+    if group.children.get(child.name) is None:
+        if coll.children.get(child.name) is not None:
+            _move_collections(coll, group, [child])  # not reached after tilesets_collection; kept for safety
+        else:
+            group.children.link(child)
     return child
+
+
+def tilesets_collection(top) -> bpy.types.Collection:
+    """``3D Tiles / Tilesets``, made when missing, second after the Globe's collection. Tileset collections
+    found straight under ``3D Tiles`` (a file from before) are moved into it, their ticks and eyes kept. It is
+    found by its mark, not its name: a collection of the user's can be called Tilesets too."""
+    group = next((c for c in top.children if c.get(TILESETS_MARK)), None)
+    if group is None:
+        group = bpy.data.collections.new(TILESETS_NAME)
+        group[TILESETS_MARK] = True
+        top.children.link(group)
+    loose = [c for c in top.children if c is not group and _is_tileset_collection(c)]
+    if loose:
+        _move_collections(top, group, loose)
+    order_collections(top)
+    return group
+
+
+def _is_tileset_collection(c) -> bool:
+    """A tileset's collection: it holds a tileset root Empty, or is still named as the add-on names them."""
+    if c.get(TILESETS_MARK) or _is_globe_collection(c):
+        return False
+    return c.name.startswith(TILESET_COLL_PREFIX) or any(o.get("ogc3dtiles_root") for o in c.objects)
+
+
+def _is_globe_collection(c) -> bool:
+    return bool(c.get(GLOBE_COLL_MARK)) or c.name == GLOBE_COLL_NAME
+
+
+_LAYER_FLAGS = ("exclude", "hide_viewport", "holdout", "indirect_only")
+
+
+def _layer_states(names) -> list:
+    """(layer collection flags) of the named collections, in every view layer of every scene."""
+    out = []
+    for sc in bpy.data.scenes:
+        for vl in sc.view_layers:
+            stack = [vl.layer_collection]
+            while stack:
+                lc = stack.pop()
+                if lc.collection.name in names:
+                    out.append((sc.name, vl.name, lc.collection.name, tuple(getattr(lc, f) for f in _LAYER_FLAGS)))
+                stack.extend(lc.children)
+    return out
+
+
+def _restore_layer_states(states) -> None:
+    for sc_name, vl_name, name, flags in states:
+        sc = bpy.data.scenes.get(sc_name)
+        vl = sc.view_layers.get(vl_name) if sc is not None else None
+        if vl is None:
+            continue
+        stack = [vl.layer_collection]
+        while stack:
+            lc = stack.pop()
+            if lc.collection.name == name:
+                for f, v in zip(_LAYER_FLAGS, flags):
+                    if getattr(lc, f) != v:          # exclude first: the others cannot be read back under it
+                        setattr(lc, f, v)
+                break
+            stack.extend(lc.children)
+
+
+def _move_collections(src, dst, colls) -> None:
+    """Move child collections of ``src`` under ``dst``. Blender 5.3 keeps a moved collection's tick and eye
+    when both links change before the view layers are synchronised; they are written back all the same (the
+    datasets' collections under a tileset's too), so the move does not depend on that."""
+    names = set()
+    for c in colls:
+        names.add(c.name)
+        names.update(k.name for k in c.children_recursive)
+    states = _layer_states(names)
+    for c in colls:
+        if dst.children.get(c.name) is None:
+            dst.children.link(c)
+        if src.children.get(c.name) is not None:
+            src.children.unlink(c)
+    _restore_layer_states(states)
+
+
+def order_collections(top) -> None:
+    """``OGC3D Globe`` first and ``Tilesets`` second among the child collections of ``3D Tiles``. Children are
+    listed in the order they were linked: when these two are not at the front, every child is unlinked and
+    linked again in order, in one go, which keeps ticks and eyes (checked on Blender 5.3; written back anyway).
+    Does nothing once in place."""
+    kids = list(top.children)
+    globe = next((c for c in kids if _is_globe_collection(c)), None)
+    group = next((c for c in kids if c.get(TILESETS_MARK)), None)
+    want = [c for c in (globe, group) if c is not None]
+    want += [c for c in kids if c not in want]
+    if kids == want:
+        return
+    names = set()
+    for c in kids:
+        names.add(c.name)
+        names.update(k.name for k in c.children_recursive)
+    states = _layer_states(names)
+    for c in kids:
+        top.children.unlink(c)
+    for c in want:
+        top.children.link(c)
+    _restore_layer_states(states)
 
 
 def ensure_root_empty(scene: bpy.types.Scene, name: str,
@@ -431,6 +547,9 @@ def ensure_root_empty(scene: bpy.types.Scene, name: str,
         from .. import globe_nav
         if obj.parent is not None and obj.parent.name == globe_nav.GLOBE:
             globe_nav.adopt_root(obj, fresh=False)
+        g = globe_nav.globe()
+        if g is not None:                            # a file from before: the Globe's collection first
+            globe_nav.globe_first(scene, g)
     if coll.objects.get(obj.name) is None:
         coll.objects.link(obj)
     return obj
@@ -1037,11 +1156,11 @@ FEATURES_PROP = "ogc3d_features"     # per-tile lookup: {"columns": [...], "rows
 TILE_META_PROP = "ogc3d_tile_metadata"  # tile, group and content metadata of tileset.json
 
 
-def _set_feature_attributes(me, feature_ids, table, columns):
+def _set_feature_attributes(me, feature_ids, table, columns, per_row=None):
     """The ``columns`` of a tile's table as point attributes, readable from
-    shaders and Geometry Nodes."""
+    shaders and Geometry Nodes. ``per_row``: the columns' values per row, from the load thread."""
     from ..tileset import feature_meta
-    for name, values in feature_meta.vertex_attributes(feature_ids, table, columns).items():
+    for name, values in feature_meta.vertex_attributes(feature_ids, table, columns, per_row=per_row).items():
         attr = me.attributes.get(name)
         if attr is None:
             kind = "INT" if values.dtype.kind == "i" else "FLOAT"
@@ -1058,7 +1177,7 @@ def _add_feature_attributes(me, features, scene):
     me.attributes.new(FEATURE_ID_ATTR, "INT", "POINT").data.foreach_set(
         "value", c_buf(np.asarray(features["feature_id"], dtype=np.int32)))
     _set_feature_attributes(me, features["feature_id"], features["table"],
-                            metadata_columns(scene.ogc3dtiles))
+                            metadata_columns(scene.ogc3dtiles), features.get("per_row"))
 
 
 _texels = {}      # material name -> what its tile's textures hold
@@ -2150,7 +2269,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     obj[SINGLE_PROP] = True
     lap("object: tile_url, single")
     if payload.get("features"):
-        obj[FEATURES_PROP] = json.dumps(payload["features"]["table"], separators=(",", ":"))
+        feats = payload["features"]                  # the JSON text comes from the load thread (feature_meta.combine)
+        obj[FEATURES_PROP] = feats.get("table_json") or json.dumps(feats["table"], separators=(",", ":"))
     tile_meta = _tileset_metadata_import().by_content.get(key.split("?", 1)[0])
     if tile_meta:
         obj[TILE_META_PROP] = json.dumps(tile_meta, separators=(",", ":"))

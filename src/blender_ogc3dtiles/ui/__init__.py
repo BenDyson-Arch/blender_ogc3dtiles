@@ -2757,7 +2757,9 @@ def _tick_native(scene, props, st, now) -> bool:
     if build and st.get("frame_set") and _state["origin_set"]:
         t_b = time.perf_counter()
         n_tiles = len(tiles)
-        drained = _build_gathered(scene, props, st, backend, ms)
+        from ..tileset.native_backend import main_turn
+        with main_turn():                           # the load threads stand aside while these are built
+            drained = _build_gathered(scene, props, st, backend, ms)
         if len(tiles) != n_tiles or st.pop("dirty", False):
             changed = True
         st["draining"] = not drained
@@ -2921,7 +2923,8 @@ def _root_name(name: str) -> str:
 
 
 def _coll_name(name: str) -> str:
-    return ("Tiles · " + name)[:60]
+    from ..io import TILESET_COLL_PREFIX
+    return (TILESET_COLL_PREFIX + name)[:60]
 
 
 def _add_root_bbox(scene, st):
@@ -3145,6 +3148,12 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
         else:
             box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
                             else props.status_text), icon=icon)
+        # the hint of LOD / Streaming > Cache, shown here too: that panel can be folded, and Blender has no
+        # Python call to open a registered panel. One comparison per stream unless a cache is full.
+        if _state["streams"] and _cache_hint(props) and not _python_backend_in_use(context):
+            row = box.row()
+            row.alert = True
+            row.label(text="Cache full: LOD / Streaming", icon="ERROR")     # (longer is cut in a narrow sidebar)
         col = layout.column(align=True)
         big = col.row(align=True)
         big.scale_y = 2.0           # the main action, on its own line, twice as tall

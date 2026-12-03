@@ -112,7 +112,8 @@ class Registry:
 
     def note_range(self, name, values, robust=False):
         """``robust``: 1st to 99th percentile, as LiDAR intensity has rare huge values."""
-        finite = values[np.isfinite(values)]
+        ok = np.isfinite(values)
+        finite = values if ok.all() else values[ok]         # (a mask that keeps everything is still a copy)
         if not len(finite):
             return
         if robust and len(finite) >= 1000:
@@ -228,11 +229,19 @@ def read_table(cs, model, index):
         return None
     table = ext.property_tables[index]
     view = cs.gltf.PropertyTableView(model, table)
+    count = int(table.count)
     out = {}
     for name in table.properties.keys():
         try:
             acc = view[name]
-            out[name] = [_plain(acc[i]) for i in range(int(table.count))]
+            # the column walked by the binding's own iterator: the same cells as ``acc[i]`` for each row
+            # (None where the table has no data), a quarter of the time. A 3D BAG tile has 960 buildings and
+            # 42 columns: 100 ms cell by cell in a load thread, 25 ms this way (medians of 60 tiles). The
+            # binding's array of a column is quicker still but holds the no-data numbers as they are stored
+            cells = [_plain(v) for v in acc]
+            if len(cells) != count:
+                cells = [_plain(acc[i]) for i in range(count)]
+            out[name] = cells
         except Exception:      # noqa: BLE001
             continue
     return out
@@ -298,12 +307,21 @@ def combine(cs, model, parts, n_total, registry=REGISTRY):
             row[at:at + n][ok] = ids[ok] + rows_base[f[1]]
         at += n
 
+    # each column's value per row, as an attribute takes it. They were worked out here for the registry alone
+    # and thrown away, then again on Blender's main thread for the columns shown, in Python over every row
+    # (0.7 ms a column of numbers for 1,000 rows, 1.1 ms a column of text): the build now takes these
+    per_row = {}
     for name in names:
-        column_values(name, cells[name], registry)
-    return {
-        "feature_id": row.astype(np.int32),
-        "table": {"columns": names, "rows": [[cells[n][i] for n in names] for i in range(n_rows)]},
-    }
+        values = column_values(name, cells[name], registry)
+        if values is not None:
+            per_row[name] = values
+    table = {"columns": names, "rows": [[cells[n][i] for n in names] for i in range(n_rows)]}
+    out = {"feature_id": row.astype(np.int32), "table": table, "per_row": per_row}
+    try:                                    # the text the tile's object keeps (io.FEATURES_PROP), written here
+        out["table_json"] = json.dumps(table, separators=(",", ":"))    # and not on Blender's main thread
+    except (TypeError, ValueError):
+        pass
+    return out
 
 
 _COMPONENT_DTYPE = {"INT8": np.int8, "UINT8": np.uint8, "INT16": np.int16, "UINT16": np.uint16,
@@ -411,35 +429,79 @@ def point_columns(model, prim, n_verts, read_accessor):
 def vertex_columns(parts, n_total, registry=REGISTRY):
     """{attribute name: per-vertex array} from ``parts``, one (vertex count, columns)
     per primitive. Whole numbers with few values, or an enum, are classes, as in
-    point classification; the first tile decides."""
+    point classification; the first tile decides.
+
+    The values are what they were; what a tile no longer pays for (round 10, 100,000 points, Blender 5.3's
+    numpy): a sort of every value to count the distinct ones, when the column is already known as a number
+    (LiDAR intensity: 2.2 ms); copies through a mask that keeps everything, when every primitive has the
+    column; and for a column of small unsigned integers (classification), the sort and the search of each
+    value in the sorted ones, done by counting (``np.bincount``) and a table."""
     names = {name for _n, cols in parts for name in cols}
     out = {}
     for name in sorted(names):
         known = registry.get(name)
-        values = np.zeros(n_total, np.float64)
-        has = np.zeros(n_total, bool)
-        enum, at, integers = {}, 0, True
-        for n, cols in parts:
-            if name in cols:
-                arr, names_of = cols[name]
-                values[at:at + n] = arr
-                has[at:at + n] = True
-                enum = enum or names_of
-                integers = integers and arr.dtype.kind in "iu"
-            at += n
-        uniq = np.unique(values[has])
-        as_class = known.kind == "class" if known is not None else bool(enum) or (integers and len(uniq) <= _MAX_POINT_CLASSES)
+        enum, integers = {}, True
+        small = None                                # the column as stored, when small unsigned integers
+        if len(parts) == 1 and parts[0][0] == n_total and len(parts[0][1][name][0]) == n_total:
+            # one primitive, which has the column: no mask
+            arr, enum = parts[0][1][name]
+            enum = enum or {}
+            arr = np.asarray(arr)
+            integers = arr.dtype.kind in "iu"
+            values = arr.astype(np.float64)
+            given = values
+            if arr.dtype.kind == "u" and arr.dtype.itemsize <= 2 and arr.ndim == 1:
+                small = arr
+            has = None
+        else:
+            values = np.zeros(n_total, np.float64)
+            has = np.zeros(n_total, bool)
+            at = 0
+            for n, cols in parts:
+                if name in cols:
+                    arr, names_of = cols[name]
+                    values[at:at + n] = arr
+                    has[at:at + n] = True
+                    enum = enum or names_of
+                    integers = integers and arr.dtype.kind in "iu"
+                at += n
+            given = values[has]
+        uniq = counts = None
+
+        def distinct():
+            """The sorted distinct values, worked out when something asks for them."""
+            nonlocal uniq, counts
+            if uniq is None:
+                if small is not None:
+                    counts = np.bincount(small)
+                    uniq = np.flatnonzero(counts).astype(np.float64)
+                else:
+                    uniq = np.unique(given)
+            return uniq
+
+        if known is not None:
+            as_class = known.kind == "class"
+        else:
+            as_class = bool(enum) or (integers and len(distinct()) <= _MAX_POINT_CLASSES)
         if not as_class:
-            registry.note_range(name, values[has], robust=True)
+            registry.note_range(name, given, robust=True)
             known = registry.get(name)
             if known is not None and known.kind == "number":
                 out[attribute_name(name)] = values.astype(np.float32)
             continue
-        codes = registry.codes_for(name, [enum.get(int(v), str(int(v))) for v in uniq])
+        codes = registry.codes_for(name, [enum.get(int(v), str(int(v))) for v in distinct()])
         if codes is None:
             continue
-        coded = np.zeros(n_total, np.int32)
-        coded[has] = codes[np.searchsorted(uniq, values[has])]
+        if counts is not None:                      # a table from value to code, read by every point
+            table = np.zeros(len(counts), np.int32)
+            table[uniq.astype(np.intp)] = codes
+            coded = np.take(table, small)
+        else:
+            coded = np.zeros(n_total, np.int32)
+            if has is None:
+                coded[:] = codes[np.searchsorted(uniq, given)]
+            else:
+                coded[has] = codes[np.searchsorted(uniq, given)]
         out[attribute_name(name)] = coded
     return out
 
@@ -849,20 +911,29 @@ def column_values(name, cells, registry=REGISTRY):
     return None
 
 
-def vertex_attributes(feature_ids, table, wanted, registry=REGISTRY):
+def vertex_attributes(feature_ids, table, wanted, registry=REGISTRY, per_row=None):
     """{attribute name: per-vertex array} of the ``wanted`` columns of a tile.
-    Vertices without a feature get 0: no class, below any number range."""
+    Vertices without a feature get 0: no class, below any number range.
+    ``per_row``: {column: value per row} already worked out for this table (``combine``, in the load thread);
+    a column it lacks is worked out here from the table's rows."""
     ids = np.asarray(feature_ids, np.int64)
     has = ids >= 0
+    everyone = bool(has.all())
+    rows_of = None if everyone else ids[has]         # once, not once per column
     out = {}
     for name in wanted:
         if name not in table["columns"]:
             continue
-        i = table["columns"].index(name)
-        per_row = column_values(name, [r[i] for r in table["rows"]], registry)
-        if per_row is None:
+        values = per_row.get(name) if per_row else None
+        if values is None:
+            i = table["columns"].index(name)
+            values = column_values(name, [r[i] for r in table["rows"]], registry)
+        if values is None:
             continue
-        per_vert = np.zeros(len(ids), per_row.dtype)
-        per_vert[has] = per_row[ids[has]]
+        if everyone:
+            per_vert = values[ids]
+        else:
+            per_vert = np.zeros(len(ids), values.dtype)
+            per_vert[has] = values[rows_of]
         out[attribute_name(name)] = per_vert
     return out

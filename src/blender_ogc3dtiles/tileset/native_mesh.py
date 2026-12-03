@@ -25,6 +25,7 @@ Payload layout
 from __future__ import annotations
 
 import itertools
+import math
 import os
 import sys
 import tempfile
@@ -200,7 +201,7 @@ def _raw_accessor(model, ai, keep_integers=False):
         return arr.copy()
     out = arr.astype(np.float32)
     if dtype is not np.float32 and (acc.normalized or (ct in (5121, 5123) and not keep_integers)):
-        out = out / float(np.iinfo(dtype).max)
+        out /= float(np.iinfo(dtype).max)            # in place: the cast above is this array's only copy
     return out
 
 
@@ -229,6 +230,168 @@ def unit_colors(stored):
     return out
 
 
+# ── a primitive's arrays as Blender takes them, in as few passes over the data as the same values allow ─────────
+# What unit_colors does for colours, for the rest of a tile (round 10). Each function below gives the values the
+# chain of numpy calls it replaces gave (tests/test_conversions.py holds those chains and compares): the same
+# operations on every number, in the same order where the order rounds, but on one column at a time, in place,
+# or once instead of twice. Times are medians with Blender 5.3's numpy (2.3.4), on the performance page.
+_IDENTITY3 = np.eye(3)
+
+
+def _own(parts):
+    """The arrays of a tile's primitives as one. A tile mostly has one primitive: its array is the result
+    (``np.concatenate`` of one array is a copy of it). Only for arrays made here, never a view of the model."""
+    return parts[0] if len(parts) == 1 else np.concatenate(parts)
+
+
+def _kept(arr):
+    """An array to keep after the model is gone: itself when it owns its memory, else a copy."""
+    return arr if arr.flags.owndata and arr.flags.c_contiguous else np.array(arr)
+
+
+def zup_positions(pos, T):
+    """A primitive's positions (N, 3) with its node transform ``T`` (4 x 4, row-major) applied, in Blender's
+    Z-up axes: ``(pos @ R.T + t) @ Y-up-to-Z-up``. The turn to Z-up is a move of columns and a change of
+    sign, written straight into the result instead of a second matrix product; without a node transform
+    (most tiles: theirs is the tile's own) nothing is multiplied at all, and the result is float32 like the
+    stored numbers.
+
+    With a node transform the result stays float64, and ``centred`` rounds it to float32 only once the
+    tile's centroid is subtracted. Until round 10 it was rounded here: a Google Photorealistic tile, whose
+    node carries a translation of 4,600 km (its place on Earth), had every vertex moved onto float32's grid
+    at that distance, half a metre wide: 0.20 m off on average, up to 0.38 m (measured on 532 tiles over
+    Rome), where its own numbers are good to a hundredth of a millimetre.
+
+    Otherwise the same numbers as the two products, with two reserves. A coordinate that is exactly zero
+    comes out as 0.0, where the product gave 0.0 or -0.0 after the signs of the other two (and after numpy's
+    build). And a coordinate that is not a number stays in its column, where the product spread it to the
+    row; the tile is flagged all the same (``sound``)."""
+    pos = np.asarray(pos)
+    R, t = T[:3, :3], T[:3, 3]
+    if np.array_equal(R, _IDENTITY3):
+        p = pos if not t.any() else np.add(pos, t, dtype=np.float64)
+    else:
+        p = np.asarray(pos, dtype=np.float64) @ R.T
+        p += t
+    out = np.empty((len(pos), 3), dtype=np.float32 if p is pos and pos.dtype == np.float32 else np.float64)
+    np.add(p[:, 0], 0.0, out=out[:, 0], casting="same_kind")        # (+ 0.0: a zero of either sign as 0.0)
+    np.subtract(0.0, p[:, 2], out=out[:, 1], casting="same_kind")
+    np.add(p[:, 1], 0.0, out=out[:, 2], casting="same_kind")
+    return out
+
+
+def _norm3(x, y, z):
+    """sqrt(x² + y² + z²) of three columns, summed in that order as ``np.linalg.norm(axis=1)`` does."""
+    s = x * x
+    tmp = y * y
+    s += tmp
+    np.multiply(z, z, out=tmp)
+    s += tmp
+    return np.sqrt(s, out=s)
+
+
+def unit_zup_normals(nrm, T):
+    """A primitive's normals (N, 3) through its node transform (the inverse transpose), in Z-up, as unit
+    float32 vectors: what the chain ``nrm @ inv(R) @ Y-up-to-Z-up``, a division by the length in float64, a
+    cast, and ``_unit_normals`` (a second division, in float32; a zero normal points up) gave, worked out a
+    column at a time. A component that is exactly zero comes out as 0.0 (see zup_positions)."""
+    R = T[:3, :3]
+    q = np.asarray(nrm, dtype=np.float64)
+    if not np.array_equal(R, _IDENTITY3):
+        try:
+            nmat = np.linalg.inv(R).T
+        except np.linalg.LinAlgError:
+            nmat = R
+        q = q @ nmat.T
+    x, y, z = q[:, 0] + 0.0, 0.0 - q[:, 2], q[:, 1] + 0.0      # Z-up: (x, -z, y); a zero as 0.0
+    length = _norm3(x, y, z)
+    length[length == 0] = 1.0
+    cols = []
+    for c in (x, y, z):
+        np.divide(c, length, out=c)
+        cols.append(c.astype(np.float32))
+    length = _norm3(*cols)                                     # the second pass, in float32
+    den = np.maximum(length, 1e-8)
+    out = np.empty((len(q), 3), dtype=np.float32)
+    for i, c in enumerate(cols):
+        np.divide(c, den, out=out[:, i])
+    flat = ~(length > 1e-8)
+    if flat.any():
+        out[flat] = (0.0, 0.0, 1.0)
+    return out
+
+
+def checked_triangles(tris, n):
+    """Triangles (F, 3) of a primitive with ``n`` vertices, as int64, without those that use a vertex twice or
+    one that is not there. ``tris`` in the type the tile stores (unsigned, 8 to 32 bits) or any integer. The
+    copy that a mask makes is made only when a triangle goes: none does in most tiles."""
+    tris = np.asarray(tris)
+    if tris.dtype != np.int64:
+        tris = tris.astype(np.int64)
+    if not len(tris):
+        return tris
+    ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
+    if int(tris.max()) >= n:
+        ok &= (tris < n).all(axis=1)
+    return tris if ok.all() else tris[ok]
+
+
+def loop_uvs(uv, corners):
+    """Texture coordinates per face corner, V turned over for Blender: ``uv[corners]`` then ``v = 1 - v``. The
+    V is turned on the vertices, fewer than the corners, and the rows are gathered by ``np.take``, which for
+    rows of two floats is 5 times faster or more than indexing with an array (numpy 2.3)."""
+    uv = np.asarray(uv)
+    flipped = np.empty((len(uv), 2), dtype=np.float32)
+    flipped[:, 0] = uv[:, 0]
+    np.subtract(1.0, uv[:, 1], out=flipped[:, 1], casting="same_kind")
+    return np.take(flipped, corners, axis=0)
+
+
+def centred(verts):
+    """(vertices less their centroid as float32 (N, 3), the centroid as float64 (3,)): what
+    ``V = float64(verts); offset = V.mean(axis=0); (V - offset).astype(float32)`` gave, a column at a time.
+    numpy sums a column of an (N, 3) array one number after the other, not in pairs as it sums a contiguous
+    array, and the last bits of the centroid depend on it: ``cumsum`` adds in that same order, on contiguous
+    memory."""
+    verts = np.asarray(verts)
+    n = len(verts)
+    out = np.empty((n, 3), dtype=np.float32)
+    offset = np.zeros(3)
+    for j in range(3):
+        c = verts[:, j].astype(np.float64)
+        if n:
+            offset[j] = np.cumsum(c)[-1] / n
+        c -= offset[j]
+        out[:, j] = c
+    return out, offset
+
+
+def spread_5_95(verts, offset):
+    """``np.percentile(float64(verts) - offset, [5, 95], axis=0)``: the 5th and 95th percentile of each
+    column of a tile's centred points, (2, 3) float64, for the point spacing. numpy selects in float64 over
+    the whole array with six pivots; here each column is sorted as it is stored (float32: 0.7 ms for
+    100,000 numbers, the order is the same) and the two neighbours of each percentile are interpolated as
+    numpy's linear method does, to the bit (tested against it)."""
+    verts = np.asarray(verts)
+    n, k = verts.shape
+    out = np.empty((2, k))
+    spots = []
+    for q in (5.0, 95.0):
+        v = (n - 1) * (q / 100.0)
+        lo = int(math.floor(v))
+        spots.append((n - 1, n - 1, v + 1.0) if v >= n - 1 else (lo, lo + 1, v - lo))   # as numpy counts
+    for j in range(k):
+        col = np.sort(verts[:, j])
+        if math.isnan(col[-1]):                      # numpy: a column with a NaN has no percentile
+            out[:, j] = np.nan
+            continue
+        for r, (lo, hi, g) in enumerate(spots):
+            a, b = float(col[lo]) - offset[j], float(col[hi]) - offset[j]
+            d = b - a
+            out[r, j] = b - d * (1 - g) if g >= 0.5 else a + d * g
+    return out
+
+
 def _stored_accessor(model, ai):
     """An accessor's values as they are in the buffer, (N, ncomp) in their own type, without a copy when the
     buffer is not interleaved. None when it cannot be read."""
@@ -249,6 +412,26 @@ def _stored_accessor(model, ai):
         return buf[start:start + n * item].view(dtype).reshape(n, ncomp)
     rows = np.lib.stride_tricks.as_strided(buf[start:], shape=(n, item), strides=(stride, 1))
     return np.ascontiguousarray(rows).view(dtype).reshape(n, ncomp)
+
+
+def _stored_attribute(model, prim, name, ncomp):
+    """An attribute read from the buffer in its own type, (N, ncomp), for what the binding gives no float view
+    of: integers that are not normalized stay the numbers they are (8-bit ones in their type, wider ones as
+    float32, which holds 16 bits exactly), normalized ones become -1 to 1 or 0 to 1 as glTF says. None when
+    the primitive has no such attribute or it cannot be read."""
+    ai = prim.attributes.get(name)
+    if ai is None:
+        return None
+    try:
+        arr = _raw_accessor(model, ai, keep_integers=True)
+        acc = model.accessors[ai]
+        if arr is None or arr.ndim != 2 or arr.shape[1] != ncomp:
+            return None
+        if acc.normalized and _enum_int(acc.component_type) in (5120, 5122):
+            np.maximum(arr, -1.0, out=arr)      # glTF: the lowest signed value is -1 too
+        return arr
+    except Exception:                               # noqa: BLE001 (the tile goes to the GLB, as before)
+        return None
 
 
 def _color_array(cs, model, prim):
@@ -518,8 +701,39 @@ def _splat_attr(cs, model, ai, view, dtype):
     arr = _as_array(view(model, ai), dtype)
     if arr is None:
         arr = _raw_accessor(model, ai)
-        arr = arr.astype(dtype) if arr is not None else None
+        arr = arr.astype(dtype) if arr is not None and dtype is not None else arr
     return arr
+
+
+def splat_rotation_scale(rot, scl, factor=1.0):
+    """A splat primitive's rotations (N, 4 as glTF x, y, z, w) and scales (N, 3) as Blender takes them:
+    rotations as unit (w, x, y, z) in Z-up, float32, scales in Z-up times ``factor``, float32. What
+    ``rot[:, [0, 2, 1, 3]] * (1, -1, 1, 1)``, a division by the length in float64, a second shuffle of the
+    columns and a cast gave, and ``(scl * factor)[:, [0, 2, 1]]``: here one column at a time, written where
+    it ends up (picking columns with a list is one of numpy's slow copies)."""
+    rot, scl = np.asarray(rot), np.asarray(scl)
+    x, y, z, w = (rot[:, i].astype(np.float64) for i in range(4))
+    np.negative(z, out=z)                                       # Z-up: (x, -z, y, w)
+    length = x * x                                              # summed in the order of those columns
+    tmp = z * z
+    length += tmp
+    for c in (y, w):
+        np.multiply(c, c, out=tmp)
+        length += tmp
+    np.sqrt(length, out=length)
+    length[length == 0] = 1.0
+    rot_wxyz = np.empty((len(rot), 4), dtype=np.float32)
+    for i, c in enumerate((w, x, z, y)):
+        np.divide(c, length, out=tmp)
+        rot_wxyz[:, i] = tmp
+    scale = np.empty((len(scl), 3), dtype=np.float32)
+    for i, k in enumerate((0, 2, 1)):
+        if factor == 1.0:
+            scale[:, i] = scl[:, k]
+        else:
+            np.multiply(scl[:, k], factor, out=tmp, dtype=np.float64)
+            scale[:, i] = tmp
+    return rot_wxyz, scale
 
 
 def _splat_arrays(cs, model, prim, T, n):
@@ -530,15 +744,16 @@ def _splat_arrays(cs, model, prim, T, n):
     ri, si = _first_attr(prim, _SPLAT_ROTATION), _first_attr(prim, _SPLAT_SCALE)
     if ri is None or si is None:
         return None
-    rot = _splat_attr(cs, model, ri, cs.gltf.AccessorViewVec4, np.float64)
-    scl = _splat_attr(cs, model, si, cs.gltf.AccessorViewVec3, np.float64)
+    # as stored (float32 in SPZ-decoded tiles): the float64 the arithmetic needs is taken a column at a time
+    rot = _splat_attr(cs, model, ri, cs.gltf.AccessorViewVec4, None)
+    scl = _splat_attr(cs, model, si, cs.gltf.AccessorViewVec3, None)
     if rot is None or scl is None or len(rot) != n or len(scl) != n:
         return None
     alpha = None
     src = _splat_source_opacity(model, prim, n)
     if src is not None and SPLAT_COVERAGE_BOOST_KEPT < 1.0:
         f, g, alpha = splat_unboost(*src)
-        scl = scl.copy()
+        scl = scl.astype(np.float64)
         rows = np.arange(n)
         big = np.argmax(scl, axis=1)          # the grown axis stays the largest
         scl /= f[:, None]
@@ -549,17 +764,11 @@ def _splat_arrays(cs, model, prim, T, n):
     sT[sT == 0] = 1.0
     Rn = R / sT
     if not np.allclose(Rn, np.eye(3), atol=1e-6):
-        rot = _quat_mul(_quat_from_matrix(Rn)[None, :], rot)
-    scl = scl * float(np.cbrt(abs(np.linalg.det(R))) or 1.0)
+        rot = _quat_mul(_quat_from_matrix(Rn)[None, :], rot.astype(np.float64, copy=False))
     # glTF Y-up -> Blender Z-up is the rotation (x, y, z) -> (x, -z, y); the
     # ellipsoid is unchanged when the rotation is conjugated and the local
     # scale axes permuted the same way (the unit sphere is rotation invariant)
-    rot = rot[:, [0, 2, 1, 3]] * np.array([1.0, -1.0, 1.0, 1.0])
-    scl = scl[:, [0, 2, 1]]
-    norm = np.linalg.norm(rot, axis=1, keepdims=True)
-    norm[norm == 0] = 1.0
-    rot = rot / norm
-    rot_wxyz = rot[:, [3, 0, 1, 2]].astype(np.float32)
+    rot_wxyz, scl = splat_rotation_scale(rot, scl, float(np.cbrt(abs(np.linalg.det(R))) or 1.0))
     sh = []
     keys = []
     for name, ai in prim.attributes.items():
@@ -577,7 +786,7 @@ def _splat_arrays(cs, model, prim, T, n):
             sh = []
             break
         sh.append(arr)
-    return rot_wxyz, scl.astype(np.float32), sh, alpha
+    return rot_wxyz, scl, sh, alpha
 
 
 def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures=True):
@@ -612,29 +821,28 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
     texels = {}               # material slot -> what the primitive's textures hold
     for prim, T in prims:
         mode = prim.mode if prim.mode is not None else _MODE_TRIANGLES
-        pos = _as_array(cs.gltf.get_position_accessor_view(model, prim), np.float64)
+        pos = _as_array(cs.gltf.get_position_accessor_view(model, prim))
+        stored = False
+        if pos is None:
+            # KHR_mesh_quantization with plain integers (3D BAG: 16-bit positions, the node's matrix scales
+            # them): the binding has no float view of those, and the whole tile went to the GLB and Blender's
+            # importer. They are read as they are stored instead
+            pos = _stored_attribute(model, prim, "POSITION", 3)
+            stored = pos is not None
         if pos is None:
             continue
         n = len(pos)
         # node transform (glTF space) then Y-up → Z-up
-        p = pos @ T[:3, :3].T + T[:3, 3]
-        p = p @ _YUP_TO_ZUP3.T
-        verts.append(p.astype(np.float32))
+        verts.append(zup_positions(pos, T))
         if read_metadata:
             feature_parts.append((n, feature_meta.primitive_features(cs, model, prim, n)))
             column_parts.append((n, feature_meta.point_columns(model, prim, n, _raw_accessor)))
 
-        nrm = _as_array(cs.gltf.get_normal_accessor_view(model, prim), np.float64)
+        nrm = _as_array(cs.gltf.get_normal_accessor_view(model, prim))
+        if nrm is None and stored:
+            nrm = _stored_attribute(model, prim, "NORMAL", 3)
         if nrm is not None and len(nrm) == n:
-            R = T[:3, :3]
-            try:
-                nmat = np.linalg.inv(R).T
-            except np.linalg.LinAlgError:
-                nmat = R
-            nn = nrm @ nmat.T @ _YUP_TO_ZUP3.T
-            norms = np.linalg.norm(nn, axis=1, keepdims=True)
-            norms[norms == 0] = 1.0
-            normals.append((nn / norms).astype(np.float32))
+            normals.append(unit_zup_normals(nrm, T))
         else:
             have_normals = False
 
@@ -664,37 +872,36 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
         all_splats = False
 
         idx_view = cs.gltf.get_index_accessor_view(model, prim)
-        idx = _as_array(idx_view, np.int64) if idx_view is not None else np.arange(n, dtype=np.int64)
+        idx = _as_array(idx_view) if idx_view is not None else None     # as stored: unsigned, 8 to 32 bits
         if idx is None:
             idx = np.arange(n, dtype=np.int64)
         if mode == _MODE_TRIANGLES:
             tris = idx[: (len(idx) // 3) * 3].reshape(-1, 3)
         elif mode == _MODE_TRIANGLE_STRIP:
-            tris = _strip_to_triangles(idx)
+            tris = _strip_to_triangles(idx.astype(np.int64, copy=False))
         elif mode == _MODE_TRIANGLE_FAN:
-            tris = _fan_to_triangles(idx)
+            tris = _fan_to_triangles(idx.astype(np.int64, copy=False))
         else:
             return None                       # lines etc.: let the GLB path handle it
         if len(tris) == 0:
             continue
-        # drop degenerate / out-of-range triangles
-        ok = (tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 0] != tris[:, 2])
-        ok &= (tris < n).all(axis=1)
-        tris = tris[ok]
-        faces.append(tris + base)
+        # drop degenerate / out-of-range triangles (one cast to int64, the only copy when none goes)
+        tris = checked_triangles(tris, n)
+        corners = tris.reshape(-1)            # the vertex of each face corner, in the primitive: for the UVs
+        faces.append(tris + base if base else tris)
 
         uv = _as_array(cs.gltf.get_tex_coord_accessor_view(model, prim, 0), np.float32)
+        if uv is None and stored and "TEXCOORD_0" in prim.attributes:
+            return None                       # integer UVs go with a texture transform: the importer applies it
         if uv is not None and len(uv) == n:
-            loop_uv = uv[tris.reshape(-1)]
-            loop_uv[:, 1] = 1.0 - loop_uv[:, 1]
-            uvs.append(loop_uv)
+            uvs.append(loop_uvs(uv, corners))
         else:
             have_uvs = False
         # raster overlay texture coordinates cesium-native added for this tile
         n_tri_prims += 1
         seen = set()
         for tid, ouv in _overlay_coords(cs, model, prim, n, overlay_missing):
-            overlay_uvs.setdefault(tid, []).append(ouv[tris.reshape(-1)])
+            overlay_uvs.setdefault(tid, []).append(np.take(ouv, corners, axis=0))
             seen.add(tid)
         for tid in overlay_uvs:
             if tid not in seen:
@@ -711,8 +918,9 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
 
     if not verts:
         return None
-    V = np.concatenate(verts)
-    F = np.concatenate(faces).astype(np.int32) if faces else np.zeros((0, 3), np.int32)
+    BETWEEN_STEPS()
+    V = _own(verts)
+    F = _own(faces).astype(np.intc) if faces else np.zeros((0, 3), np.int32)
 
     images = {}
     materials = []
@@ -767,22 +975,29 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
     if splats:
         counts = {len(s) for s in splat_sh}
         if len(counts) == 1 and splat_sh[0]:
-            sh_out = [np.concatenate([s[i] for s in splat_sh]) for i in range(len(splat_sh[0]))]
+            # (the binding's views come as arrays of their own, 15 of them at degree 3: one primitive's are
+            # kept as they are, and copied only if they turn out to be windows on the model)
+            sh_out = [_kept(splat_sh[0][i]) if len(splat_sh) == 1 else np.concatenate([s[i] for s in splat_sh])
+                      for i in range(len(splat_sh[0]))]
+    with_normals = bool(have_normals and normals)
     return finalize_payload(topology=topology, textures=textures, payload={
         "verts": V,
         "splats": splats,
-        "splat_rotation": np.concatenate(splat_rot) if splats else None,
-        "splat_scale": np.concatenate(splat_scale) if splats else None,
+        "splat_rotation": _own(splat_rot) if splats else None,
+        "splat_scale": _own(splat_scale) if splats else None,
         "splat_sh": sh_out,
-        "normals": np.concatenate(normals) if (have_normals and normals) else None,
+        "normals": _own(normals) if with_normals else None,
+        **({"normals_unit": True} if with_normals else {}),     # unit_zup_normals: nothing left for _unit_normals
         "faces": F,
-        "uvs": np.concatenate(uvs) if (have_uvs and uvs and not all_points) else None,
+        "faces_checked": True,                 # checked_triangles: _drop_degenerate has nothing to look for
+        "uvs": _own(uvs) if (have_uvs and uvs and not all_points) else None,
+        # (a point tile's overlay coordinates are the model's own arrays: the concatenation is their copy)
         "overlay_uvs": ({tid: np.concatenate(parts) for tid, parts in point_overlays.items()
                          if len(parts) == n_point_prims} or None) if all_points else
-                       ({tid: np.concatenate(parts) for tid, parts in overlay_uvs.items()
+                       ({tid: _own(parts) for tid, parts in overlay_uvs.items()
                          if tid not in overlay_missing and len(parts) == n_tri_prims} or None),
-        "colors": np.concatenate(colors) if (have_colors and colors) else None,
-        "face_mat": np.concatenate(face_mat) if face_mat else np.zeros(0, np.int32),
+        "colors": _own(colors) if (have_colors and colors) else None,
+        "face_mat": _own(face_mat) if face_mat else np.zeros(0, np.int32),
         "points": all_points,
         "materials": materials,
         "images": images,          # image index → payload (or None)
@@ -790,6 +1005,13 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
         "vertex_columns": feature_meta.vertex_columns(column_parts, len(V)) if read_metadata else None,
         "texels": texels or None,
     })
+
+
+def _no_pause() -> None:
+    pass
+
+
+BETWEEN_STEPS = _no_pause   # called between the steps of a tile's preparation (native_backend.wait_for_main)
 
 
 def finalize_payload(payload, topology=True, textures=True):
@@ -805,10 +1027,11 @@ def finalize_payload(payload, topology=True, textures=True):
     * ``point_spacing``: mean spacing of a surface-like cloud,
       sqrt(area / N) over the two largest extents (display radius of points).
     """
-    V = np.asarray(payload["verts"], dtype=np.float64)
-    offset = V.mean(axis=0) if len(V) else np.zeros(3)
-    V = V - offset
-    payload["verts"] = V.astype(np.float32)
+    stored = np.asarray(payload["verts"])
+    if stored.dtype.kind != "f":
+        stored = stored.astype(np.float64)
+    V, offset = centred(stored)
+    payload["verts"] = V
     payload["offset"] = [float(v) for v in offset]
     spacing = 0.0
     # fewer than 64 points: the area / N estimate is meaningless (a 1-point
@@ -816,14 +1039,16 @@ def finalize_payload(payload, topology=True, textures=True):
     if payload.get("points") and len(V) >= 64:
         # 5th..95th percentile extents: a few stray points must not inflate
         # the tile's footprint (and every point's radius) tenfold
-        lo, hi = np.percentile(V, [5.0, 95.0], axis=0)
+        lo, hi = spread_5_95(stored, offset)
         ext = np.sort(hi - lo)[::-1]
         spacing = float(np.sqrt(max(ext[0] * ext[1], 1e-9) / (0.9 * len(V))))
     payload["point_spacing"] = spacing
+    BETWEEN_STEPS()
     _drop_degenerate(payload)
     _unit_normals(payload)
     if topology:
         _topology(payload)
+        BETWEEN_STEPS()
     _splat_ready(payload)
     if topology:
         _hand_over(payload)
@@ -907,6 +1132,10 @@ def _unit_normals(payload) -> None:
     payload["normals_unit"] = True
 
 
+_EDGE_VERTEX_BITS = 20      # _topology packs an edge's two vertices and a corner's number in one 63-bit key:
+_EDGE_CORNER_BITS = 23      # up to a million vertices and 2.8 million triangles a tile, else the argsort
+
+
 def _topology(payload) -> None:
     """What the build would otherwise work out on Blender's main thread, here in the load thread:
 
@@ -932,9 +1161,27 @@ def _topology(payload) -> None:
         return
     a = F.astype(np.int64)
     b = np.roll(a, -1, axis=1)
-    key = (np.minimum(a, b) << 32 | np.maximum(a, b)).ravel()
-    order = np.argsort(key, kind="stable")          # the corners of each edge next to one another
-    ks = key[order]
+    if len(V) <= 1 << _EDGE_VERTEX_BITS and a.size <= 1 << _EDGE_CORNER_BITS:
+        # The corners of each edge next to one another, in the order of the corners. A stable argsort of the
+        # edges' keys gave that order: a merge sort, 41 ms for 130,000 triangles in no order. The corner's
+        # own number goes in the low bits of its key instead, and the keys are sorted as plain numbers
+        # (numpy's fastest sort, and no two keys are equal): the same order, edges and corner edges, 12 ms
+        shift = _EDGE_VERTEX_BITS
+        key = np.minimum(a, b)
+        key <<= shift
+        key |= np.maximum(a, b)
+        key = key.ravel()
+        key <<= _EDGE_CORNER_BITS
+        key |= np.arange(a.size, dtype=np.int64)
+        key.sort()
+        order = key & ((1 << _EDGE_CORNER_BITS) - 1)
+        ks = key
+        ks >>= _EDGE_CORNER_BITS
+    else:
+        shift = 32
+        key = (np.minimum(a, b) << 32 | np.maximum(a, b)).ravel()
+        order = np.argsort(key, kind="stable")
+        ks = key[order]
     first = np.empty(len(ks), dtype=bool)
     first[0] = True
     np.not_equal(ks[1:], ks[:-1], out=first[1:])
@@ -942,8 +1189,8 @@ def _topology(payload) -> None:
     corner_edge = np.empty(len(ks), dtype=np.intc)
     corner_edge[order] = np.cumsum(first) - 1
     edges = np.empty((len(uniq), 2), dtype=np.intc)
-    edges[:, 0] = uniq >> 32
-    edges[:, 1] = uniq & 0xFFFFFFFF
+    edges[:, 0] = uniq >> shift
+    edges[:, 1] = uniq & ((1 << shift) - 1)
     payload["edges"] = edges
     payload["corner_edge"] = corner_edge
     if payload.get("normals") is not None:
@@ -955,10 +1202,12 @@ def _topology(payload) -> None:
     if len(two):
         c1, c2 = order[starts[two]], order[starts[two] + 1]
         P = np.asarray(V, dtype=np.float32)
-        fn = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        # rows gathered with np.take: indexing with an array copies rows of three floats 5 times slower
+        p0 = np.take(P, a[:, 0], axis=0)
+        fn = np.cross(np.take(P, a[:, 1], axis=0) - p0, np.take(P, a[:, 2], axis=0) - p0)
         length = np.linalg.norm(fn, axis=1, keepdims=True)
         fn = np.where(length > 0, fn / np.where(length > 0, length, 1), 0)
-        cos = np.einsum("ij,ij->i", fn[c1 // 3], fn[c2 // 3])
+        cos = np.einsum("ij,ij->i", np.take(fn, c1 // 3, axis=0), np.take(fn, c2 // 3, axis=0))
         sharp[two] = cos < np.cos(np.radians(SKIRT_SHARP_DEG))
     payload["sharp_edge"] = sharp
 
@@ -1040,9 +1289,10 @@ def _splat_ready(payload) -> None:
     cols = payload.get("colors")
     if cols is not None and len(cols) == n:
         cols = np.asarray(cols, dtype=np.float32)
-        base = np.empty((n, 4), dtype=np.float32)
-        np.subtract(cols[:, :3], 0.5, out=base[:, :3])
-        base[:, :3] /= SPLAT_SH_C0
+        # (colour - 0.5) / C0 on the whole rows, which are contiguous, then the opacity put back: three of
+        # four columns at a time is a strided walk, 10 times slower
+        base = np.subtract(cols, 0.5)
+        base /= SPLAT_SH_C0
         base[:, 3] = cols[:, 3]
     else:
         base = np.empty((n, 4), dtype=np.float32)
@@ -1061,7 +1311,7 @@ def _drop_degenerate(payload) -> None:
     material slot. Otherwise the build's checks send the whole mesh to Blender's ``validate()`` on the main
     thread (about 1 ms on an average tile). Google Photorealistic tiles have none."""
     F = payload.get("faces")
-    if F is None or not len(F) or payload.get("points"):
+    if F is None or not len(F) or payload.get("points") or payload.get("faces_checked"):
         return
     F = np.asarray(F)
     bad = (F[:, 0] == F[:, 1]) | (F[:, 1] == F[:, 2]) | (F[:, 0] == F[:, 2])

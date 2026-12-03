@@ -1906,6 +1906,233 @@ updates). In the turning view it showed after 15 s, with 470 to 1,040 tiles unlo
   about half a second on a globe.
 - The hand-over, 1 to 2 ms of the main thread per tile: the binding's.
 
+## Round 10
+
+Measured in the night of 3 to 4 December, Blender 5.3.0 (numpy 2.3.4), everything without a window: two other
+Blender windows were open and in use on the machine (2 to 6 GB each, one to two processors), and about 4 of
+the 20 logical processors were busy before each run. One measurement at a time, the two codes alternated in
+the same process or run after run; medians, with the smallest and the largest in brackets unless said
+otherwise. Blender's redraw is in none of these numbers.
+
+### A tile's arrays converted in fewer passes
+
+Round 9 turned five passes over a point tile's colours into two. The rest of what a load thread does to a
+tile was read the same way: every chain of numpy calls from the tile's own arrays to the ones Blender takes.
+Each step below gives the same numbers as the chain it replaces, to the bit (`tests/test_conversions.py`
+holds the old chains and compares). Alone, in one thread, 41 runs of each, alternated:
+
+| Step (`native_mesh`, `feature_meta`) | What it was | Before | After |
+|---|---|---|---|
+| Positions to Z-up and centred, no node transform, 100,000 | a cast to float64, two matrix products, a cast, a copy, a cast, the mean, a subtraction, a cast | 3.20 ms (2.89 to 5.97) | 1.24 ms (1.10 to 1.66) |
+| ... with a node rotation and translation | the same | 3.23 ms (2.92 to 4.24) | 2.59 ms (2.36 to 3.13), and exact (below) |
+| Point spacing: the 5th and 95th percentile of each column, 100,000 points | `np.percentile` over the float64 array, six pivots a column | 3.90 ms (3.60 to 4.19) | 1.06 ms (0.95 to 1.41) |
+| Normals: node transform, Z-up, unit length, 100,000 | two matrix products, two `linalg.norm`, two divisions, `np.where`, three casts | 5.87 ms (5.37 to 6.39) | 1.85 ms (1.63 to 2.35) |
+| Triangles checked and typed, 130,000 | a mask and a copy through it even when nothing goes, an addition of 0, two copies, the same check again | 3.83 ms (3.54 to 7.31) | 1.89 ms (1.67 to 2.61) |
+| UVs per face corner, V turned over, 390,000 corners | `uv[corners]`, a flip per corner, a copy | 3.66 ms (3.37 to 4.43) | 0.75 ms (0.63 to 1.21) |
+| An overlay's coordinates per face corner, 390,000 | `uv[corners]`, a copy | 3.28 ms (3.09 to 3.63) | 0.65 ms (0.60 to 0.94) |
+| Edges and the edge of each corner, 130,000 triangles of a mesh in no order | a stable argsort of the edge keys | 40.7 ms (35.1 to 50.8) | 12.3 ms (9.4 to 24.1) |
+| Splat rotations and scales, 128,000 | columns picked with a list three times, `linalg.norm`, a division, two casts | 4.08 ms (3.19 to 7.41) | 2.11 ms (1.36 to 3.37) |
+| A splat's base colour and opacity, 128,000 | three of four columns at a time, twice | 1.90 ms (1.67 to 3.36) | 0.36 ms (0.26 to 0.50) |
+| Harmonics of degree 3, one primitive, 128,000 | 15 arrays copied | 2.10 ms (1.85 to 6.25) | none: kept as the binding hands them |
+| A number column of a point tile (intensity), 100,000 | a sort of every value to count the distinct ones, two copies through a mask that keeps everything | 2.39 ms (2.24 to 4.41) | 1.06 ms (0.99 to 1.38) |
+| A class column (classification), 100,000 | the same sort, then a search of each value in it | 1.64 ms (1.51 to 2.38) | 0.33 ms (0.30 to 0.47) |
+
+What the changes are, in the order of what they gain:
+
+- **Rows gathered with `np.take`.** `uv[corners]`, indexing rows of two or three floats with an array, is one
+  of numpy's slow copies: `np.take(uv, corners, axis=0)` copies the same rows five times sooner. The V of a
+  UV is turned over on the vertices before the gather, not on three times as many corners after it.
+- **Edges by a plain sort.** The corners of each edge were put side by side by a stable argsort of the edge
+  keys (a merge sort). A corner's own number now goes in the low bits of its key (20 bits a vertex, 23 for
+  the corner: a million vertices and 2.8 million triangles a tile, beyond which the argsort stays) and the
+  keys are sorted as plain numbers: the same order, since no two keys are equal.
+- **A percentile from a float32 sort.** The 5th and 95th percentile of a point tile's extent only need two
+  neighbours each. `np.percentile` selects them in the float64 array with six pivots a column; sorting each
+  column as it is stored (float32, numpy's fastest sort) gives the same neighbours, and numpy's own linear
+  interpolation between them is redone as numpy does it (tested against it: 3,000 arrays, both numpy 2.2
+  and 2.3, not a bit of difference).
+- **Columns, and no second pass.** A node transform's turn to Z-up is a move of columns and a change of
+  sign, written straight into the result instead of a matrix product by a matrix of zeros and ones. Lengths
+  are summed column by column in the order `linalg.norm` sums them. Normals were made unit twice (in
+  float64 in the reader, in float32 in the shared tail): both divisions are kept, in one function.
+- **The mean in numpy's order.** The centroid is a float64 mean of each column. numpy adds a column of an
+  (N, 3) array one number after the other, not in pairs as it adds a contiguous array, and the last bits of
+  the mean depend on it; `cumsum` adds in that same order on contiguous memory. (A first try summed in pairs
+  and changed the last bits of the centroid. The test caught it.)
+- **Copies that were not needed**: `np.concatenate` of one array (most tiles have one primitive), a copy
+  through a mask that keeps every triangle, `+ 0`, a second test for triangles that use a vertex twice,
+  a sort of 100,000 intensities to learn that they are not classes when the column is already known as a
+  number.
+
+Whole tiles, the old reader (the code of `a65eea2`) against the new on the same made-up model, 41 runs each:
+
+| A load thread's whole reading of | Before | After |
+|---|---|---|
+| A mesh tile of 2,500 vertices and 3,250 triangles with UVs (a Google tile's size) | 2.16 ms (1.97 to 6.49) | 1.16 ms (1.00 to 2.32) |
+| A mesh tile of 20,000 vertices, 33,000 triangles, normals, 2 overlays | 20.2 ms (18.0 to 29.5) | 6.3 ms (5.5 to 8.2) |
+| A mesh tile of two primitives, 20,000 vertices, 32,000 triangles | 27.7 ms (16.2 to 32.8) | 13.8 ms (6.8 to 20.3) |
+| A point tile of 100,000 points with 8-bit colours | 17.4 ms (10.2 to 29.7) | 6.5 ms (3.6 to 14.7) |
+| ... with intensity and classification read as metadata | 35.3 ms (23.2 to 47.9) | 14.3 ms (8.4 to 20.3) |
+| A splat tile of 128,000 splats with harmonics of degree 3 | 51.3 ms (37.0 to 82.2) | 18.8 ms (10.4 to 30.2) |
+| ... without harmonics | 36.1 ms (29.8 to 52.8) | 14.1 ms (11.1 to 19.1) |
+
+And on real tiles, streamed without a window: every model went through both readers in its load thread, in
+turn, two or three loads at a time (so these times hold a wait for Python's lock, and the spread is the
+10th to the 90th percentile):
+
+| Tileset | Tiles | Median tile | Before | After |
+|---|---|---|---|---|
+| Google Photorealistic 3D Tiles over Rome | 636 | 3,500 vertices, 2,600 triangles | 5.4 ms (2.2 to 13.1) | 4.2 ms (1.9 to 11.8) |
+| An open photomesh (b3dm, with normals) | 100 | 31,000 vertices, 15,000 triangles | 23.8 ms (16.7 to 34.3) | 9.6 ms (6.2 to 16.2) |
+| swissBUILDINGS3D (b3dm, Draco, with normals) | 449 | 16,000 vertices, 5,600 triangles | 7.8 ms (2.3 to 20.8) | 5.1 ms (2.0 to 12.2) |
+| A photogrammetry sample (b3dm, Draco) | 46 | 10,900 vertices, 8,000 triangles | 8.7 ms (6.0 to 13.3) | 4.9 ms (3.6 to 9.2) |
+| A photogrammetry sample (meshopt, quantized, KTX2) | 87 | 30,000 vertices, 10,000 triangles | 13.3 ms (5.7 to 25.9) | 8.3 ms (5.6 to 20.4) |
+| IGN LiDAR HD (points; colours, intensity, classification) | 51 | 40,800 points | 13.5 ms (2.3 to 44.8) | 7.8 ms (2.0 to 21.0) |
+| Two splat samples (SPZ, harmonics of degree 3) | 240 and 175 | 18,000 and 20,000 splats | 12.5 and 13.3 ms (3.9 to 34.0) | 9.2 and 9.9 ms (3.1 to 23.6) |
+
+Of these 1,784 tiles not one array differs in a number. (In 12 of the photomesh tiles a normal's component
+that is exactly zero had the other sign: the matrix product by zeros and ones gave 0.0 or -0.0 after the
+signs of the other two components. A zero is now always 0.0.)
+
+On Blender's main thread nothing was left to find: every array of those tiles arrives contiguous, in float32
+or C `int`, as `foreach_set` copies it (checked on each of them). Two things were, for tilesets with feature
+tables and *Read feature metadata* on:
+
+- The table's text, kept on the tile's object as JSON, was written by `json.dumps` on the main thread: 3.6 ms
+  for 1,000 rows of 8 columns. It is written in the load thread now.
+- The columns shown were worked out from the table's rows on the main thread, in Python over every row, when
+  the load thread had worked every column out already for its ranges and classes, and thrown the arrays
+  away: 0.7 ms a column of numbers and 1.1 ms a column of text for 1,000 rows, 6.4 ms for 8 columns. The
+  build takes the load thread's arrays.
+
+And one in the load thread: a property table was read one cell at a time through the binding, 100 ms a tile
+of 3D BAG (960 buildings, 42 columns; median of 60 tiles). Walked by the binding's own iterator a column
+takes a quarter of that, 25 ms a tile, for the same cells. (The binding's array of a column is quicker still,
+20 ms, but holds the "no data" numbers as they are stored, where the cells are None.)
+
+Read and left as they are:
+
+- **The range of a number column** (`Registry.note_range`): the 1st and 99th percentile of 100,000 values,
+  1 to 2.4 ms a tile and a column. A float32 sort would take 0.7 ms; not done.
+- **A raster overlay tile, RGB to RGBA** (a concatenation for the alpha): 0.52 ms at 256 px, 1.9 ms at
+  512 px; an empty array filled in two writes takes 0.48 and 2.0 ms. No gain.
+- **Sharp edges of a mesh without normals**: 20.9 ms for 130,000 triangles of a regular grid where it was
+  23.3 (0.4 ms on a Google tile): face normals by `np.cross`, then one comparison an edge. Not looked into.
+- **Quantized attributes** (`KHR_mesh_quantization`): cesium-native hands normalized ones over as floats;
+  see below for the others.
+- **The pure Python reader** (`gltf_payload.py`) has the old chains. It is not what streams.
+- **Draco, meshopt, KTX2, SPZ**: decoded by cesium-native, in C++.
+
+### Positions were rounded too early: 20 cm on every Google tile
+
+Reading the positions step by step showed more than passes. A glTF node can carry a translation, and a
+Google Photorealistic tile's does: 4,600 km over Rome, the tile's place on Earth, with positions within a
+few hundred metres of it. The reader applied it in float64, then rounded to float32 **before** subtracting
+the tile's centroid: every vertex was moved onto float32's grid at that distance, which is half a metre
+wide. Measured on 532 tiles over Rome against the positions worked out in float64:
+
+| | Before | Now |
+|---|---|---|
+| A vertex's distance from where its glTF puts it, median over a tile, median of the tiles | 0.20 m | under 0.01 mm |
+| ... the worst vertex of a tile, median of the tiles under 400 m wide (454 of them) | 0.35 m | 0.002 mm |
+| ... the worst of all those tiles | 0.38 m | 0.01 mm |
+
+Positions with a node transform now stay float64 until the centroid is subtracted (`zup_positions`,
+`centred`), as the pure Python reader always did and as `finalize_payload`'s comment said. Tiles without a
+node transform are untouched, to the bit. It dates from the first direct reader (19 October 2026). The 78
+tiles wider than 400 m (up to the whole Earth) keep what float32 can hold at their size: up to 0.16 m.
+
+### Fast reader vs glTF importer
+
+A report said that only plain glTF tiles take the fast reader, and that Draco and meshopt tiles go through
+Blender's glTF importer. With cesium-native that is not how it is built: cesium-native decodes Draco,
+meshopt, KTX2 and SPZ, and `native_mesh.extract_mesh_payload` reads what it decoded. A tile goes to a GLB
+and `bpy.ops.import_scene.gltf` only when that reader gives up (lines, for one). Counted on public tilesets,
+streamed in Blender 5.3 without a window, with the content's extensions read from the files as served:
+
+| Tileset | As served | Fast reader | GLB and importer |
+|---|---|---|---|
+| An open photomesh | b3dm, plain glTF, JPEG | 100 | 0 |
+| swissBUILDINGS3D | b3dm, `KHR_draco_mesh_compression` | 757 | 0 |
+| A photogrammetry sample | b3dm, Draco, textured | 46 | 0 |
+| A photogrammetry sample | `EXT_meshopt_compression`, `KHR_mesh_quantization`, `KHR_texture_basisu` | 87 | 0 |
+| 3D BAG | glb, meshopt, `KHR_mesh_quantization` | **0** | **175** |
+| 3D BAG, now | the same | 248 | 0 |
+
+So the report was right for one kind: 3D BAG. Its positions are 16-bit integers that are not normalized
+(the node's matrix scales them). cesium-native turns normalized integers into floats; these it leaves, the
+binding has no float view of them, and the reader found no positions. It now reads them from the buffer as
+they are stored (and gives a tile whose integer UVs it cannot read to the importer, as before, which applies
+their texture transform).
+
+The same tiles built both ways on the main thread, alternated tile by tile: the fast reader's payload
+through `io.build_tile_from_payload`, and `bpy.ops.import_scene.gltf` on the GLB cesium-native writes back
+(what the add-on falls back to). 30 tiles of each tileset, no window, so no redraw in either:
+
+| Tileset | Triangles a tile, median | Fast reader | glTF importer | Ratio |
+|---|---|---|---|---|
+| Open photomesh (plain glTF, JPEG) | 15,000 | 1.3 ms (0.9 to 8.0) | 138 ms (99 to 175) | 104 |
+| swissBUILDINGS3D (Draco) | 7,000 | 1.9 ms (1.0 to 11.3) | 123 ms (30 to 294) | 63 |
+| Photogrammetry sample (Draco, textured) | 7,800 | 1.5 ms (0.7 to 20.8) | 53 ms (24 to 76) | 37 |
+| Photogrammetry sample (meshopt, KTX2) | 9,700 | 2.0 ms (0.9 to 12.1) | 130 ms (32 to 180) | 67 |
+| 3D BAG (meshopt, integer positions) | 66,000 | 3.3 ms (0.6 to 8.6) | 653 ms (39 to 1,538) | 200 |
+
+29 of each 30 fast builds took a pool object (the first one of a tileset is built the long way: it is the
+largest time of each row). Both ways give the same mesh: the same number of vertices on every tile compared,
+and the same extent to the millimetre, except on 3D BAG, where the importer's objects are 0.2 to 0.6 m off:
+Blender keeps an object's matrix in float32, and the importer leaves the node's 6,365 km in it.
+
+### The hand-over: the main thread's turn
+
+Round 9 left 1 to 2 ms of the main thread per tile handed over, and called it the binding's. The binding's
+source says where it comes from: `Tileset.load_tiles` lets go of Python's lock, and its
+`prepare_in_main_thread` takes it back for each tile. Each time, the main thread queues for the lock behind
+the load threads that are in Python preparing other tiles.
+
+The binding cannot hand several tiles over in one call, and on the Python side there was nothing to batch:
+the tiles gathered while the view moves are already taken in one list. What the add-on can do is keep the
+lock free while the hand-overs last. The main thread takes a turn (`native_backend.main_turn`) around
+`load_tiles` and around the builds of gathered tiles; a load thread that is about to prepare a tile, or is
+between two steps of one, waits for the turn to end (on an event: waiting lets go of the lock), a quarter of
+a second at most.
+
+Google 3D Tiles over Rome without a window: the add-on's own step (`ui.stream_tick`) 20 times a second for
+the scene camera, at 3,000, 1,200 then 400 m, each until its view is complete, 30 ms of rest between two
+steps for what Blender does there. Seven runs with the turn and seven without, alternated; medians of the
+runs (smallest to largest):
+
+| | Without | With the turn |
+|---|---|---|
+| Wait per tile handed over (`load_tiles` less its Python, per tile; median of a run), all views | 2.83 ms (2.12 to 3.52) | 1.89 ms (1.46 to 2.26) |
+| ... at 3,000 m | 2.23 ms (2.12 to 3.06) | 1.82 ms (1.26 to 2.55) |
+| ... at 1,200 m | 2.72 ms (1.42 to 2.94) | 1.46 ms (1.21 to 2.07) |
+| ... at 400 m | 4.20 ms (2.81 to 5.08) | 2.34 ms (1.89 to 3.05) |
+| View complete after, 3,000 m | 26.1 s (18.3 to 29.7) | 24.1 s (21.0 to 45.1) |
+| ... 1,200 m | 14.0 s (7.4 to 16.8) | 12.0 s (9.7 to 16.2) |
+| ... 400 m | 13.8 s (9.1 to 17.4) | 12.8 s (10.4 to 17.6) |
+| The three views in all | 53.0 s (35.8 to 60.3) | 50.4 s (43.5 to 75.9) |
+| A build, median of a run | 1.84 / 1.63 / 1.44 ms | 1.70 / 1.51 / 1.53 ms |
+| A load thread's time on a tile, waits included | 180 / 137 / 87 ms | 200 / 164 / 132 ms |
+
+2,788 tiles are built in every run. The wait is a third shorter, and the two ranges hardly meet. It is not
+gone, and not paid once a step: a load thread in the middle of a tile only stands aside between two steps of
+its preparation, and the requests' own Python (the accessor) does not wait at all. The views are complete as
+soon: 2.6 s sooner in the median of 53, inside the spread of either side (one run with the turn took 76 s,
+with everything in it twice as slow: the machine). So no longer load, which is the rule for work moved
+between threads, and it is kept: on, with `native_backend.MAIN_TURN` to switch it off.
+
+These runs have no window. In a window the runs could not be told apart that night: its steps came once a
+second whatever the code (the code of `a65eea2` too), with two other Blender windows in use on the same
+graphics card. Worth measuring again in a window on a quiet machine.
+
+### What is left
+
+- The hand-over still costs 1.5 to 2.3 ms a tile. Handing several tiles over in one call is the binding's
+  to do.
+- A load thread still spends 90 to 200 ms on a tile over Rome for a few milliseconds of work: the wait for
+  Python's lock, which only fewer and larger numpy calls, or the same work in C++, would shorten.
+- Sharp edges of a mesh without normals, and the range of a number column (above).
+
 ## Tile materials from a template
 
 The first textured tile of a tileset gets its material built node by node and dressed by every setting

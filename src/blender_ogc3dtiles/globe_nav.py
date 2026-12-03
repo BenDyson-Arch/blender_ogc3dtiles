@@ -120,11 +120,10 @@ def globe(create_in=None):
 def globe_first(scene, g) -> None:
     """List the Globe first in the 3D Tiles collection. The Outliner lists a collection's child collections
     before its objects, whatever their names, so an object alone cannot come first: the Globe gets a child
-    collection of its own, named like it, kept first among the children. The children are listed in the order
-    they were linked; when the Globe's is not first the others are unlinked and linked again after it, in one
-    go, which keeps their ticks and eyes in the view layers (checked on Blender 5.3). Does nothing once in
-    place, and leaves a Globe the user moved to a collection of their own where it is."""
-    from .io import COLLECTION_NAME, ensure_collection
+    collection of its own, named like it, kept first among the children, before ``Tilesets`` which holds every
+    tileset's collection (io.ensure_collection): the Globe reads as their parent. Does nothing once in place,
+    and leaves a Globe the user moved to a collection of their own where it is."""
+    from .io import COLLECTION_NAME, GLOBE_COLL_MARK, ensure_collection, order_collections
     top = ensure_collection(scene)
     homes = list(g.users_collection)
     if homes and any(c.name not in (COLLECTION_NAME, GLOBE) for c in homes):
@@ -132,15 +131,11 @@ def globe_first(scene, g) -> None:
     own = bpy.data.collections.get(GLOBE)
     if own is None:
         own = bpy.data.collections.new(GLOBE)
-    kids = list(top.children)
-    if not kids or kids[0] is not own:
-        rest = [c for c in kids if c is not own]
-        for c in rest:
-            top.children.unlink(c)
-        if top.children.get(own.name) is None:
-            top.children.link(own)
-        for c in rest:
-            top.children.link(c)
+    if not own.get(GLOBE_COLL_MARK):
+        own[GLOBE_COLL_MARK] = True                  # io.order_collections finds it by this
+    if top.children.get(own.name) is None:
+        top.children.link(own)
+    order_collections(top)
     if own.objects.get(g.name) is None:
         own.objects.link(g)
     if top.objects.get(g.name) is not None:
@@ -1166,17 +1161,27 @@ class OGC3D_PT_GlobeNav(Panel):
     bl_label = "Globe Navigation (beta)"
     bl_idname = "OGC3D_PT_globe_nav"
     bl_parent_id = "OGC3D_PT_origin"          # a section of Scene Origin: both move the origin
-    bl_options = {"HIDE_HEADER"}              # never folded: open whenever Scene Origin is
+    bl_options = {"HIDE_HEADER"}              # its fold is a layout panel drawn below (closed by default)
 
     @classmethod
     def poll(cls, context):
         return hasattr(context.scene, "ogc3dtiles")
 
     def draw(self, context):
-        layout = self.layout
-        layout.label(text="Globe Navigation (beta)", icon="WORLD")
-        layout.operator("ogc3dtiles.globe_parent", icon="CON_CHILDOF")
         on = _nav["active"]
+        # a fold of its own inside Scene Origin, closed until asked for; its header keeps the Stop button
+        # while the mode is on, so a closed fold never hides the way out
+        wm = context.window_manager
+        if hasattr(wm, "ogc3d_globe_nav_open"):       # its open state on a property, like the Cache fold
+            head, layout = self.layout.panel_prop(wm, "ogc3d_globe_nav_open")
+        else:
+            head, layout = self.layout.panel("ogc3d_globe_nav", default_closed=True)
+        head.label(text="Globe Navigation (beta)", icon="WORLD")
+        if on:
+            head.operator("ogc3dtiles.globe_nav", text="", icon="PAUSE", depress=True)
+        if layout is None:
+            return
+        layout.operator("ogc3dtiles.globe_parent", icon="CON_CHILDOF")
         big = layout.row()
         big.scale_y = 2.0                             # the panel's main action, twice as tall like Start
         big.operator("ogc3dtiles.globe_nav", text="Stop Globe Navigation" if on else "Globe Navigation",
@@ -1259,6 +1264,9 @@ def register():
     for c in _classes:
         bpy.utils.register_class(c)
     bpy.types.VIEW3D_MT_view.append(_view_menu)
+    bpy.types.WindowManager.ogc3d_globe_nav_open = bpy.props.BoolProperty(
+        name="Globe Navigation (beta)", default=False, options={"SKIP_SAVE"},
+        description="Show the Globe Navigation section of Scene Origin")
     bpy.types.WindowManager.ogc3d_globe_frame = bpy.props.BoolProperty(
         name="Frame while active", default=True,
         description="Draw a thin frame around the 3D view while Globe Navigation is on")
@@ -1280,6 +1288,8 @@ def unregister():
         pass
     _remove_draw()
     del bpy.types.WindowManager.ogc3d_globe_frame
+    if hasattr(bpy.types.WindowManager, "ogc3d_globe_nav_open"):
+        del bpy.types.WindowManager.ogc3d_globe_nav_open
     del bpy.types.WindowManager.ogc3d_globe_scale_n
     del bpy.types.WindowManager.ogc3d_globe_scale_x
     for c in reversed(_classes):

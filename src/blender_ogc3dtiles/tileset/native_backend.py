@@ -200,6 +200,56 @@ def _sweep_stale_tmpdirs() -> None:
             pass
 
 
+# ── the main thread's turn ───────────────────────────────────────────────────────────────────────────────────
+# cesium-native hands a finished tile over by calling prepare_in_main_thread, once per tile, from inside
+# Tileset.load_tiles. The binding lets go of Python's lock for that call and takes it back for each tile
+# (py::gil_scoped_release on load_tiles, py::gil_scoped_acquire in the trampoline): each time, the main thread
+# queues for the lock behind the load threads that are in Python preparing other tiles, 1 to 2 ms per tile
+# over Rome (performance page, rounds 8 and 9). The binding cannot hand over several tiles in one call, but
+# the add-on can keep the lock free while the hand-overs last: the main thread takes a turn (``main_turn``)
+# around load_tiles and around the builds of gathered tiles, and a load thread that is about to do Python
+# work waits for the turn to end (``wait_for_main``, on a threading.Event: waiting lets go of the lock).
+# So the wait is paid once per step, by the load threads, which were waiting for the lock anyway.
+#   Measured over Rome without a window (ui.stream_tick driven 20 times a second for the scene camera, three
+# views, seven runs with and seven without, alternated): the wait per tile handed over goes from 2.8 ms to
+# 1.9 ms (medians of the runs' medians; 2.1 to 3.5 and 1.5 to 2.3), the three views are complete after 53 s
+# and 50 s in all (36 to 60 and 44 to 76: no difference that these runs can tell). It is not gone: a load
+# thread in the middle of a tile only stands aside between two steps of its preparation. Performance page,
+# "Round 10".
+MAIN_TURN = True            # the main thread takes its turn (see above); False: as before
+HAND_OVER_PROFILE = None    # a list: each load_tiles call appends its times (measurements, update_view)
+MAIN_TURN_MAX_S = 0.25      # a load thread never waits longer for the turn to end (a long idle build step)
+_LOADS_GO = threading.Event()
+_LOADS_GO.set()
+_turn_depth = [0]           # main thread only
+
+
+class main_turn:
+    """``with main_turn():`` on Blender's main thread, around tile hand-overs and builds."""
+    __slots__ = ("on",)
+
+    def __enter__(self):
+        self.on = bool(MAIN_TURN)
+        if self.on:
+            _turn_depth[0] += 1
+            _LOADS_GO.clear()
+        return self
+
+    def __exit__(self, *_exc):
+        if self.on:
+            _turn_depth[0] -= 1
+            if _turn_depth[0] <= 0:
+                _turn_depth[0] = 0
+                _LOADS_GO.set()
+        return False
+
+
+def wait_for_main() -> None:
+    """In a load thread, before Python work of some length: stand aside while the main thread has its turn."""
+    if not _LOADS_GO.is_set() and threading.current_thread() is not threading.main_thread():
+        _LOADS_GO.wait(MAIN_TURN_MAX_S)
+
+
 class _GlbPreparer:
     """IPrepareRendererResources implementation (mixed into the cesium base
     class at runtime, see CesiumNativeBackend._make_preparer)."""
@@ -213,6 +263,7 @@ class _GlbPreparer:
     def prepare_in_load_thread(self, async_system, tlr, transform):
         if self._retired:
             return None
+        wait_for_main()
         cs = self._owner._cs
         model = tlr.model
         if model is None:
@@ -305,6 +356,7 @@ class _GlbPreparer:
             print("[3DTiles/native] direct mesh failed for %s, using GLB: %r" % (url, exc))
         if payload is None:
             return None
+        wait_for_main()
         rtc = None
         try:
             # a property in the binding (calling it raised and
@@ -346,6 +398,17 @@ class _GlbPreparer:
 
     # main thread ---------------------------------------------------------
     def prepare_in_main_thread(self, tile, load_result):
+        if HAND_OVER_PROFILE is None:
+            return self._prepare_main(tile, load_result)
+        t = time.perf_counter()                 # (measurements: the time of each hand-over's Python)
+        try:
+            return self._prepare_main(tile, load_result)
+        finally:
+            inside = self._owner._hand_over
+            inside[0] += time.perf_counter() - t
+            inside[1] += 1
+
+    def _prepare_main(self, tile, load_result):
         """Runs on Blender's main thread (inside our tick). If the UI installed
         ``on_main_thread_ready`` we build the Blender object right here, so
         cesium-native only considers the tile renderable once it really is on
@@ -420,6 +483,7 @@ class _GlbPreparer:
         (a PNG encode) took 7.5 ms, and 31 ms at 512 px."""
         if self._retired:
             return None
+        wait_for_main()
         try:
             w, h, c = int(image.width), int(image.height), int(image.channels)
             if w <= 0 or h <= 0 or int(image.bytes_per_channel) != 1 or c not in (1, 2, 3, 4):
@@ -1025,6 +1089,9 @@ class CesiumNativeBackend:
         self.plane = None                       # Image Plane: image_plane.parse_plane_url, read by the load threads
         self._rendered = set()
         self._counter = 0
+        self._hand_over = [0.0, 0]              # HAND_OVER_PROFILE: seconds and tiles of the current load_tiles
+        from . import native_mesh
+        native_mesh.BETWEEN_STEPS = wait_for_main
         _sweep_stale_tmpdirs()
         self._tmpdir = tempfile.mkdtemp(prefix=f"{TMP_PREFIX}{os.getpid()}_")
         self.last_error = None
@@ -1300,7 +1367,14 @@ class CesiumNativeBackend:
             tot["main_queue"] += res.main_thread_tile_load_queue_length
         if self._ds_excluder is not None:
             self._ds_excluder.only = None
-        self._tileset.load_tiles()
+        profile = HAND_OVER_PROFILE
+        if profile is not None:
+            self._hand_over[:] = (0.0, 0)
+            t_load = time.perf_counter()
+        with main_turn():                       # prepare_in_main_thread, once per finished tile, in here
+            self._tileset.load_tiles()
+        if profile is not None:                 # (seconds in load_tiles, of which in Python, tiles handed over)
+            profile.append((time.perf_counter() - t_load, self._hand_over[0], self._hand_over[1]))
         now = set(keys)
         to_unload = sorted(self._rendered - now)
         self._rendered = now
