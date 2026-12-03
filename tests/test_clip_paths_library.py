@@ -502,3 +502,12 @@ def test_the_python_box_excluder_reads_the_tiles_half_axes_as_the_binding_gives_
     obb.center = np.array([15.0, 16.0, 0.0])          # now it sticks out along y
     assert not nb._volume_excluder(Base, [box], "CUT_ANY", []).should_exclude(tile)
 
+
+
+def test_geojson_style_fields_and_presets_in_the_library():
+    assert {"geojson_color", "line_width"} <= set(library.OVERLAY_FIELDS)
+    assert "overlay_opacity" in library.ITEM_FIELDS
+    names = {e["name"]: e for e in library.BUILTIN_OVERLAYS}
+    ne = names["Natural Earth II (TMS)"]
+    assert ne["kind"] == "TMS" and ne["url"].endswith("/Assets/Textures/NaturalEarthII") and ne["max_level"] == 2
+    assert names["Venice 1729, Allmaps (XYZ)"]["url"].startswith("https://allmaps.xyz/{z}/{x}/{y}.png?url=")

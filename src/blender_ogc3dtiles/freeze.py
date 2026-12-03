@@ -69,6 +69,39 @@ def _frozen_name(root_name: str, kind: str) -> str:
     return f"Frozen {kind} · {base}"[:62]
 
 
+def reads_object_mapping(m) -> bool:
+    """Does this material place an overlay's raster with values of the tile object (an overlay slot)?"""
+    from .overlays import NODE_TAG, _slot_mapping
+    nt = m.node_tree if m is not None else None
+    return nt is not None and any(n.type == "MAPPING" and n.name.startswith(NODE_TAG) and _slot_mapping(n)
+                                  for n in nt.nodes)
+
+
+def bake_overlay_mapping(m, obj) -> int:
+    """An overlay slot's Mapping node reads where the raster lies on the tile from two properties of the tile
+    object (overlays.LOC_PROP). A frozen copy is a new object without them, and the joined object could hold
+    one tile's only: the node would read 0 and stretch one texel over the tile. The values are written into
+    the node instead and its links to the object removed. Returns the nodes changed."""
+    from .overlays import NODE_TAG, _slot_mapping, mapping_values
+    nt = m.node_tree if m is not None else None
+    if nt is None:
+        return 0
+    n_done = 0
+    for mp in [n for n in nt.nodes if n.type == "MAPPING" and n.name.startswith(NODE_TAG) and _slot_mapping(n)]:
+        uid = mp.name[len(NODE_TAG) + 1:-len(" Map")]
+        (tx, ty), (sx, sy) = mapping_values(mp, obj, uid)
+        for sock in ("Location", "Scale"):
+            for lk in list(mp.inputs[sock].links):
+                src = lk.from_node
+                nt.links.remove(lk)
+                if src.type == "ATTRIBUTE" and not any(o.links for o in src.outputs):
+                    nt.nodes.remove(src)
+        mp.inputs["Location"].default_value = (tx, ty, 0.0)
+        mp.inputs["Scale"].default_value = (sx, sy, 1.0)
+        n_done += 1
+    return n_done
+
+
 def freeze(context, merge=True) -> list:
     """Copies of the visible tiles, joined per tileset and kind. Returns the new objects."""
     from . import io
@@ -92,19 +125,23 @@ def freeze(context, merge=True) -> list:
     out = []
     mats, imgs = {}, {}
 
-    def own(m):
-        """A copy of a tile material and of its images: evicting or clearing the live tiles removes theirs."""
+    def own(m, o):
+        """A copy of a tile material and of its images: evicting or clearing the live tiles removes theirs. A
+        material whose overlay slots read the raster's place from the tile object gets that place written in
+        (bake_overlay_mapping), and a copy per tile: the joined object keeps the properties of one tile only."""
         if m is None:
             return None
-        if m.name not in mats:
+        key = (m.name, o.name) if reads_object_mapping(m) else (m.name, "")
+        if key not in mats:
             c = m.copy()
             for n in (c.node_tree.nodes if c.node_tree else ()):
                 if n.type == "TEX_IMAGE" and n.image is not None:
                     if n.image.name not in imgs:
                         imgs[n.image.name] = n.image.copy()
                     n.image = imgs[n.image.name]
-            mats[m.name] = c
-        return mats[m.name]
+            bake_overlay_mapping(c, o)
+            mats[key] = c
+        return mats[key]
     try:
         for (root_name, kind), objs in groups.items():
             parts, radii = [], []
@@ -114,7 +151,7 @@ def freeze(context, merge=True) -> list:
                 for i, m in enumerate(me.materials):
                     # point tiles all have the same material: one for the whole cloud
                     me.materials[i] = own(objs[0].data.materials[0] if kind != "mesh" and objs[0].data.materials
-                                          else m)
+                                          else m, objs[0] if kind != "mesh" else o)
                 ob = bpy.data.objects.new(me.name, me)
                 coll.objects.link(ob)
                 parts.append(ob)

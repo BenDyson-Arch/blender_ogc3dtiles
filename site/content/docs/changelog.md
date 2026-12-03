@@ -8,6 +8,26 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Image Plane and globe tiles on a coarser mesh.** cesium-native makes each tile a 24 x 24 grid of vertices.
+  The load threads now keep only the vertices the imagery needs: a city-sized tile is 4 vertices and 2
+  triangles. Every dropped vertex is checked: the imagery moves by less than half a texel of the finest raster
+  a tile can get, and on the Ellipsoid and the bare globe the surface and the tile edges stay as close (no
+  cracks). Over Venice, the 98 plane tiles shown hold 392 vertices instead of 56,448; a bare globe, 12,977 instead of 490,752. The same tiles load in the same time; a tile spends about 17 ms in a load thread (median), most of it waiting for Python's lock. See [Raster overlays](/features/raster-overlays#an-image-plane-imagery-on-its-own).
+- **Freeze on an Image Plane keeps the imagery sharp.** The overlay slots read where each raster lies on a
+  tile from two properties of the tile object. The frozen copies are new objects without them, so each tile
+  showed one texel stretched over it. Freeze now writes these values into each frozen material. It fixes
+  overlays on frozen 3D Tiles too.
+- **GeoJSON overlay colour and line width.** A GeoJSON overlay has a **Colour** (with its opacity), for its
+  polygons and lines alike, and a **Line width (m)** in metres, instead of white and 4 m. Changing them restarts the overlay. They
+  are saved in the .blend and in libraries.
+- **Raster overlays box: an Opacity for all the overlays.** It multiplies each overlay's own Opacity, live.
+  *Raster detail px* moved just above the list.
+- **Clipping box: the list comes before the two switches** (mode, list, then *Also cut in Solid view and
+  exports* and *Clip to viewport region*).
+- **Image Plane: the Area box is folded at first.**
+- **Scatter on colours is a beta feature**, under *Beta features* in the add-on preferences (off by default).
+- **Two overlay presets**: *Natural Earth II (TMS)*, Cesium's low-resolution world as a geographic TMS, and
+  *Venice 1729, Allmaps (XYZ)*, the map of the Image Plane page.
 - **Image Plane: Height moves the plane with no reload.** The tiles are pressed at height 0 and Height is the
   Z of the plane's root Empty, through a driver: it moves at once and can be keyframed. Shape and area still
   restart the plane.

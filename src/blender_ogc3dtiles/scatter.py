@@ -390,7 +390,8 @@ def draw(layout, ov) -> None:
     r.prop(c, "object", text="")
     r.prop(c, "size")
     col.row(align=True).prop(c, "align", expand=True)
-    if ov.scatter and ov.alpha <= 0.0:
+    from .tileset.props import effective_alpha
+    if ov.scatter and effective_alpha(ov) <= 0.0:
         body.label(text="Mask hidden (Opacity 0): it still drives the scatter", icon="INFO")
 
 

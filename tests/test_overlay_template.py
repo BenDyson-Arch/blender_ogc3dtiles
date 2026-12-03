@@ -80,3 +80,13 @@ def test_an_overlay_slot_keeps_its_place_on_the_tile_object():
     # a material built before the slots, or a tile without its object at hand: the node's own values
     assert overlays.mapping_values(mapping(False), o, "ov1") == ((0.25, 0.5), (2.0, 4.0))
     assert overlays.mapping_values(mapping(True), None, "ov1") == ((0.25, 0.5), (2.0, 4.0))
+
+
+def test_geojson_style_defaults_and_values():
+    from blender_ogc3dtiles.tileset.native_backend import geojson_style
+    assert geojson_style({}) == {"color": (255, 255, 255, 255), "line_m": 4.0}
+    st = geojson_style({"color": (0.0, 0.5, 1.0, 0.25), "line_m": 12.5})
+    assert st == {"color": (0, 128, 255, 64), "line_m": 12.5}
+    assert geojson_style({"color": (1.0, 0.0, 0.0)})["color"] == (255, 0, 0, 255)
+    assert geojson_style({"color": (2.0, -1.0, 0.0, 1.0)})["color"][:2] == (255, 0)
+    assert geojson_style({"line_m": -3})["line_m"] == 0.0
