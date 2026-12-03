@@ -892,7 +892,8 @@ def _hand_over(payload) -> None:
     """The last numpy of a mesh tile's build, done here in the load thread. Each was a few microseconds of
     work, but a numpy call on an array of some size releases Python's lock, and Blender's main thread then
     waits for a load thread to give it back: ``face_mat.any()`` on 3,000 faces took 0.09 ms on average over
-    Rome, the ``arange`` of the faces' first corners 0.07 ms, where the same calls take 0.003 ms alone.
+    Rome, the ``arange`` of the faces' first corners 0.07 to 0.11 ms with its ``foreach_set``, where the same
+    calls take 0.003 ms alone (site/content/docs/dev/performance.md, "Round 8").
 
     * ``loop_start``: the first corner of each triangle, unsigned as Blender's RNA declares it;
     * ``face_mat`` typed as C ``int``, and ``face_mat_any``: whether any face uses a slot but the first;
@@ -923,7 +924,8 @@ def tile_matrices(payload, ecef) -> None:
     float64), kept on the payload as ``tile_ecef``, and for a point tile its inverse, ``tile_ecef_inv`` (the
     tile's box in its own space, for the adaptive point size). Called in the load thread: the main thread's
     part is then one product with the scene's ENU matrix. The inverse goes through LAPACK, which releases
-    Python's lock: 0.09 ms per point tile on the main thread (median), for 0.01 ms of work."""
+    Python's lock: 0.08 ms per tile on the main thread (median, measured on splat tiles, which had it worked
+    out for nothing), for 0.006 ms of work."""
     M = np.asarray(ecef, dtype=np.float64).reshape(4, 4)
     off = payload.get("offset")
     if off:
