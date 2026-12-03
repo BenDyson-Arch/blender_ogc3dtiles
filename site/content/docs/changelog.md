@@ -8,6 +8,13 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Grab (G) on a tileset of the whole Earth moved it far too fast.** A tileset that pages itself through
+  external files as wide as a quarter of the globe (3dtiled's buildings) had each of those files taken for a
+  dataset, with an Empty at its centre, thousands of kilometres from its tiles, and the tiles under it. Blender's
+  grab moves at the speed of the pivot's depth: 100 pixels of mouse moved that Empty by 24 km, and 78 m for an
+  object 770 m away. Such files are no longer datasets (a region wider than 990 km from its centre to a corner):
+  the tiles hang under the tileset's root Empty, at the scene origin. Their placement is also exact now: through
+  an Empty 3,000 km away it was rounded to 0.25 m.
 - **Image Plane and globe tiles on a coarser mesh.** cesium-native makes each tile a 24 x 24 grid of vertices.
   The load threads now keep only the vertices the imagery needs: a city-sized tile is 4 vertices and 2
   triangles. Every dropped vertex is checked: the imagery moves by less than half a texel of the finest raster

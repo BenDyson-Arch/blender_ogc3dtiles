@@ -638,13 +638,19 @@ def _dataset_of(tile, cache):
     if hit is None:
         ok = all(not _flag(t.is_render_content) for t in chain[top + 1:])
         from ..dataset_empties import volume_centre
-        centre = volume_centre(volume_shape(ext.bounding_volume)) if ok else None
+        shape = volume_shape(ext.bounding_volume) if ok else None
+        centre = volume_centre(shape) if ok else None
         if ok:
             # Google's root holds no content either, and its first external files then pass for datasets.
-            # They are regions hundreds of kilometres wide, whose centre lies deep under the surface: a
-            # dataset has a place on the surface (blend.DATASET_CENTRE_M: under 70 km deep)
+            # They are boxes hundreds of kilometres wide, whose centre lies deep under the surface: a
+            # dataset has a place on the surface (blend.DATASET_CENTRE_M: under 70 km deep). A region's centre
+            # is on the surface however wide it is, so its width is asked (3dtiled's buildings of the whole
+            # Earth: each quarter of the globe got an Empty 3,900 km from its tiles)
             try:
                 ok = sum(float(c) ** 2 for c in list(centre)[:3]) ** 0.5 > 6.3e6
+                if ok and shape[0] == "region":
+                    from .feature_meta import region_too_wide
+                    ok = not region_too_wide(shape[1])
             except Exception:                    # noqa: BLE001
                 ok = False
         hit = cache[url] = (url, centre) if ok else False

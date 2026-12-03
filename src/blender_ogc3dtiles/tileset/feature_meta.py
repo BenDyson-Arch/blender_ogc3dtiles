@@ -579,6 +579,28 @@ def _mat4(flat):
     return np.asarray(flat, dtype=np.float64).reshape(4, 4).T
 
 
+# A dataset has a place on the surface (native_backend._dataset_of). A box or a sphere hundreds of kilometres
+# wide shows it by its centre, which lies deep under the surface. A region's centre is worked out on the
+# ellipsoid, at its middle latitude and longitude, so its width has to be asked: wider than this from its centre
+# to a corner, the middle of its chord is as deep as the 6,300 km from the Earth's centre asked of the others.
+DATASET_MAX_REGION_M = 990_000.0
+
+
+def region_too_wide(region) -> bool:
+    """Is a 3D Tiles region (west, south, east, north in radians, ...) too wide to be a dataset? A tileset of
+    the whole Earth that pages itself through external files (3dtiled's buildings: a quadtree of .json files)
+    has such regions, a quarter of the globe each. Taken for datasets, each got an Empty at its centre,
+    thousands of kilometres from its tiles, and Blender's grab (G) moves at the speed of its pivot's depth."""
+    try:
+        w, s, e, n = (float(v) for v in region[:4])
+    except (TypeError, ValueError):
+        return False
+    if e < w:                                          # across the antimeridian
+        e += 2.0 * np.pi
+    half = 6_378_137.0 * 0.5 * float(np.hypot(n - s, (e - w) * np.cos((s + n) / 2.0)))
+    return half > DATASET_MAX_REGION_M
+
+
 def volume_centre_radius(bv, transform=None):
     """(ECEF centre, radius in metres) of a tileset.json boundingVolume, or None. Boxes and spheres are in the
     tile's frame (``transform``: its accumulated 4x4), regions are on the ellipsoid."""
@@ -669,6 +691,9 @@ class TilesetMetadata:
             external = urlsplit(uri).path.lower().endswith(".json")
             if not (meta.get("class") == "dataset" or (external and "cell" not in extras)):
                 return not external
+            bv = tile.get("boundingVolume")
+            if isinstance(bv, dict) and "region" in bv and region_too_wide(bv["region"]):
+                return not external                  # the same tileset paging itself over the whole Earth
             where = volume_centre_radius(tile.get("boundingVolume"), transform)
             if where is None:
                 return True

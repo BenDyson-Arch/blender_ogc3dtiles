@@ -325,3 +325,18 @@ def test_name_semantic_names_a_dataset():
     meta.note("https://x/y/tileset.json", doc)
     assert meta.names["https://x/y/a/tileset.json"] == "Sacré-Cœur 2024"
     assert "https://x/y/b/tileset.json" not in meta.names
+
+
+def test_a_region_a_quarter_of_the_globe_wide_is_no_dataset():
+    # 3dtiled's buildings of the whole Earth: a quadtree of external .json files, each a region of the globe
+    doc = {"asset": {"version": "1.1"}, "root": {"boundingVolume": {"region": [-3.14, -1.48, 3.14, 1.48, 0, 500]}, "children": [
+        {"boundingVolume": {"region": [-0.0245, 1.151, 1.595, 1.484, 40, 545]}, "content": {"uri": "2/2/0.json"}},
+        {"boundingVolume": {"region": [0.0401, 0.8527, 0.0411, 0.8532, 0, 100]}, "content": {"uri": "paris/tileset.json"}},
+    ]}}
+    meta = fm.TilesetMetadata()
+    meta.note("http://h/buildings/tileset.json", doc)
+    assert [d["url"] for d in meta.datasets_of("http://h/buildings/tileset.json")] == ["http://h/buildings/paris/tileset.json"]
+    assert fm.region_too_wide([-0.0245, 1.151, 1.595, 1.484])
+    assert fm.region_too_wide([2.9, 0.0, -2.9, 0.1])              # across the antimeridian, 3,000 km
+    assert not fm.region_too_wide([0.0, 0.8, 0.2, 0.9])           # 600 km: a country's LiDAR
+    assert not fm.region_too_wide(None)
