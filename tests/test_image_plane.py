@@ -196,3 +196,135 @@ def test_height_is_not_in_the_entry_url():
     assert ip.parse_plane_url(a)["height"] == 0.0
     assert "z=" not in a
     assert ip.height_driver_path(3) == "ogc3dtiles.tilesets[3].plane_height"
+
+
+# ── a coarser grid ───────────────────────────────────────────────────────────
+def _merc(lat_deg):
+    return np.log(np.tan(np.pi / 4 + np.radians(lat_deg) / 2))
+
+
+def _ellipsoid_tile(level, lat, lon, r=24, transpose=False):
+    """A payload like cesium-native's EllipsoidTilesetLoader's: an r x r grid even in longitude and latitude
+    (x outer, y inner), with a geographic and a Web Mercator overlay coordinate set per corner."""
+    n = 2 ** level
+    dlon, dlat = 180.0 / n, 180.0 / n
+    w = -180.0 + math.floor((lon + 180.0) / dlon) * dlon
+    s = -90.0 + math.floor((lat + 90.0) / dlat) * dlat
+    L, A = np.meshgrid(np.linspace(w, w + dlon, r), np.linspace(s, s + dlat, r), indexing="ij")
+    if transpose:
+        L, A = L.T, A.T
+    P = np.array([geodetic_to_ecef(float(a), float(lo), 0.0) for lo, a in zip(L.ravel(), A.ravel())])
+    u = (L.ravel() - w) / dlon
+    uv_geo = np.stack([u, (A.ravel() - s) / dlat], 1)
+    uv_merc = np.stack([u, (_merc(A.ravel()) - _merc(s)) / (_merc(s + dlat) - _merc(s))], 1)
+    i, j = np.meshgrid(np.arange(r - 1), np.arange(r - 1), indexing="ij")
+    v = (i * r + j).ravel()
+    F = np.concatenate([np.stack([v + 1, v, v + r], 1), np.stack([v + 1, v + r, v + r + 1], 1)]).astype(np.int32)
+    off = P.mean(axis=0)
+    payload = {"verts": (P - off).astype(np.float32), "offset": [float(x) for x in off], "faces": F,
+               "points": False, "normals": ip.geodetic_normals(P).astype(np.float32),
+               "face_mat": np.zeros(len(F), np.int32), "edges": np.zeros((1, 2)), "sound": True,
+               "overlay_uvs": {0: uv_geo[F.ravel()].astype(np.float32), 1: uv_merc[F.ravel()].astype(np.float32)}}
+    return payload, P, (uv_geo, uv_merc)
+
+
+def _true_error_px(payload, P_full, uv_full, xy_of, texels=ip.GRID_TEXELS):
+    """Independent check: every vertex of the full grid against the coarse mesh (barycentric in xy)."""
+    V = payload["verts"].astype(np.float64) + payload["offset"]
+    F = payload["faces"]
+    xy_c, xy_f = xy_of(V), xy_of(P_full)
+    worst = 0.0
+    for tid, full in enumerate(uv_full):
+        uv_c = payload["overlay_uvs"][tid].reshape(-1, 3, 2)
+        span = np.ptp(full, axis=0)
+        for k, x in enumerate(xy_f):
+            for f, tri in enumerate(F):
+                a, b, c = xy_c[tri]
+                d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+                w1 = ((x[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (x[1] - a[1])) / d
+                w2 = ((b[0] - a[0]) * (x[1] - a[1]) - (x[0] - a[0]) * (b[1] - a[1])) / d
+                w0 = 1 - w1 - w2
+                if min(w0, w1, w2) >= -1e-9:
+                    est = w0 * uv_c[f, 0] + w1 * uv_c[f, 1] + w2 * uv_c[f, 2]
+                    worst = max(worst, float((np.abs(est - full[k]) / span).max()) * texels)
+                    break
+    return worst
+
+
+def test_grid_of_finds_the_grid_either_way():
+    for tr in (False, True):
+        _p, P, _uv = _ellipsoid_tile(10, 45.4, 12.3, transpose=tr)
+        lat, lon = ip._geodetic(P)
+        g = ip.grid_of(lat, lon)
+        assert g is not None and g.shape == (24, 24)
+        assert np.all(np.diff(lat[g][0]) != 0) and np.allclose(lat[g], lat[g][:1, :])
+
+
+def test_grid_of_refuses_a_shuffled_mesh_and_the_poles():
+    _p, P, _uv = _ellipsoid_tile(10, 45.4, 12.3)
+    lat, lon = ip._geodetic(P)
+    order = np.random.default_rng(1).permutation(len(lat))
+    assert ip.grid_of(lat[order], lon[order]) is None
+    _p, P, _uv = _ellipsoid_tile(3, 89.0, 12.3)
+    assert ip.grid_of(*ip._geodetic(P)) is None
+
+
+def test_small_tiles_become_two_triangles_and_keep_their_corners():
+    payload, P, (uv_geo, uv_merc) = _ellipsoid_tile(15, 45.4, 12.3)
+    cfg = {"shape": "FLAT", "origin": (45.4, 12.3, 0.0), "height": 0.0}
+    assert ip.coarsen_payload(payload, np.eye(4), cfg) == (576, 4)
+    assert payload["faces"].shape == (2, 3) and len(payload["overlay_uvs"][1]) == 6
+    assert "edges" not in payload and "sound" not in payload      # worked out again by the caller
+    V = payload["verts"].astype(np.float64) + payload["offset"]
+    corners = P[[0, 23, 552, 575]]
+    assert max(np.linalg.norm(corners - v, axis=1).min() for v in V) < 1e-3
+    # the winding stays cesium-native's: normals up
+    up = ip.geodetic_normals(P[:1])[0]
+    a, b, c = V[payload["faces"][0]]
+    a0, b0, c0 = P[[1, 0, 24]]                                  # the full grid's first triangle
+    assert np.dot(np.cross(b - a, c - a), up) * np.dot(np.cross(b0 - a0, c0 - a0), up) > 0
+
+
+@pytest.mark.parametrize("level,shape", [(6, "FLAT"), (8, "FLAT"), (8, "CURVED"), (10, "CURVED")])
+def test_the_coarse_grid_keeps_the_imagery_within_half_a_texel(level, shape):
+    lat0, lon0 = 45.4, 12.3
+    payload, P, uv_full = _ellipsoid_tile(level, lat0, lon0)
+    cfg = {"shape": "FLAT", "origin": (lat0, lon0, 0.0), "height": 0.0} if shape == "FLAT" else None
+    res = ip.coarsen_payload(payload, np.eye(4), cfg)
+    assert res is not None and res[1] < 576
+    if shape == "FLAT":
+        def xy_of(Q):
+            return _enu(Q, (lat0, lon0, 0.0))[:, :2]
+    else:
+        c = P.mean(axis=0)
+        la, lo = ip._geodetic(c[None])
+        B = ip.enu_basis(math.degrees(la[0]), math.degrees(lo[0]))
+
+        def xy_of(Q):
+            return ((Q - c) @ B.T)[:, :2]
+    assert _true_error_px(payload, P, uv_full, xy_of) <= ip.GRID_ERROR_PX + 1e-3
+
+
+def test_lower_levels_keep_more_vertices():
+    counts = []
+    for level in (6, 8, 10, 14):
+        payload, _P, _uv = _ellipsoid_tile(level, 45.4, 12.3)
+        res = ip.coarsen_payload(payload, np.eye(4), None)
+        counts.append(res[1] if res else 576)
+    assert counts == sorted(counts, reverse=True) and counts[-1] == 4 and counts[0] > 25
+
+
+def test_seams_and_point_tiles_are_left_alone():
+    payload, _P, _uv = _ellipsoid_tile(14, 45.4, 12.3)
+    payload["overlay_uvs"][0] = payload["overlay_uvs"][0].copy()
+    payload["overlay_uvs"][0][0] += 0.5                    # a vertex with two coordinates
+    assert ip.coarsen_payload(payload, np.eye(4), None) is None
+    payload, _P, _uv = _ellipsoid_tile(14, 45.4, 12.3)
+    payload["points"] = True
+    assert ip.coarsen_payload(payload, np.eye(4), None) is None
+
+
+def test_grid_faces_cover_the_cells():
+    F = ip.grid_faces(2)
+    assert F.shape == (8, 3) and set(F.ravel()) == set(range(9))
+    assert np.array_equal(ip.grid_faces(1, flip=True), ip.grid_faces(1)[:, [0, 2, 1]])

@@ -199,6 +199,11 @@ class OGC3DTilesPreferences(AddonPreferences):
         description="A 'Terrain blending' box on globe, terrain, Google and Bing entries: the "
                     "terrain becomes transparent under the other tilesets, and their borders fade into it",
         default=False)
+    beta_scatter: BoolProperty(
+        name="Scatter on colours",
+        description="A 'Scatter on colours (mask)' section in each raster overlay: objects scattered on the tiles "
+                    "where the overlay shows chosen colours (trees on the forest of a land-cover map)",
+        default=False)
     beta_material_controls: BoolProperty(
         name="Material controls",
         description="Relight sliders in the Nodes: Material panel, gold transfer included. Off, the "
@@ -327,6 +332,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         col = boxb.column()
         col.prop(self, "beta_material_controls")
         col.prop(self, "beta_terrain_blend")
+        col.prop(self, "beta_scatter")
         col.prop(self, "beta_phases")
         sub = col.row()
         sub.active = self.beta_phases

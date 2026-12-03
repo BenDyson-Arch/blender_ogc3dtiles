@@ -158,6 +158,224 @@ def press_payload(payload: dict, tile_to_ecef, cfg) -> None:
         payload["normals_unit"] = True
 
 
+# ── a coarser grid (load thread) ──────────────────────────────────────────────
+# cesium-native's EllipsoidTilesetLoader makes every tile a 24 x 24 grid of vertices, even spaced in longitude
+# and latitude: 576 vertices and 1,058 triangles, whatever the tile's size. The overlay texture coordinates
+# (_CESIUMOVERLAY_<n>) are worked out per vertex in the overlay's projection, and the GPU interpolates them
+# linearly over each triangle. In a geographic overlay they are linear in longitude and latitude; in Web
+# Mercator, v bends with latitude. A coarser grid keeps a subset of the vertices with their exact coordinates;
+# between them, the imagery moves by how far the true coordinates are from the linear ones. ``coarsen_payload``
+# takes the fewest vertices that keep that under half a texel of the finest raster a tile can get
+# (cesium-native's maximum texture size, 2,048 px across the tile), checked at every vertex it drops, and keeps
+# the surface itself as close: on the ellipsoid, the chords of a coarser grid cut under the curve (most at
+# low levels); at the tile's edges, its neighbour's edge may run through other vertices, and the two edges
+# must not part by more than that either (no cracks).
+GRID_TEXELS = 2048                  # raster texels across a tile, at most (RasterOverlayOptions.maximum_texture_size)
+GRID_ERROR_PX = 0.5                 # what a coarser grid may move the imagery or the surface by, in those texels
+GRID_STEPS = (1, 2, 3, 4, 6, 8, 12)    # segments per side tried, fewest first (16 of 23 is no better than 12)
+COARSEN_PROFILE = None              # a list: (vertices before, after, seconds) of each tile (measurements)
+
+
+def _geodetic(P: np.ndarray):
+    """(lat, lon) in radians of ECEF points, the latitude along the ellipsoid's normal (exact for points on it)."""
+    n = geodetic_normals(P)
+    return np.arcsin(np.clip(n[:, 2], -1.0, 1.0)), np.arctan2(P[:, 1], P[:, 0])
+
+
+def grid_of(lat: np.ndarray, lon: np.ndarray):
+    """The vertices of a tile as an (r, r) array of their indices, [longitude step, latitude step], when they
+    are a grid even spaced in longitude and latitude (cesium-native's ellipsoid tiles), else None. Tiles
+    touching a pole are left out: their pole row is one point."""
+    n = len(lat)
+    r = int(round(math.sqrt(n)))
+    if r < 3 or r * r != n or np.abs(lat).max() > math.radians(89.9):
+        return None
+    idx = np.arange(n).reshape(r, r)
+    for g in (idx, idx.T):                      # cesium-native: x (longitude) outer, y (latitude) inner
+        la = lat[g]
+        lo = lon[g]
+        lo = (lo - lo[0, 0] + math.pi) % (2 * math.pi) - math.pi      # across the antimeridian
+        dla, dlo = np.diff(la[0]), np.diff(lo[:, 0])
+        if not ((np.all(dla > 0) or np.all(dla < 0)) and (np.all(dlo > 0) or np.all(dlo < 0))):
+            continue
+        tol_a, tol_o = 1e-3 * np.abs(dla).min(), 1e-3 * np.abs(dlo).min()   # float32 vertices
+        if np.abs(la - la[:1, :]).max() > tol_a or np.abs(lo - lo[:, :1]).max() > tol_o:
+            continue
+        if np.ptp(dla) < 2 * tol_a and np.ptp(dlo) < 2 * tol_o:
+            return g
+    return None
+
+
+def per_vertex(loop_values, faces, n: int):
+    """Per-corner values (F*3, k) of a mesh as per-vertex ones (n, k), or None when a vertex has two values
+    (a seam)."""
+    a = np.asarray(loop_values, np.float64)
+    F = np.asarray(faces).ravel()
+    if len(a) != len(F):
+        return None
+    out = np.full((n, a.shape[1]), np.nan)
+    out[F] = a
+    if np.isnan(out).any() or np.abs(out[F] - a).max(initial=0.0) > 1e-6:
+        return None
+    return out
+
+
+def _pick(sel, i):
+    """Cell of each fine index ``i`` among the kept indices ``sel``, and the position in it (0..1)."""
+    c = np.clip(np.searchsorted(sel, i, side="right") - 1, 0, len(sel) - 2)
+    return c, (i - sel[c]) / (sel[c + 1] - sel[c])
+
+
+def grid_error(g, sel, xy, P, uv_sets, texels=GRID_TEXELS, curved=False) -> float:
+    """How far a grid that keeps rows and columns ``sel`` of the vertex grid ``g`` is from the full one, in
+    raster texels (``texels`` across the tile): the largest of
+    * the overlay coordinates of each vertex against the ones interpolated where it lies in a coarse triangle
+      (barycentric in ``xy``, the vertices on the plane, or on the tangent plane of a curved tile);
+    * on a curved tile, the vertex against the coarse triangle's surface;
+    * on the tile's edges, the vertex against the coarse edge (what a neighbour's edge may run along).
+    ``uv_sets``: per-vertex (N, 2) coordinates. ``P``: ECEF (N, 3)."""
+    r = g.shape[0]
+    I, J = np.meshgrid(np.arange(r), np.arange(r), indexing="ij")
+    I, J = I.ravel(), J.ravel()
+    ci, s = _pick(sel, I)
+    cj, t = _pick(sel, J)
+    a0, a1, b0, b1 = sel[ci], sel[ci + 1], sel[cj], sel[cj + 1]
+    v00, v10, v01, v11 = g[a0, b0], g[a1, b0], g[a0, b1], g[a1, b1]
+    lower = s >= t                                  # the cell's two triangles: (00, 10, 11) and (00, 11, 01)
+    k1 = np.where(lower, v10, v11)
+    k2 = np.where(lower, v11, v01)
+    me = g[I, J]
+    A, B, C, X = xy[v00], xy[k1], xy[k2], xy[me]
+    d = (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (C[:, 0] - A[:, 0]) * (B[:, 1] - A[:, 1])
+    if np.any(np.abs(d) < 1e-18):
+        return math.inf
+    w1 = ((X[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (C[:, 0] - A[:, 0]) * (X[:, 1] - A[:, 1])) / d
+    w2 = ((B[:, 0] - A[:, 0]) * (X[:, 1] - A[:, 1]) - (X[:, 0] - A[:, 0]) * (B[:, 1] - A[:, 1])) / d
+    w0 = 1.0 - w1 - w2
+    worst = 0.0
+    for uv in uv_sets:
+        span = np.maximum(np.ptp(uv, axis=0), 1e-12)
+        est = w0[:, None] * uv[v00] + w1[:, None] * uv[k1] + w2[:, None] * uv[k2]
+        worst = max(worst, float((np.abs(est - uv[me]) / span).max()) * texels)
+    corners = P[[g[0, 0], g[-1, 0], g[-1, -1], g[0, -1]]]
+    size = max(float(np.linalg.norm(corners[k] - corners[(k + 1) % 4])) for k in range(4))
+    size = max(size, 1e-9)
+    if curved:
+        est = w0[:, None] * P[v00] + w1[:, None] * P[k1] + w2[:, None] * P[k2]
+        worst = max(worst, float(np.linalg.norm(est - P[me], axis=1).max()) / size * texels)
+    for line in (g[0, :], g[-1, :], g[:, 0], g[:, -1]):     # the edges: each vertex against its coarse chord
+        c, _f = _pick(sel, np.arange(r))
+        Pa, Pb, Pm = P[line[sel[c]]], P[line[sel[c + 1]]], P[line]
+        ab = Pb - Pa
+        dist = np.linalg.norm(np.cross(ab, Pm - Pa), axis=1) / np.maximum(np.linalg.norm(ab, axis=1), 1e-12)
+        worst = max(worst, float(dist.max()) / size * texels)
+    return worst
+
+
+def grid_faces(n: int, flip: bool = False) -> np.ndarray:
+    """Triangles of an (n + 1) x (n + 1) grid of vertices numbered [i * (n + 1) + j], each cell split along
+    its 00-11 diagonal (as grid_error assumes)."""
+    m = n + 1
+    i, j = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+    v00 = (i * m + j).ravel()
+    v10, v01, v11 = v00 + m, v00 + 1, v00 + m + 1
+    F = np.concatenate([np.stack([v00, v10, v11], 1), np.stack([v00, v11, v01], 1)])
+    return np.ascontiguousarray(F[:, [0, 2, 1]] if flip else F, dtype=np.int32)
+
+
+def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, max_px=GRID_ERROR_PX):
+    """A native_mesh payload of an ellipsoid tile (a WGS84 globe's, an Image Plane's) on a coarser grid, in
+    place, before it is pressed: the fewest GRID_STEPS segments per side that keep ``grid_error`` under
+    ``max_px``. ``cfg``: the plane's settings (parse_plane_url) or None (the globe); a flat plane's triangles
+    are measured where they will lie, on the plane. Returns (vertices before, after), or None when the tile
+    is left as it is (not a grid, a seam in its coordinates, per-vertex metadata, nothing coarser fits).
+    The caller works out the mesh's edges again (native_mesh._topology)."""
+    V = np.asarray(payload.get("verts"), np.float64)
+    F = payload.get("faces")
+    if payload.get("points") or F is None or not len(F) or payload.get("features") or payload.get("vertex_columns"):
+        return None
+    N = len(V)
+    H = np.asarray(tile_to_ecef, np.float64).reshape(4, 4)
+    off = np.asarray(payload.get("offset") or (0.0, 0.0, 0.0), np.float64)
+    P = (V + off) @ H[:3, :3].T + H[:3, 3]
+    lat, lon = _geodetic(P)
+    g = grid_of(lat, lon)
+    if g is None:
+        return None
+    r = g.shape[0]
+    F = np.asarray(F)
+    loops = {}                                      # per-corner arrays, per vertex
+    if payload.get("uvs") is not None:
+        loops["uvs"] = per_vertex(payload["uvs"], F, N)
+    for tid, a in (payload.get("overlay_uvs") or {}).items():
+        loops[("ov", tid)] = per_vertex(a, F, N)
+    if any(v is None for v in loops.values()):
+        return None
+    flat = cfg is not None and cfg.get("shape") != "CURVED"
+    if flat:
+        la0, lo0, h0 = cfg["origin"]
+        q = (P - _ecef(la0, lo0, h0)) @ enu_basis(la0, lo0).T
+    else:
+        c = P.mean(axis=0)
+        cl, co = _geodetic(c[None, :])
+        q = (P - c) @ enu_basis(math.degrees(cl[0]), math.degrees(co[0])).T
+    xy = np.ascontiguousarray(q[:, :2])
+    uv_sets = [v for k, v in loops.items() if k != "uvs"] or [v for v in loops.values()]
+    steps = [n for n in GRID_STEPS if n < r - 1]
+
+    def grid(n):
+        return np.round(np.linspace(0, r - 1, n + 1)).astype(int)
+
+    def fits(n):
+        return grid_error(g, grid(n), xy, P, uv_sets, texels, curved=not flat) <= max_px
+    # the error shrinks as the steps grow. Most tiles are small and fit in one cell; the others: the first step
+    # that fits, by halves (four tries at most)
+    lo, hi = 0, len(steps) - 1
+    if hi < 0:
+        return None
+    if not fits(steps[0]):
+        if not fits(steps[hi]):
+            return None
+        lo = 1
+    else:
+        hi = 0
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if fits(steps[mid]):
+            hi = mid
+        else:
+            lo = mid + 1
+    sel = grid(steps[lo])
+    keep = g[np.ix_(sel, sel)].ravel()
+    n = len(sel) - 1
+    # the winding of cesium-native's triangles: the first one's normal against the up of its first vertex
+    up = geodetic_normals(P[F[:1, 0]])[0]
+    orig = np.dot(np.cross(P[F[0, 1]] - P[F[0, 0]], P[F[0, 2]] - P[F[0, 0]]), up)
+    Pk = P[keep]
+    newF = grid_faces(n)
+    mine = np.dot(np.cross(Pk[newF[0, 1]] - Pk[newF[0, 0]], Pk[newF[0, 2]] - Pk[newF[0, 0]]), up)
+    if (orig > 0) != (mine > 0):
+        newF = grid_faces(n, flip=True)
+    payload["verts"] = np.ascontiguousarray(np.asarray(payload["verts"])[keep])
+    for key in ("normals", "colors"):
+        a = payload.get(key)
+        if a is not None and len(a) == N:
+            payload[key] = np.ascontiguousarray(np.asarray(a)[keep])
+    corners = newF.ravel()
+    for k, pv in loops.items():
+        vals = np.ascontiguousarray(pv[keep][corners], dtype=np.float32)
+        if k == "uvs":
+            payload["uvs"] = vals
+        else:
+            payload["overlay_uvs"][k[1]] = vals
+    fm = payload.get("face_mat")
+    payload["faces"] = newF
+    payload["face_mat"] = np.full(len(newF), int(fm[0]) if fm is not None and len(fm) else 0, np.int32)
+    for key in ("edges", "corner_edge", "sharp_edge", "sound"):
+        payload.pop(key, None)
+    return N, len(keep)
+
+
 def height_driver_path(index: int) -> str:
     """The scene data path a plane root's Z driver reads: the entry's Height."""
     return f"ogc3dtiles.tilesets[{int(index)}].plane_height"

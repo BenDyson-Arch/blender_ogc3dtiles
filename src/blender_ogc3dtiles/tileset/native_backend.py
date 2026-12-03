@@ -259,14 +259,24 @@ class _GlbPreparer:
                     except Exception:
                         pass
                     plane = self._owner.plane
-                    if plane is not None and not payload["points"]:
-                        # Image Plane: the vertices go onto the plane here, off the main thread. The overlay
-                        # texture coordinates are already computed: the imagery stays where it was
+                    if self._owner._globe and not payload["points"]:
+                        # a globe or Image Plane tile: a coarser grid where it keeps the imagery in place
+                        # (image_plane.coarsen_payload), then, for a plane, the vertices onto the plane, here
+                        # off the main thread. The overlay texture coordinates are already computed
                         from .. import image_plane
+                        H = tile_ecef_matrix(T, rtc, up_axis)
                         t0 = time.perf_counter()
-                        image_plane.press_payload(payload, tile_ecef_matrix(T, rtc, up_axis), plane)
-                        if image_plane.PRESS_PROFILE is not None:
-                            image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t0))
+                        n0 = len(payload["verts"])
+                        if COARSE_GRID and image_plane.coarsen_payload(payload, H, plane) is not None:
+                            from . import native_mesh
+                            native_mesh._topology(payload)
+                        t1 = time.perf_counter()
+                        if image_plane.COARSEN_PROFILE is not None:
+                            image_plane.COARSEN_PROFILE.append((n0, len(payload["verts"]), t1 - t0))
+                        if plane is not None:
+                            image_plane.press_payload(payload, H, plane)
+                            if image_plane.PRESS_PROFILE is not None:
+                                image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t1))
                     n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
                     return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
             png_files = {}
@@ -669,6 +679,37 @@ def _geojson_bytes(src: str) -> bytes:
         return fh.read()
 
 
+def geojson_style(spec) -> dict:
+    """The colours (8-bit RGBA, as the user picked them) and line width (metres) a GeoJSON overlay draws its
+    features with: white and 4 m unless the spec says otherwise."""
+    def rgba(v):
+        v = tuple(v) if v is not None else (1.0, 1.0, 1.0, 1.0)
+        v = (tuple(v) + (1.0,))[:4] if len(v) == 3 else v[:4]
+        return tuple(int(round(min(max(float(c), 0.0), 1.0) * 255)) for c in v)
+    return {"fill": rgba(spec.get("fill")), "line": rgba(spec.get("line")),
+            "line_m": max(float(spec.get("line_m", 4.0)), 0.0)}
+
+
+def _vector_style(cs, spec):
+    """cesium-native's VectorStyle of a GeoJSON overlay (geojson_style): polygons filled with the fill colour,
+    lines drawn with the line colour, their width in metres on the ground. Each part is read, changed and set
+    back: the binding's members may be copies."""
+    vd = cs.vector_data
+    st = geojson_style(spec)
+    style = vd.VectorStyle(cs.utility.Color(*st["fill"]))
+    line = style.line
+    line.color = cs.utility.Color(*st["line"])
+    line.width = st["line_m"]
+    line.width_mode = vd.LineWidthMode.METERS
+    style.line = line
+    poly = style.polygon
+    fill = poly.fill if poly.fill is not None else vd.ColorStyle()
+    fill.color = cs.utility.Color(*st["fill"])
+    poly.fill = fill
+    style.polygon = poly
+    return style
+
+
 def _make_overlay(cs, spec, asys=None):
     """cesium-native RasterOverlay for an overlay list entry (see props.OVERLAY_KINDS)."""
     ro = cs.raster_overlays
@@ -697,13 +738,7 @@ def _make_overlay(cs, spec, asys=None):
             if doc.value is None:
                 raise ValueError("GeoJSON: %s" % (getattr(doc, "errors", "") or "could not be read"))
             doc = doc.value
-        white = cs.utility.Color(255, 255, 255, 255)
-        style = vd.VectorStyle(white)
-        try:
-            style.line.width = float(spec.get("line_m", 4.0))
-            style.line.width_mode = vd.LineWidthMode.METERS if hasattr(vd, "LineWidthMode") else style.line.width_mode
-        except Exception:                       # noqa: BLE001 — lines keep the default width
-            pass
+        style = _vector_style(cs, spec)
         vo = ro.GeoJsonDocumentRasterOverlayOptions()
         vo.default_style = style
         if asys is None:
@@ -779,6 +814,7 @@ def raster_image(name: str):
     RASTER_IMAGES.add(name)
     RASTER_IMAGES.add(img.name)
     return img
+COARSE_GRID = True    # globe and Image Plane tiles on a coarser grid when it keeps the imagery (image_plane.coarsen_payload)
 TASK_THREADS = 0      # worker threads of cesium-native's task processor (requests and decoding); 0: its default
 BOX_EXCLUDER = True   # clip boxes tested by the binding's BoxTileExcluder when it has one (false: the Python excluder)
 NETWORK_THREADS = 0   # > 0: requests on that many threads of their own (asset_fixes.make_network_threads_accessor,

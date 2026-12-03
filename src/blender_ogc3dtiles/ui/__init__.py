@@ -358,6 +358,9 @@ def _overlay_specs(item, only=None) -> list:
                       "image_format": ov.image_format, "min_level": ov.min_level,
                       "max_level": ov.max_level,
                       "detail_px": item.overlay_detail_px})
+        if ov.kind == "GEOJSON":                    # how cesium-native draws the features (VectorStyle)
+            specs[-1].update(fill=tuple(float(v) for v in ov.fill_color),
+                             line=tuple(float(v) for v in ov.line_color), line_m=float(ov.line_width))
         if getattr(item, "kind", "") == "PLANE":    # an Image Plane: the overlay's footprint is wanted
             specs[-1]["plane"] = True
     return specs
@@ -368,7 +371,7 @@ def _overlay_alpha_lookup(props):
     for it in props.tilesets:
         for ov in it.overlays:
             if ov.uid:
-                table[ov.uid] = float(ov.alpha)
+                table[ov.uid] = float(ov.alpha) * float(it.overlay_opacity)
     return lambda uid: table.get(uid, 1.0)
 
 
@@ -3275,6 +3278,7 @@ def _draw_color(b, it, st, props) -> None:
 
 def _draw_overlays(b, it, st) -> None:
     """Overlay list + the selected overlay's fields, inside the tileset box."""
+    b.prop(it, "overlay_opacity", text="Opacity", slider=True)
     b.prop(it, "overlay_detail_px", text="Raster detail px")
     row = b.row()
     row.template_list("OGC3D_UL_Overlays", "", it, "overlays", it, "active_overlay", rows=2)
@@ -3290,6 +3294,11 @@ def _draw_overlays(b, it, st) -> None:
             ob.prop(ov, "url", text="URL")
         if ov.kind == "GEOJSON":
             ob.prop(ov, "url", text="File or URL")
+            r = ob.row(align=True)
+            r.prop(ov, "fill_color", text="Fill")
+            r = ob.row(align=True)
+            r.prop(ov, "line_color", text="Line")
+            r.prop(ov, "line_width", text="Width")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
         if ov.kind in ("ION", "BING", "GOOGLE"):
@@ -3308,8 +3317,10 @@ def _draw_overlays(b, it, st) -> None:
             r.prop(ov, "max_level", text="Max level")
         ob.prop(ov, "alpha", text="Opacity", slider=True)
         # ov.water (a water surface where the overlay shows) works but has no control here yet: see water.py
-        from .. import scatter as _scatter
-        _scatter.draw(ob, ov)
+        from ..io import addon_pref
+        if addon_pref("beta_scatter", False):      # beta: Scatter on colours
+            from .. import scatter as _scatter
+            _scatter.draw(ob, ov)
         if st is not None and st.get("mode") == "python":
             ob.label(text="Overlays need the cesium-native backend", icon="INFO")
         elif st is not None:
@@ -3379,20 +3390,11 @@ def _draw_blend(b, it, st, props) -> None:
 
 
 def _draw_clipping(b, it, st, props) -> None:
-    row = b.row(align=True)             # the mode first, then the two switches
+    row = b.row(align=True)             # the mode first, then the list, then the two switches
     row.prop(it, "clip_mode", text="")
     from .. import clip_nodes
     volumes = clip_nodes._current_volumes(it.uid) if it.uid else None
     _group_button(row, volumes.name if volumes is not None else "")
-    b.prop(it, "clip_geometry")
-    row = b.row(align=True)             # every tileset: the viewport's Alt+B region, in the materials too
-    row.prop(props, "clip_materials", text="Clip to viewport region (Alt+B)")
-    _group_button(row, "OGC3D Clip")
-    if props.clip_materials:
-        from ..camera import find_view3d
-        r3d, _ = find_view3d()
-        if r3d is not None and r3d.use_clip_planes:
-            b.label(text="Region active (Alt+B clears it)", icon="MOD_BOOLEAN")
     row = b.row()
     row.template_list("OGC3D_UL_ClipPolygons", "", it, "clip_polygons", it, "active_clip", rows=2)
     col = row.column(align=True)
@@ -3402,6 +3404,15 @@ def _draw_clipping(b, it, st, props) -> None:
         b.label(text="Very dense clip-polygons on meshes need the cesium-native backend", icon="INFO")
     elif not it.clip_polygons:
         b.label(text="+ adds the selected meshes / curves (cubes as boxes)", icon="INFO")
+    b.prop(it, "clip_geometry")
+    row = b.row(align=True)             # every tileset: the viewport's Alt+B region, in the materials too
+    row.prop(props, "clip_materials", text="Clip to viewport region (Alt+B)")
+    _group_button(row, "OGC3D Clip")
+    if props.clip_materials:
+        from ..camera import find_view3d
+        r3d, _ = find_view3d()
+        if r3d is not None and r3d.use_clip_planes:
+            b.label(text="Region active (Alt+B clears it)", icon="MOD_BOOLEAN")
 
 
 class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):

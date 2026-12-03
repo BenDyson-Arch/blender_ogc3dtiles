@@ -35,10 +35,11 @@ import tempfile
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
-               "max_sse", "use_overlays", "agg_params", "overlay_detail_px",
+               "max_sse", "use_overlays", "agg_params", "overlay_detail_px", "overlay_opacity",
                "plane_shape", "plane_height", "plane_west", "plane_south", "plane_east", "plane_north")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
-                  "image_format", "min_level", "max_level", "enabled", "alpha", "water")
+                  "image_format", "min_level", "max_level", "enabled", "alpha", "water",
+                  "fill_color", "line_color", "line_width")
 SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size", "align")
 # entries saved with one scatter colour per overlay (before classes): their keys, as class fields
 _OLD_SCATTER = {"scatter_color": "color", "scatter_tolerance": "tolerance", "scatter_density": "density",
@@ -56,6 +57,14 @@ BUILTIN_OVERLAYS = (
      "image_format": "image/jpeg", "max_level": 19},
     {"name": "IGN orthophotos, France (WMS)", "kind": "WMS", "url": "https://data.geopf.fr/wms-r",
      "layer": "ORTHOIMAGERY.ORTHOPHOTOS", "image_format": "image/jpeg", "max_level": 19},
+    # Cesium's own low-resolution world, a TMS in geographic tiles (EPSG:4326, levels 0 to 2)
+    {"name": "Natural Earth II (TMS)", "kind": "TMS",
+     "url": "https://cdn.jsdelivr.net/npm/cesium@1.120.0/Build/Cesium/Assets/Textures/NaturalEarthII",
+     "max_level": 2},
+    # a georeferenced map of 1729 from a IIIF image, warped by Allmaps into XYZ tiles: an Image Plane's demo
+    {"name": "Venice 1729, Allmaps (XYZ)", "kind": "URL",
+     "url": "https://allmaps.xyz/{z}/{x}/{y}.png?url=https%3A%2F%2Fannotations.allmaps.org%2Fmaps%2F9d7b7a5682e89f4d",
+     "max_level": 19},
 )
 
 BUILTIN_TILESETS = (

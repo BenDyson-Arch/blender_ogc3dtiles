@@ -295,7 +295,17 @@ def _on_comp(self, context):
 
 def _on_overlay_alpha(self, context):
     from ..overlays import set_overlay_alpha
-    set_overlay_alpha(self.uid, self.alpha)
+    set_overlay_alpha(self.uid, effective_alpha(self))
+
+
+def effective_alpha(ov) -> float:
+    """An overlay's Opacity times its entry's overlay Opacity: what its tile materials show."""
+    path = ov.path_from_id()                         # tilesets[i].overlays[j]
+    try:
+        item = ov.id_data.path_resolve(path.rsplit(".overlays[", 1)[0])
+        return float(ov.alpha) * float(item.overlay_opacity)
+    except (ValueError, AttributeError, ReferenceError):
+        return float(ov.alpha)
 
 
 def _on_overlay_edit(self, context):
@@ -308,6 +318,14 @@ def _on_overlay_edit(self, context):
         self.url = url      # shows the braces, and comes back here once
         return
     overlay_live_refresh(context.scene, self)
+
+
+def _on_item_overlay_opacity(self, context):
+    """The entry's overlay Opacity: multiplies each overlay's own, live."""
+    from ..overlays import set_overlay_alpha
+    for ov in self.overlays:
+        if ov.uid:
+            set_overlay_alpha(ov.uid, ov.alpha * self.overlay_opacity)
 
 
 def _on_item_overlay_detail(self, context):
@@ -353,8 +371,8 @@ OVERLAY_KINDS = [
     ("BING", "Bing Maps", "Bing Maps imagery (key, style)"),
     ("GOOGLE", "Google Map Tiles", "Google Map Tiles API 2D imagery (API key)"),
     ("DEBUG", "Debug colours", "cesium-native's tile colouriser (no server)"),
-    ("GEOJSON", "GeoJSON", "A GeoJSON file or URL drawn into imagery by cesium-native: polygons filled white, lines "
-     "4 m wide, transparent elsewhere. A mask: OpenStreetMap water for a water shader, building footprints, a "
+    ("GEOJSON", "GeoJSON", "A GeoJSON file or URL drawn into imagery by cesium-native: polygons filled, lines "
+     "a few metres wide (white and 4 m unless set otherwise), transparent elsewhere. A mask: OpenStreetMap water for a water shader, building footprints, a "
      "scatter class. Read once when the overlay starts"),
 ]
 
@@ -451,6 +469,16 @@ class OverlayItem(PropertyGroup):
                           "reloaded with the overlay)", default=True, update=_on_overlay_enabled)
     alpha: FloatProperty(name="Opacity", description="Blend over the tile textures (live)",
                          default=1.0, min=0.0, max=1.0, update=_on_overlay_alpha)
+    # GeoJSON: how cesium-native draws the features into imagery (its VectorStyle). Restarts the overlay
+    fill_color: FloatVectorProperty(
+        name="Fill", description="GeoJSON: colour and opacity of the polygons", subtype="COLOR_GAMMA", size=4,
+        min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
+    line_color: FloatVectorProperty(
+        name="Line", description="GeoJSON: colour and opacity of the lines", subtype="COLOR_GAMMA", size=4,
+        min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
+    line_width: FloatProperty(
+        name="Line width", description="GeoJSON: width of the lines on the ground, in metres",
+        default=4.0, min=0.0, soft_max=100.0, unit="LENGTH", update=_on_overlay_edit)
     uid: StringProperty(default="", options={'HIDDEN'})
 
 
@@ -724,6 +752,10 @@ class TilesetItem(PropertyGroup):
         default=5.0, min=0.0, max=64.0, soft_max=20.0, update=_on_dataset_marker_size)
     overlays: CollectionProperty(type=OverlayItem)
     active_overlay: IntProperty(default=0)
+    overlay_opacity: FloatProperty(
+        name="Opacity", description="Opacity of all this entry's raster overlays at once: multiplies each overlay's "
+                                    "own Opacity. Live",
+        default=1.0, min=0.0, max=1.0, subtype="FACTOR", update=_on_item_overlay_opacity)
     overlay_detail_px: FloatProperty(
         name="Raster detail (px)",
         description="Imagery resolution of this tileset's overlays: one raster pixel covers about this many "
@@ -805,7 +837,7 @@ class TilesetItem(PropertyGroup):
         name="Height", description="Image Plane: metres above the scene origin's height (Blender's Z of the flat "
                                    "plane). Moves the plane live, with no reload: it can be keyframed",
         default=0.0, unit="LENGTH", precision=2, update=_on_plane_height)
-    show_plane_area: BoolProperty(name="Show", description="Unfold the Image Plane's area", default=True)
+    show_plane_area: BoolProperty(name="Show", description="Unfold the Image Plane's area", default=False)
     plane_west: FloatProperty(
         name="West", description="Image Plane: west edge of the area, degrees. The overlays without an extent of "
                                  "their own (URL templates, ion, Bing, Google, WMS) are limited to the area; "
