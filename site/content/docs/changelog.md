@@ -12,7 +12,7 @@ main branch and not in a release zip yet.
   The load threads now keep only the vertices the imagery needs: a city-sized tile is 4 vertices and 2
   triangles. Every dropped vertex is checked: the imagery moves by less than half a texel of the finest raster
   a tile can get, and on the Ellipsoid and the bare globe the surface and the tile edges stay as close (no
-  cracks). COARSE_CHANGELOG See [Raster overlays](/features/raster-overlays#an-image-plane-imagery-on-its-own).
+  cracks). Over Venice, the 98 plane tiles shown hold 392 vertices instead of 56,448; a bare globe, 12,977 instead of 490,752. The same tiles load in the same time; a tile spends about 17 ms in a load thread (median), most of it waiting for Python's lock. See [Raster overlays](/features/raster-overlays#an-image-plane-imagery-on-its-own).
 - **Freeze on an Image Plane keeps the imagery sharp.** The overlay slots read where each raster lies on a
   tile from two properties of the tile object. The frozen copies are new objects without them, so each tile
   showed one texel stretched over it. Freeze now writes these values into each frozen material. It fixes

@@ -205,7 +205,7 @@ holes.
 - A GeoJSON overlay on a plane draws its features with its own colours: a red, half-transparent fill and blue
   lines 15 m wide over the map, for instance.
 
-  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons filled red at half opacity, two lines in blue, 15 m wide](/img/image_plane_geojson_styled.png)
+  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons filled red at half opacity, two lines in blue, 15 m wide](/img/image_plane_geojson_styled.jpg)
 
 - A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
   is revealed as the box slides over it.
@@ -232,7 +232,15 @@ the Ellipsoid and the bare globe, it also keeps the surface and the tile edges t
 levels keep more vertices and neighbouring tiles show no cracks. A flat plane has no cracks: all its tiles lie
 at height 0. The bare WGS84 globe gets the same coarser mesh.
 
-COARSE_NUMBERS
+![The Venice map on an Image Plane in wireframe: 576 vertices a tile before, 4 vertices a tile now; the imagery is the same](/img/image_plane_coarse_mesh.jpg)
+
+Measured over Venice (the map on a flat plane, Material Preview, 40 s from Start, the same view): the 270 tiles
+all load either way. The 98 tiles shown hold 392 vertices instead of 56,448; 4 vertices a tile (median; 49 at
+the 90th percentile, the bigger tiles). The bare globe with Natural Earth II, 25 s: the same 1,510 tiles, 852
+shown, 12,977 vertices instead of 490,752. A tile's build on Blender's main thread does not change (0.48 ms
+against 0.40, medians): its cost is the object, not the vertices. In the load threads the check costs 0.4 to
+0.9 ms of numpy a tile; with the threads waiting for one another on Python's lock, a tile spends 17 ms there
+(median; 6 to 80 ms from the 10th to the 90th percentile), against 3.4 ms to press the full grid before.
 
 Measured over Venice before the coarser mesh (Google 3D Tiles and the plane, Material Preview, 3,674 plane tiles of 576 vertices):
 the build of a plane tile on Blender's main thread is 0.75 ms (median; 0.51 to 1.76 ms from the 10th to the
