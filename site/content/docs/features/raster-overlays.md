@@ -23,6 +23,8 @@ do. It needs the cesium-native backend.
 | OpenStreetMap | none |
 | Esri World Imagery | none |
 | IGN orthophotos, France (WMTS or WMS) | none |
+| Natural Earth II (TMS), Cesium's low-resolution world, levels 0 to 2 | none |
+| Venice 1729, Allmaps (XYZ), the map of the Image Plane below | none |
 | Google Map Tiles, Bing Maps | yours, kept in a [library file](/features/libraries-and-local-files) |
 
 Your own sources: a URL template with `{z}/{x}/{y}`, TMS, WMTS, WMS, a Cesium ion imagery asset, Bing
@@ -33,10 +35,12 @@ template can also hold `{q}` (or `{quadkey}`), the Bing quadkey of the tile, and
 ## Adjust it
 
 - **Opacity** is live.
+- **Opacity** at the top of the box is the opacity of all the entry's overlays at once: it multiplies each
+  overlay's own Opacity. Live too.
 - Ticking or unticking an overlay is live. To apply an edited URL, untick it, then tick it again.
 - Several overlays stack in the order of the list.
-- **Raster detail px**, above the list (4 by default), sets how sharp the imagery of the tileset's overlays is:
-  higher is coarser, with far fewer downloads. See below. It applies to every overlay of the tileset.
+- **Raster detail px**, just above the list (4 by default), sets how sharp the imagery of the tileset's overlays
+  is: higher is coarser, with far fewer downloads. See below. It applies to every overlay of the tileset.
 - The images are saved in the .blend, so a saved scene keeps its drape.
 
 ## How the imagery level is chosen
@@ -63,6 +67,9 @@ map at level 14 gives a terrain tile 200 m wide an image of about 32 x 47 pixels
 `QuadtreeRasterOverlayTileProvider::computeLevelFromTargetScreenPixels`.)
 
 ## Scatter on colours
+
+Scatter on colours is a beta feature: tick **Scatter on colours** under *Beta features* in the add-on
+preferences to show it.
 
 An overlay can serve as a mask: tick **Scatter on colours (mask)**, the folded section at the bottom of its box
 (unticked by default), and every tile that gets the overlay also gets objects where the overlay shows the colour of a class. Trees on the forest class of a
@@ -107,8 +114,10 @@ https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/Imag
 ## Water from vector data
 
 An overlay of type **GeoJSON** takes a GeoJSON file or URL and has cesium-native draw it into imagery
-(`GeoJsonDocumentRasterOverlay`): polygons filled white, lines 4 m wide, transparent elsewhere. Its alpha is
-then a clean mask, sharp at any distance, for:
+(`GeoJsonDocumentRasterOverlay`): polygons filled, lines drawn a few metres wide, transparent elsewhere.
+**Fill** and **Line** set the colour and opacity of each (white by default), **Width** the width of the lines
+on the ground in metres (4 by default). Changing them restarts the overlay. They are saved in the .blend and in
+libraries. Its alpha is a clean mask, sharp at any distance, for:
 
 - **Water** (an experiment, with no control in the sidebar yet: set `overlay.water = True` from Python). Every tile the overlay reaches gets the shared group
   *OGC3D Water* between its surface and the material output: a glossy surface with waves (noise as a bump,
@@ -183,7 +192,8 @@ holes.
 - **Height** raises the plane by that many metres. It is the Z of the plane's root Empty (a driver), so the
   plane moves at once, with no reload, and Height can be keyframed. The button at its right is
   *Match Height to Terrain*: it puts the plane on the terrain that streams, through Height.
-- **Area** (west, south, east, north, in degrees), a box that only shows when an overlay needs it: where the
+- **Area** (west, south, east, north, in degrees), a box, folded at first, that only shows when an overlay
+  needs it: where the
   overlays without an extent of their own (URL templates, Cesium ion, Bing, Google, WMS) are limited to.
   **From View** fills it with the ground the 3D view sees; a corner of the view above the horizon stops 50 km
   away. Without an area such an overlay covers the world: the plane streams everywhere, and the server may
@@ -192,6 +202,11 @@ holes.
   without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
   the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
   orthophotos, which include the overseas territories) gives way to the area, and the Area box shows.
+- A GeoJSON overlay on a plane draws its features with its own colours: a red, half-transparent fill and blue
+  lines 15 m wide over the map, for instance.
+
+  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons filled red at half opacity, two lines in blue, 15 m wide](/img/image_plane_geojson_styled.png)
+
 - A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
   is revealed as the box slides over it.
 
@@ -207,7 +222,19 @@ where it belongs. The plane's material feeds the union of its overlays' alphas t
 so a raster that covers part of a tile is not stretched past its edge. Its tiles come from the tile pool, with
 a material template of their own.
 
-Measured over Venice (Google 3D Tiles and the plane, Material Preview, 3,674 plane tiles of 576 vertices):
+**A coarser mesh.** cesium-native makes every tile of the globe a grid of 24 x 24 vertices, whatever its
+size. The load threads keep fewer of them when the imagery stays in place: a city-sized tile becomes 4
+vertices and 2 triangles. The overlay coordinates are cesium-native's own at the vertices kept. Between them
+the GPU interpolates them in straight lines, so the imagery may shift where the true coordinates bend (Web
+Mercator does, with latitude; flattening a big tile onto the plane does too). The add-on checks every vertex
+it drops and keeps the error under half a texel of the finest raster a tile can get (2,048 texels across). On
+the Ellipsoid and the bare globe, it also keeps the surface and the tile edges that close, so big tiles at low
+levels keep more vertices and neighbouring tiles show no cracks. A flat plane has no cracks: all its tiles lie
+at height 0. The bare WGS84 globe gets the same coarser mesh.
+
+COARSE_NUMBERS
+
+Measured over Venice before the coarser mesh (Google 3D Tiles and the plane, Material Preview, 3,674 plane tiles of 576 vertices):
 the build of a plane tile on Blender's main thread is 0.75 ms (median; 0.51 to 1.76 ms from the 10th to the
 90th percentile), 3,668 of them from the pool; the plane's material step adds 0.001 ms. Pressing a tile in a
 load thread takes 0.4 ms of numpy. Limits: the tiles are selected from the ellipsoid's bounding volumes, so far

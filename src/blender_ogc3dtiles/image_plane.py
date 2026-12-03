@@ -226,50 +226,72 @@ def _pick(sel, i):
     return c, (i - sel[c]) / (sel[c + 1] - sel[c])
 
 
-def grid_error(g, sel, xy, P, uv_sets, texels=GRID_TEXELS, curved=False) -> float:
+_PLANS: dict = {}                   # (grid, kept rows) -> the vertex indices grid_error reads
+
+
+def _plan(g, sel, stride=1):
+    """For each vertex of the grid ``g``: the coarse triangle it falls in (v00, k1, k2) and itself (me); for
+    each vertex of the tile's edges: the ends of its coarse chord (ea, eb) and itself (em). Cached: a tile's
+    grid is one of two layouts of the same size. ``stride``: only every stride-th row and column of vertices
+    (and the last), for a quick first look."""
+    key = (g.shape[0], int(g[0, 1]), tuple(int(v) for v in sel), stride)
+    plan = _PLANS.get(key)
+    if plan is not None:
+        return plan
+    r = g.shape[0]
+    rows = np.unique(np.append(np.arange(0, r, stride), r - 1))
+    I, J = np.meshgrid(rows, rows, indexing="ij")
+    I, J = I.ravel(), J.ravel()
+    ci, s = _pick(sel, I)
+    cj, t = _pick(sel, J)
+    a0, a1, b0, b1 = sel[ci], sel[ci + 1], sel[cj], sel[cj + 1]
+    lower = s >= t                                  # the cell's two triangles: (00, 10, 11) and (00, 11, 01)
+    k1 = np.where(lower, g[a1, b0], g[a1, b1])
+    k2 = np.where(lower, g[a1, b1], g[a0, b1])
+    c, _f = _pick(sel, rows)
+    lines = np.stack([g[0, :], g[-1, :], g[:, 0], g[:, -1]])
+    ea, eb = lines[:, sel[c]].ravel(), lines[:, sel[c + 1]].ravel()
+    corners = np.array([g[0, 0], g[-1, 0], g[-1, -1], g[0, -1]])
+    plan = (g[a0, b0], k1, k2, g[I, J], ea, eb, lines[:, rows].ravel(), corners)
+    if len(_PLANS) > 64:
+        _PLANS.clear()
+    _PLANS[key] = plan
+    return plan
+
+
+def grid_error(g, sel, xy, P, uv_sets, texels=GRID_TEXELS, curved=False, stride=1) -> float:
     """How far a grid that keeps rows and columns ``sel`` of the vertex grid ``g`` is from the full one, in
     raster texels (``texels`` across the tile): the largest of
     * the overlay coordinates of each vertex against the ones interpolated where it lies in a coarse triangle
       (barycentric in ``xy``, the vertices on the plane, or on the tangent plane of a curved tile);
     * on a curved tile, the vertex against the coarse triangle's surface;
     * on the tile's edges, the vertex against the coarse edge (what a neighbour's edge may run along).
-    ``uv_sets``: per-vertex (N, 2) coordinates. ``P``: ECEF (N, 3)."""
-    r = g.shape[0]
-    I, J = np.meshgrid(np.arange(r), np.arange(r), indexing="ij")
-    I, J = I.ravel(), J.ravel()
-    ci, s = _pick(sel, I)
-    cj, t = _pick(sel, J)
-    a0, a1, b0, b1 = sel[ci], sel[ci + 1], sel[cj], sel[cj + 1]
-    v00, v10, v01, v11 = g[a0, b0], g[a1, b0], g[a0, b1], g[a1, b1]
-    lower = s >= t                                  # the cell's two triangles: (00, 10, 11) and (00, 11, 01)
-    k1 = np.where(lower, v10, v11)
-    k2 = np.where(lower, v11, v01)
-    me = g[I, J]
-    A, B, C, X = xy[v00], xy[k1], xy[k2], xy[me]
-    d = (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (C[:, 0] - A[:, 0]) * (B[:, 1] - A[:, 1])
-    if np.any(np.abs(d) < 1e-18):
-        return math.inf
-    w1 = ((X[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (C[:, 0] - A[:, 0]) * (X[:, 1] - A[:, 1])) / d
-    w2 = ((B[:, 0] - A[:, 0]) * (X[:, 1] - A[:, 1]) - (X[:, 0] - A[:, 0]) * (B[:, 1] - A[:, 1])) / d
-    w0 = 1.0 - w1 - w2
+    ``uv_sets``: per-vertex (N, 2) coordinates. ``P``: ECEF (N, 3). Few numpy calls: it runs in cesium-native's
+    load threads, which share Python's lock."""
+    v00, k1, k2, me, ea, eb, em, corners = _plan(g, np.asarray(sel), stride)
+    c4 = P[corners]
+    size = max(float(np.sqrt(((c4 - np.roll(c4, 1, axis=0)) ** 2).sum(axis=1)).max()), 1e-9)
+    cols = [uv * (texels / np.maximum(np.ptp(uv, axis=0), 1e-12)) for uv in uv_sets]
+    if curved:                                      # per axis, times sqrt(3): at least the distance
+        cols.append(P * (texels * 1.7320508 / size))
     worst = 0.0
-    for uv in uv_sets:
-        span = np.maximum(np.ptp(uv, axis=0), 1e-12)
-        est = w0[:, None] * uv[v00] + w1[:, None] * uv[k1] + w2[:, None] * uv[k2]
-        worst = max(worst, float((np.abs(est - uv[me]) / span).max()) * texels)
-    corners = P[[g[0, 0], g[-1, 0], g[-1, -1], g[0, -1]]]
-    size = max(float(np.linalg.norm(corners[k] - corners[(k + 1) % 4])) for k in range(4))
-    size = max(size, 1e-9)
-    if curved:
-        est = w0[:, None] * P[v00] + w1[:, None] * P[k1] + w2[:, None] * P[k2]
-        worst = max(worst, float(np.linalg.norm(est - P[me], axis=1).max()) / size * texels)
-    for line in (g[0, :], g[-1, :], g[:, 0], g[:, -1]):     # the edges: each vertex against its coarse chord
-        c, _f = _pick(sel, np.arange(r))
-        Pa, Pb, Pm = P[line[sel[c]]], P[line[sel[c + 1]]], P[line]
-        ab = Pb - Pa
-        dist = np.linalg.norm(np.cross(ab, Pm - Pa), axis=1) / np.maximum(np.linalg.norm(ab, axis=1), 1e-12)
-        worst = max(worst, float(dist.max()) / size * texels)
-    return worst
+    if cols:
+        A, B, C, X = xy[v00], xy[k1], xy[k2], xy[me]
+        BA, CA, XA = B - A, C - A, X - A
+        d = BA[:, 0] * CA[:, 1] - CA[:, 0] * BA[:, 1]
+        if np.any(np.abs(d) < 1e-18):
+            return math.inf
+        w1 = ((XA[:, 0] * CA[:, 1] - CA[:, 0] * XA[:, 1]) / d)[:, None]
+        w2 = ((BA[:, 0] * XA[:, 1] - XA[:, 0] * BA[:, 1]) / d)[:, None]
+        M = np.concatenate(cols, axis=1) if len(cols) > 1 else cols[0]
+        M0 = M[v00]
+        worst = float(np.abs(M0 + w1 * (M[k1] - M0) + w2 * (M[k2] - M0) - M[me]).max())
+    Pa = P[ea]                                      # the edges: each vertex against its coarse chord
+    ab, am = P[eb] - Pa, P[em] - Pa
+    cr = np.stack([ab[:, 1] * am[:, 2] - ab[:, 2] * am[:, 1], ab[:, 2] * am[:, 0] - ab[:, 0] * am[:, 2],
+                   ab[:, 0] * am[:, 1] - ab[:, 1] * am[:, 0]], axis=1)
+    dist = np.sqrt((cr * cr).sum(axis=1) / np.maximum((ab * ab).sum(axis=1), 1e-24))
+    return max(worst, float(dist.max()) / size * texels)
 
 
 def grid_faces(n: int, flip: bool = False) -> np.ndarray:
@@ -327,6 +349,11 @@ def coarsen_payload(payload: dict, tile_to_ecef, cfg=None, texels=GRID_TEXELS, m
         return np.round(np.linspace(0, r - 1, n + 1)).astype(int)
 
     def fits(n):
+        # a quick look at every third row and column first: the error is smooth, so a grid that stays under
+        # half the limit there fits, one over the limit does not; in between, every vertex is checked
+        e = grid_error(g, grid(n), xy, P, uv_sets, texels, curved=not flat, stride=3)
+        if e <= 0.5 * max_px or e > max_px:
+            return e <= max_px
         return grid_error(g, grid(n), xy, P, uv_sets, texels, curved=not flat) <= max_px
     # the error shrinks as the steps grow. Most tiles are small and fit in one cell; the others: the first step
     # that fits, by halves (four tries at most)

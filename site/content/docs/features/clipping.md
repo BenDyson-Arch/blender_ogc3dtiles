@@ -18,8 +18,8 @@ on meshes, point clouds and Gaussian splats.
 2. Select it, select the tileset in the list, tick **Clipping** and press **+**. Ticking *Clipping* on an
    entry with no clip object adds an empty row: pick the object in it, or press **+**, which fills it.
 
-In the box the mode comes first, then the two switches (*Also cut in Solid view and exports*, *Clip to
-viewport region*), then the list.
+In the box the mode comes first, then the list, then the two switches (*Also cut in Solid view and exports*,
+*Clip to viewport region*).
 
 Each object is one of:
 
