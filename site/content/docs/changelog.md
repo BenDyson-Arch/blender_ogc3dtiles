@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Tileset names follow 3dtiled's rule, and are documented.** An entry still named from its URL is renamed
+  after the name its `tileset.json` gives itself. The lookup now reads what the 3dtiled project reads, in the
+  same order: `asset.extras` (`name`, `title`, `label`, and `builder.name`, which a 3dtiled aggregate writes),
+  the top level, `properties`, the tileset metadata, `schema.name`, the first layer, then a description. Generic
+  words (`tileset`, `root`, `scene`...) and texts over 80 characters are skipped. A name you typed is never
+  touched. See [Several tilesets](/features/several-tilesets#how-an-entry-gets-its-name).
 - **The Globe Empty first in the Outliner.** *OGC3D Globe* was listed last in the `3D Tiles` collection, under
   every tileset's collection: the Outliner lists child collections before objects. It now has a collection of
   its own, named like it and kept first. A file from before is put in order at the next Start, and the ticks

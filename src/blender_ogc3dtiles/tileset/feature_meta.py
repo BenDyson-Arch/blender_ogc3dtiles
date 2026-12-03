@@ -728,7 +728,7 @@ class TilesetMetadata:
         if isinstance(doc.get("root"), dict):
             walk(doc["root"], {}, None)
         top = _entity_properties(doc.get("metadata"))
-        title = semantic_name(doc.get("metadata"))[:40] or tileset_title(doc)
+        title = semantic_name(doc.get("metadata"))[:TITLE_MAX] or tileset_title(doc)
         with self._lock:
             if title:
                 self.titles.setdefault(url, title)
@@ -746,24 +746,52 @@ class TilesetMetadata:
                 self.version += 1
 
 
-TITLE_KEYS = ("name", "title")
+TITLE_GENERIC = {"tileset", "untitled", "cloud", "root", "scene", "layer", "default", "name"}
+TITLE_MAX = 40
+
+
+def _low(d) -> dict:
+    return {str(k).lower(): v for k, v in d.items()} if isinstance(d, dict) else {}
 
 
 def tileset_title(doc) -> str:
-    """The name a tileset.json gives itself, or "": a ``name`` or ``title`` property of its tileset metadata (any
-    case), else of ``asset.extras``, else ``asset.title``. The semantic NAME is read by the caller, which knows
-    the schema. Kept short: the list entry, the root Empty and the collection are named after it."""
+    """The name a tileset.json gives itself, or "". The same rule as the 3dtiled project's ``datasetTitle``, so
+    that both name a dataset alike: the first text of 2 to 80 characters that is not a generic word
+    (TITLE_GENERIC: "tileset", "root", "scene"...), looked for in this order, keys in any case:
+
+    1. ``asset.extras``: ``name``, ``title``, ``label``, then ``builder.name`` (3dtiled's aggregate builder
+       names the tileset it writes there);
+    2. the top level: ``name``, ``title``, ``label``;
+    3. ``properties``: ``name``, ``title``;
+    4. the tileset metadata, ``metadata.properties``: ``name``, ``title``;
+    5. ``asset``: ``title``, ``name``; then ``schema.name``, and the first of ``layers``: ``name``, ``alias``;
+    6. a description: ``asset.extras.description``, then the top-level ``description``.
+
+    The semantic NAME comes before all of these: the caller reads it, since it knows the schema. Kept short
+    (TITLE_MAX): the list entry, the root Empty and the collection are named after it."""
     if not isinstance(doc, dict):
         return ""
-    asset = doc.get("asset") if isinstance(doc.get("asset"), dict) else {}
-    for d in (_entity_properties(doc.get("metadata")), asset.get("extras"), asset):
-        if not isinstance(d, dict):
+    top = _low(doc)
+    asset = _low(top.get("asset"))
+    extras = _low(asset.get("extras"))
+    builder = _low(extras.get("builder"))
+    props = _low(top.get("properties"))
+    meta = _low(_entity_properties(top.get("metadata")))
+    schema = _low(top.get("schema"))
+    layers = top.get("layers")
+    layer = _low(layers[0]) if isinstance(layers, list) and layers else {}
+    for v in (extras.get("name"), extras.get("title"), extras.get("label"), builder.get("name"),
+              top.get("name"), top.get("title"), top.get("label"),
+              props.get("name"), props.get("title"),
+              meta.get("name"), meta.get("title"),
+              asset.get("title"), asset.get("name"), schema.get("name"),
+              layer.get("name"), layer.get("alias"),
+              extras.get("description"), top.get("description")):
+        if not isinstance(v, str):
             continue
-        low = {str(k).lower(): v for k, v in d.items()}
-        for k in TITLE_KEYS:
-            v = low.get(k)
-            if isinstance(v, str) and v.strip():
-                return " ".join(v.split())[:40]
+        t = " ".join(v.split())
+        if 2 <= len(t) <= 80 and t.lower() not in TITLE_GENERIC:
+            return t[:TITLE_MAX]
     return ""
 
 
@@ -777,7 +805,8 @@ TILESET_METADATA = TilesetMetadata()
 def note_tileset_json(url, data):
     """Collect the metadata of a tileset.json. Anything else is left alone."""
     if b'"root"' not in data or (b'"metadata"' not in data and b'.json' not in data
-                                 and b'"name"' not in data and b'"title"' not in data):
+                                 and b'"name"' not in data and b'"title"' not in data
+                                 and b'"label"' not in data and b'"description"' not in data):
         return
     try:
         doc = json.loads(data)

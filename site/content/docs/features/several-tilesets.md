@@ -182,6 +182,34 @@ data and on the tool that tiled it:
 The view that selects the tiles can be another camera than the one you navigate with: see
 [Rendering](/features/rendering).
 
+## How an entry gets its name
+
+An entry is first named from its URL: the folder that holds its `tileset.json`, or `tileset 1`, `tileset 2`.
+When you press Start and its `tileset.json` has been read, the add-on looks for the name the tileset gives
+itself, and renames the entry after it. Its root Empty (`3D Tiles · <name>`) and its collection
+(`Tiles · <name>`) follow.
+
+**A name you typed is never touched.** Only an entry that still has the name made from its URL is renamed.
+An entry also keeps its name when another entry, Empty or collection already has the new one.
+
+What is read, in this order. The first text of 2 to 80 characters that is not a generic word wins
+(`tileset`, `untitled`, `cloud`, `root`, `scene`, `layer`, `default` and `name` are skipped):
+
+1. the property with the semantic `NAME` in the tileset's 3D Tiles 1.1 metadata (the schema must be inside
+   the `tileset.json`);
+2. in `asset.extras`: `name`, `title`, `label`, then `builder.name` (the name a 3dtiled aggregate gives the
+   tileset it builds);
+3. at the top level of the file: `name`, `title`, `label`;
+4. in `properties`: `name`, `title`;
+5. in the tileset metadata (`metadata.properties`): `name`, `title`;
+6. `asset.title`, `asset.name`, `schema.name`, then the first of `layers`: `name`, `alias`;
+7. a description: `asset.extras.description`, then `description`.
+
+Keys are read in any case (`Name`, `TITLE`). The name is cut at 40 characters. This is the rule the
+[3dtiled](https://github.com/Iconem/3dtiled-to-3dtiles) project uses for its own dataset titles, so the same
+file gets the same name in both. Most tilesets carry no name: the entry then keeps the one from its URL. Entries
+of other types (Cesium ion, Google, a globe, an Image Plane, an aggregate) are not renamed.
+
 ## Details
 
 - Two entries with the same name get separate collections (`... - 2`), and the entry is renamed to
