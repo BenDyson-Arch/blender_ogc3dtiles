@@ -5,9 +5,11 @@ detail, restricted to where the overlays have imagery (a ``RasterizedPolygonsTil
 their footprints) and, by default, pressed flat onto the tangent plane at the scene origin in the load thread. The
 overlay texture coordinates are computed by cesium-native before the pressing, so the imagery stays in place.
 
-The backend gets everything it needs in the entry's pseudo URL (``plane_url``): the shape, the origin and height
-the vertices are pressed to, and the rectangle the overlays without an extent of their own are limited to. A change
-of any of them changes the URL, and the stream starts again like an entry whose URL was edited.
+The backend gets everything it needs in the entry's pseudo URL (``plane_url``): the shape, the origin the vertices
+are pressed to, and the rectangle the overlays without an extent of their own are limited to. A change of any of
+them changes the URL, and the stream starts again like an entry whose URL was edited. The plane's Height is not in
+the URL: the tiles are pressed at height 0 and the root Empty's Z carries the Height (a driver), so it moves and
+animates without a reload.
 
 Nothing here imports bpy: the maths run in cesium-native's load threads and in the tests.
 """
@@ -156,7 +158,32 @@ def press_payload(payload: dict, tile_to_ecef, cfg) -> None:
         payload["normals_unit"] = True
 
 
+def height_driver_path(index: int) -> str:
+    """The scene data path a plane root's Z driver reads: the entry's Height."""
+    return f"ogc3dtiles.tilesets[{int(index)}].plane_height"
+
+
 # ── footprints ────────────────────────────────────────────────────────────────
+EXTENT_KINDS = ("GEOJSON", "TMS", "WMTS")    # overlays whose extent the add-on reads (overlay_footprints)
+
+
+def needs_area(overlays, extents=None) -> bool:
+    """Does one of a plane's enabled overlays need the entry's area: a kind with no extent the add-on can read
+    (URL templates, ion, Bing, Google, WMS, the debug colours), or one whose extent came back unknown or the whole world.
+    ``overlays``: [(uid, kind)] of the enabled ones. ``extents``: {uid: (w, s, e, n) or None} as far as known;
+    an extent not looked up yet counts as found."""
+    extents = extents or {}
+    for uid, kind in overlays:
+        if kind not in EXTENT_KINDS:
+            return True
+        if uid in extents:
+            r = extents[uid]
+            if r is None or not rect_valid(r) or is_world(r):
+                return True
+    return False
+
+
+
 def is_world(rect) -> bool:
     """A footprint that says nothing: the whole Web Mercator or geographic world (a URL template's)."""
     w, s, e, n = (float(v) for v in rect)

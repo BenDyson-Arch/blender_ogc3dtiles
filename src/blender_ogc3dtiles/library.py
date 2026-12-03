@@ -50,7 +50,7 @@ BUILTIN_OVERLAYS = (
      "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "max_level": 19},
     {"name": "Esri World Imagery", "kind": "URL",
      "url": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/"
-            "tile/{z}/{y}/{x}", "max_level": 19},
+            "tile/{z}/{y}/{x}?blankTile=false", "max_level": 19},   # 404 past its imagery, not a grey tile
     {"name": "IGN orthophotos, France (WMTS)", "kind": "WMTS", "url": "https://data.geopf.fr/wmts",
      "layer": "ORTHOIMAGERY.ORTHOPHOTOS", "style": "normal", "matrix_set": "PM",
      "image_format": "image/jpeg", "max_level": 19},

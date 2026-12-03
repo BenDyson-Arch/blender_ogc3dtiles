@@ -308,8 +308,15 @@ class OGC3D_OT_OverlayPreset(Operator):
             return {"CANCELLED"}
         import uuid
         entry = _overlay_presets[self.index]
-        ov = it.overlays.add()
-        ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
+        # the empty overlay that ticking Raster overlays added is filled rather than left over
+        blank = next((i for i, o in enumerate(it.overlays) if o.kind == "URL" and not o.url.strip()
+                      and not o.key), None)
+        if blank is not None:
+            it.overlays.move(blank, len(it.overlays) - 1)
+            ov = it.overlays[len(it.overlays) - 1]
+        else:
+            ov = it.overlays.add()
+            ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
         ov.enabled = False               # one live reload, once every field is set
         library.apply_overlay(ov, entry)
         ov.enabled = entry.get("enabled", True)

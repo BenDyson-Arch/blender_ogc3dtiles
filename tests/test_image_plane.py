@@ -172,3 +172,27 @@ def test_ground_hits_looking_down_and_at_the_horizon():
 def test_rect_of_points_across_the_antimeridian():
     assert ip.rect_of_points([(179.5, 1.0), (-179.5, -1.0)]) == pytest.approx((179.5, -1.0, -179.5, 1.0))
     assert ip.rect_of_points([(2.0, 48.0), (2.5, 48.5)]) == (2.0, 48.0, 2.5, 48.5)
+
+
+# ── Area shown only when an overlay needs it; Height as the root's Z ─────────
+def test_needs_area_for_kinds_without_extent():
+    for kind in ("URL", "ION", "BING", "GOOGLE", "WMS", "DEBUG"):
+        assert ip.needs_area([("a", kind)])
+    assert not ip.needs_area([])
+    assert not ip.needs_area([("a", "TMS"), ("b", "WMTS"), ("c", "GEOJSON")])
+
+
+def test_needs_area_when_an_extent_is_unknown_or_the_world():
+    ovs = [("a", "TMS"), ("b", "GEOJSON")]
+    assert not ip.needs_area(ovs, {"a": (2.0, 48.0, 3.0, 49.0)})          # b not looked up yet: counts as found
+    assert ip.needs_area(ovs, {"a": None})                                 # the server did not say
+    assert ip.needs_area(ovs, {"b": (-180.0, -85.0, 180.0, 85.0)})         # the whole world says nothing
+    assert ip.needs_area([("a", "TMS"), ("u", "URL")], {"a": (2.0, 48.0, 3.0, 49.0)})
+
+
+def test_height_is_not_in_the_entry_url():
+    # the entry's URL is built with height 0 (ui.plane.entry_url): only shape, origin and area restart the plane
+    a = ip.plane_url("FLAT", ORIGIN, 0.0, (2.2, 48.8, 2.4, 48.9))
+    assert ip.parse_plane_url(a)["height"] == 0.0
+    assert "z=" not in a
+    assert ip.height_driver_path(3) == "ogc3dtiles.tilesets[3].plane_height"

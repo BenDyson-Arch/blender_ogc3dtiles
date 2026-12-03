@@ -8,6 +8,26 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Image Plane: Height moves the plane with no reload.** The tiles are pressed at height 0 and Height is the
+  Z of the plane's root Empty, through a driver: it moves at once and can be keyframed. Shape and area still
+  restart the plane.
+- **Image Plane panel.** *Follow the ellipsoid* is now **Ellipsoid**. The raster overlays come before
+  clipping (also on a globe and a terrain). The area is a foldable box that only shows when an enabled overlay
+  has no extent the add-on can read (URL templates, ion, Bing, Google, WMS). No *Save to library* button on a
+  plane, and no "overlays below" lines.
+- **Ticking Raster overlays or Clipping on an empty list adds a row**: an overlay ready for its URL, a clip row
+  ready for its object. The overlay library and + fill these rows rather than adding beside them.
+- **Match Height to Terrain is an icon at the right of the height it changes**: *Height offset* in terrain
+  blending, *Height* on an Image Plane. Its name stays in the tooltip.
+- **Clipping box: the mode comes first**, then the two switches. *Slower: Also cut in solid view/exports* is
+  now *Also cut in Solid view and exports*. Measured over Rome (Google 3D Tiles, a clip box, 258 tiles, 3 runs
+  each, alternated, twice): loads in 5.7 s with it, 5.3 to 5.5 s without; redraws 1.6 to 4.7 ms longer.
+- **Type icons** in the entry's *Type* menu: globe, terrain, 3D Tiles, aggregate, Cesium ion.
+- **Empty list hint on one line**, with the + and bookmark icons.
+- **Esri World Imagery preset asks for `blankTile=false`.** Past its imagery Esri answers 404 instead of a
+  grey "Map data not yet available" tile. cesium-native then shows the coarser tile above, enlarged: over the
+  open ocean the plane shows Esri's ocean, not holes.
+
 - **Shared geometry nodes no longer slow a stream.** With the option on, every tile was a new object, and its
   modifier was put first in the stack by an operator that took 15 to 45 ms per tile. These tiles now come from
   the tile pool, and the modifier is moved directly. Google 3D Tiles over Rome with the noise demo, 40 s: 1,470

@@ -434,12 +434,31 @@ class OGC3D_OT_OverlayAdd(Operator):
         props = context.scene.ogc3dtiles
         if not (0 <= props.active_tileset < len(props.tilesets)):
             return {"CANCELLED"}
-        it = props.tilesets[props.active_tileset]
-        ov = it.overlays.add()
-        ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
-        ov.name = f"overlay {len(it.overlays)}"
-        it.active_overlay = len(it.overlays) - 1
+        new_overlay(props.tilesets[props.active_tileset])
         return {"FINISHED"}
+
+
+def new_overlay(it):
+    """An empty overlay at the end of an entry's list, made the active one."""
+    ov = it.overlays.add()
+    ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
+    ov.name = f"overlay {len(it.overlays)}"
+    it.active_overlay = len(it.overlays) - 1
+    return ov
+
+
+def add_first_row(it, coll: str) -> None:
+    """Raster overlays or Clipping ticked on an entry whose list is empty: one empty row to fill
+    (props._first_row_later)."""
+    if coll == "overlays":
+        new_overlay(it)
+    elif coll == "clip_polygons":
+        it.clip_polygons.add()
+        it.active_clip = len(it.clip_polygons) - 1
+    for w in bpy.context.window_manager.windows:     # the sidebar shows the new row now, not on the next hover
+        for a in w.screen.areas:
+            if a.type == "VIEW_3D":
+                a.tag_redraw()
 
 
 class OGC3D_OT_OverlayRemove(Operator):
@@ -897,14 +916,21 @@ class OGC3D_OT_ClipAdd(Operator):
         sel = [o for o in context.selected_objects
                if o.type in {"MESH", "CURVE"} and "tile_url" not in o and o not in have]
         from .. import clipping
+        blanks = [cp for cp in it.clip_polygons if cp.obj is None]    # rows waiting for an object: filled first
         for o in sel or [None]:
-            cp = it.clip_polygons.add()
+            if o is not None and blanks:
+                cp = blanks.pop(0)
+            elif o is None and blanks:
+                continue                                 # nothing selected and an empty row already there
+            else:
+                cp = it.clip_polygons.add()
             if o is not None:
                 cp.obj = o
                 if o.type == "MESH" and clipping.looks_like_box(len(o.data.vertices),
                                                                  len(o.data.polygons)):
                     cp.shape = "BOX"
-        it.active_clip = len(it.clip_polygons) - 1
+        it.active_clip = next((i for i, cp in enumerate(it.clip_polygons) if cp.obj is None),
+                              len(it.clip_polygons) - 1)
         it.use_clipping = True
         clip_mark_dirty(context.scene, it)
         return {"FINISHED"}
@@ -1100,6 +1126,11 @@ def _start_stream(scene, props, st, choice, cache) -> None:
             root[PLANE_PROP] = 1
         else:
             del root[PLANE_PROP]
+    try:                                             # an Image Plane's Height: a driver on its root's Z
+        from . import plane as _plane
+        _plane.sync_height_of(scene, props, st)
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] Image Plane height: {e}")
 
     if isinstance(backend, PythonBackend):
         if st["url"] == GLOBE_URL:
@@ -1610,6 +1641,9 @@ class OGC3D_OT_MatchHeights(Operator):
             return {"CANCELLED"}
         it = props.tilesets[props.active_tileset]
         on_terrain = it.use_blend or blend.is_background(it, _state["streams"].get(it.uid))
+        st = _state["streams"].get(it.uid) if it.uid else None
+        root = bpy.data.objects.get(st.get("root_obj") or "") if st is not None and it.kind == "PLANE" else None
+        basis = root.matrix_basis.copy() if root is not None else None
         try:
             moved = (height_match.match(props, _state["streams"], terrain=it) if on_terrain
                      else height_match.match(props, _state["streams"], datasets=[it]))
@@ -1619,6 +1653,11 @@ class OGC3D_OT_MatchHeights(Operator):
         if not moved:
             self.report({"WARNING"}, "No tile of a dataset is shown: Start streaming and wait for the tiles")
             return {"CANCELLED"}
+        if root is not None:                         # an Image Plane: its Height (the root's Z driver) takes the move
+            root.matrix_basis = basis
+            dz = next((d for _n, d in moved if d is not None), None)
+            if dz is not None:
+                it.plane_height += dz
         _state["height_match"] = [(n, dz) for n, dz in moved]
         done = [(n, dz) for n, dz in moved if dz is not None]
         text = "; ".join(f"{n[:24]}: {dz:+.1f} m" for n, dz in done[:6])
@@ -3077,17 +3116,22 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
             if it.show_properties:
                 _draw_properties(b, it, st)
             # per tileset, each in its own box so they read as things to switch on
-            b = layout.box()
-            body = _fold_header(b, it, "use_clipping", "show_clipping",
-                                f"Clipping ({len(it.clip_polygons)})" if it.clip_polygons else "Clipping",
-                                "SHADING_BBOX")
-            if body is not None:
-                _draw_clipping(body, it, st, props)
-            b = layout.box()            # raster overlays draped on this tileset (cesium-native backend)
-            body = _fold_header(b, it, "use_overlays", "show_overlays",
-                                f"Raster overlays ({len(it.overlays)})" if it.overlays else "Raster overlays", "TEXTURE")
-            if body is not None:
-                _draw_overlays(body, it, st)
+            # imagery first on what is only there to carry it (a plane, a globe, a terrain)
+            for box in (("overlays", "clipping") if it.kind in ("PLANE", "GLOBE", "TERRAIN")
+                        else ("clipping", "overlays")):
+                b = layout.box()
+                if box == "clipping":
+                    body = _fold_header(b, it, "use_clipping", "show_clipping",
+                                        f"Clipping ({len(it.clip_polygons)})" if it.clip_polygons else "Clipping",
+                                        "SHADING_BBOX")
+                    if body is not None:
+                        _draw_clipping(body, it, st, props)
+                else:                   # raster overlays draped on this tileset (cesium-native backend)
+                    body = _fold_header(b, it, "use_overlays", "show_overlays",
+                                        f"Raster overlays ({len(it.overlays)})" if it.overlays else "Raster overlays",
+                                        "TEXTURE")
+                    if body is not None:
+                        _draw_overlays(body, it, st)
             body = _fold_header(layout.box(), it, "use_color", "show_color", "Color correction", "FCURVE")
             if body is not None:
                 _draw_color(body, it, st, props)
@@ -3121,9 +3165,12 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
                 if host is not None:
                     layout.label(text=f"Blends into {host.name[:32]}", icon="MOD_OCEAN")
         elif not props.tilesets:           # nothing to set up yet: say how to add an entry
-            col = layout.column(align=True)
-            col.label(text="Add a tileset first:", icon="ERROR")
-            col.label(text="+ for a URL, or the bookmark for the library", icon="BLANK1")
+            row = layout.row(align=True)                 # the two buttons' own icons, inline
+            row.alignment = "LEFT"
+            row.label(text="Add a tileset first:", icon="ERROR")
+            row.label(text="", icon="ADD")
+            row.label(text="or")
+            row.label(text="", icon="BOOKMARKS")
         else:
             layout.label(text="Select an entry of the list", icon="INFO")
 
@@ -3132,11 +3179,10 @@ def _draw_properties(b, it, st) -> None:
     """What the tileset is: its type and address, its own Max SSE, its root."""
     b.prop(it, "kind", text="Type")
     if it.kind == "GLOBE":
-        b.label(text="Bare WGS84 ellipsoid: add raster overlays below", icon="WORLD")
-    elif it.kind == "PLANE":
+        pass                                         # a bare WGS84 ellipsoid: nothing to set but its overlays
+    elif it.kind == "PLANE":                         # (what users save is its overlays: no Save to Library)
         from .plane import draw
         draw(b, it, st)
-        b.operator("ogc3dtiles.library_save", icon="BOOKMARKS")
     elif it.kind == "AGGREGATE":
         row = b.row(align=True)
         row.prop(it, "url", text="Set")
@@ -3174,7 +3220,8 @@ def _draw_properties(b, it, st) -> None:
             b.label(text=st["error"][:60], icon="ERROR")
     from .. import blend
     background = blend.is_background(it, st)
-    if st is not None and st.get("backend") is not None and not background and not it.use_blend:
+    if st is not None and st.get("backend") is not None and not background and not it.use_blend \
+            and it.kind != "PLANE":                  # (a plane's button is next to its Height)
         b.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR")
 
 
@@ -3315,9 +3362,12 @@ def _draw_blend(b, it, st, props) -> None:
     sub.active = props.blend_keep_below
     sub.prop(props, "blend_below_margin", text="")
     root = bpy.data.objects.get(st["root_obj"] or "") if st is not None else None
-    if root is not None:
-        b.prop(root, "location", index=2, text="Height offset")
-    b.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR", text="Match Dataset Heights to Terrain")
+    if root is not None:                             # the button by the height it changes, its name in the tooltip
+        row = b.row(align=True)
+        row.prop(root, "location", index=2, text="Height offset")
+        row.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR", text="")
+    else:
+        b.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR", text="Match Dataset Heights to Terrain")
     if not it.use_blend:
         b.label(text="Tick it to fade datasets into it", icon="INFO")
     elif st is None:
@@ -3329,6 +3379,12 @@ def _draw_blend(b, it, st, props) -> None:
 
 
 def _draw_clipping(b, it, st, props) -> None:
+    row = b.row(align=True)             # the mode first, then the two switches
+    row.prop(it, "clip_mode", text="")
+    from .. import clip_nodes
+    volumes = clip_nodes._current_volumes(it.uid) if it.uid else None
+    _group_button(row, volumes.name if volumes is not None else "")
+    b.prop(it, "clip_geometry")
     row = b.row(align=True)             # every tileset: the viewport's Alt+B region, in the materials too
     row.prop(props, "clip_materials", text="Clip to viewport region (Alt+B)")
     _group_button(row, "OGC3D Clip")
@@ -3337,12 +3393,6 @@ def _draw_clipping(b, it, st, props) -> None:
         r3d, _ = find_view3d()
         if r3d is not None and r3d.use_clip_planes:
             b.label(text="Region active (Alt+B clears it)", icon="MOD_BOOLEAN")
-    row = b.row(align=True)
-    row.prop(it, "clip_mode", text="")
-    from .. import clip_nodes
-    volumes = clip_nodes._current_volumes(it.uid) if it.uid else None
-    _group_button(row, volumes.name if volumes is not None else "")
-    b.prop(it, "clip_geometry")
     row = b.row()
     row.template_list("OGC3D_UL_ClipPolygons", "", it, "clip_polygons", it, "active_clip", rows=2)
     col = row.column(align=True)

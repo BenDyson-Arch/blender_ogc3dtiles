@@ -455,24 +455,32 @@ class OverlayItem(PropertyGroup):
 
 
 TILESET_KINDS = [
-    ("TILESET", "3D Tiles", "tileset.json URL or local path", "NONE", 0),
-    ("ION", "Cesium ion", "Cesium ion asset (asset id + access token; needs the cesium-native backend)", "NONE", 1),
+    ("TILESET", "3D Tiles", "tileset.json URL or local path", "MOD_ARRAY", 0),
+    ("ION", "Cesium ion", "Cesium ion asset (asset id + access token; needs the cesium-native backend)",
+     "URL", 1),
     ("GLOBE", "WGS84 globe", "cesium-native's procedural ellipsoid: a bare globe to drape raster "
-     "overlays on (needs the cesium-native backend)", "NONE", 2),
+     "overlays on (needs the cesium-native backend)", "WORLD", 2),
     ("TERRAIN", "Quantized-mesh terrain", "layer.json URL of a quantized-mesh server, streamed like a "
-     "tileset (needs the cesium-native backend). For Cesium World Terrain, use a Cesium ion entry", "NONE", 3),
+     "tileset (needs the cesium-native backend). For Cesium World Terrain, use a Cesium ion entry",
+     "RNDCURVE", 3),
     ("AGGREGATE", "3dtiled aggregate", "Many datasets as one tileset of tilesets, built by a 3dtiled server: "
-     "the name of a set the server knows, or a manifest file (a list of datasets) that is sent to it on Start", "NONE", 4),
+     "the name of a set the server knows, or a manifest file (a list of datasets) that is sent to it on Start",
+     "GEOMETRY_NODES", 4),
     ("PLANE", "Image Plane", "A surface that only carries its raster overlays: a georeferenced map or an "
-     "orthophoto, see-through where they have no imagery, flat on the scene's ground or following the ellipsoid "
+     "orthophoto, see-through where they have no imagery, flat on the scene's ground or on the ellipsoid "
      "(needs the cesium-native backend)", "IMAGE_REFERENCE", 5),
 ]
 PLANE_SHAPES = [
     ("FLAT", "Flat", "On the plane tangent to the Earth at the scene origin: the plane lies on Blender's ground, "
-     "at the height below"),
-    ("CURVED", "Follow the ellipsoid", "Follows the WGS84 ellipsoid, raised to the origin's height plus the height "
-     "below, so that it meets the flat plane at the scene origin"),
+     "raised by the Height below"),
+    ("CURVED", "Ellipsoid", "Follows the WGS84 ellipsoid, raised to the origin's height so that it meets the flat "
+     "plane at the scene origin, then by the Height below"),
 ]
+
+
+def _on_plane_height(self, context):
+    from ..ui.plane import height_live
+    height_live(self)
 
 
 def _on_relation_lines(self, context):
@@ -492,8 +500,29 @@ def _on_clip_edit(self, context):
     clip_mark_dirty(context.scene, self)
 
 
+def _first_row_later(item, use: str, coll: str) -> None:
+    """Ticking a box whose list is empty adds a first row, ready to fill (an overlay to type the URL of, a clip
+    volume to pick the object of). Looked at once the current operation is over: a library entry or a pasted
+    setup ticks the box before it fills the list, and gets no extra row."""
+    if not getattr(item, use) or len(getattr(item, coll)):
+        return
+    scene, path = item.id_data, item.path_from_id()
+
+    def later():
+        try:
+            it = scene.path_resolve(path)
+        except (ReferenceError, ValueError):
+            return None
+        if getattr(it, use) and not len(getattr(it, coll)):
+            from ..ui import add_first_row
+            add_first_row(it, coll)
+        return None
+    bpy.app.timers.register(later, first_interval=0.0)
+
+
 def _on_use_clipping(self, context):
     _unfold(self, "use_clipping", "show_clipping")
+    _first_row_later(self, "use_clipping", "clip_polygons")
     _on_clip_edit(self, context)
 
 
@@ -611,6 +640,7 @@ def _on_item_kind(self, context):
 
 def _on_item_use_overlays(self, context):
     _unfold(self, "use_overlays", "show_overlays")
+    _first_row_later(self, "use_overlays", "overlays")
     from ..ui import overlays_live_toggle
     overlays_live_toggle(context.scene, self)
 
@@ -760,23 +790,26 @@ class TilesetItem(PropertyGroup):
                     "3D Tiles under a photogrammetry mesh, for one. Every other tileset of the list",
         items=_color_ref_items, get=_color_ref_get, set=_color_ref_set, options={'SKIP_SAVE'})
     clip_geometry: BoolProperty(
-        name="Slower: Also cut in solid view/exports",
+        name="Also cut in Solid view and exports",
         description="Also delete the mesh faces that are entirely cut (Geometry Nodes), so "
                     "Solid view, snapping and exports see the cut. Faces across the boundary "
-                    "stay whole outside the Material and Rendered views. Costs some viewport "
-                    "time per tile",
+                    "stay whole outside the Material and Rendered views. Costs a little: over Rome, "
+                    "loads about 5% longer and redraws 2 to 5 ms longer",
         default=True, update=_on_clip_edit)
     clip_polygons: CollectionProperty(type=ClipPolygonItem)
     active_clip: IntProperty(default=0)
-    # Image Plane (image_plane): a change restarts the plane's stream (its pseudo URL changes)
+    # Image Plane (image_plane): a change of shape or area restarts the plane's stream (its pseudo URL changes);
+    # the Height is the root Empty's Z (a driver), so it moves the plane live and can be animated
     plane_shape: EnumProperty(name="Shape", items=PLANE_SHAPES, default="FLAT")
     plane_height: FloatProperty(
-        name="Height", description="Image Plane: metres above the scene origin's height (Blender's z of the flat "
-                                   "plane). Restarts the plane", default=0.0, unit="LENGTH", precision=2)
+        name="Height", description="Image Plane: metres above the scene origin's height (Blender's Z of the flat "
+                                   "plane). Moves the plane live, with no reload: it can be keyframed",
+        default=0.0, unit="LENGTH", precision=2, update=_on_plane_height)
+    show_plane_area: BoolProperty(name="Show", description="Unfold the Image Plane's area", default=True)
     plane_west: FloatProperty(
         name="West", description="Image Plane: west edge of the area, degrees. The overlays without an extent of "
-                                 "their own (URL templates, ion, Bing, Google) are limited to the area; with no "
-                                 "area they cover the world", default=0.0, min=-180.0, max=180.0, precision=6)
+                                 "their own (URL templates, ion, Bing, Google, WMS) are limited to the area; "
+                                 "with no area they cover the world", default=0.0, min=-180.0, max=180.0, precision=6)
     plane_south: FloatProperty(name="South", description="Image Plane: south edge of the area, degrees",
                                default=0.0, min=-90.0, max=90.0, precision=6)
     plane_east: FloatProperty(name="East", description="Image Plane: east edge of the area, degrees (less than "

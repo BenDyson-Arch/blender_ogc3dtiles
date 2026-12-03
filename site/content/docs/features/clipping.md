@@ -15,7 +15,11 @@ on meshes, point clouds and Gaussian splats.
 
 1. Draw the shape: a Circle or Plane mesh, a polyline or a closed curve in Top view for an outline,
    or a Cube for a box.
-2. Select it, select the tileset in the list, tick **Clipping** and press **+**.
+2. Select it, select the tileset in the list, tick **Clipping** and press **+**. Ticking *Clipping* on an
+   entry with no clip object adds an empty row: pick the object in it, or press **+**, which fills it.
+
+In the box the mode comes first, then the two switches (*Also cut in Solid view and exports*, *Clip to
+viewport region*), then the list.
 
 Each object is one of:
 
@@ -41,15 +45,16 @@ mode is close to instant.
 ## Solid view and exports
 
 On mesh tiles the cut is made in the material, which Solid view, snapping and exports do not see.
-**Slower: Also cut in solid view/exports** (on by default) also deletes the faces that are entirely
-cut. Faces across the boundary stay whole outside Material Preview and Rendered. Untick it if
-dragging a box gets slow on a large scene. Point clouds and splats always lose the cut points for
-real.
+**Also cut in Solid view and exports** (on by default) also deletes the faces that are entirely
+cut. Faces across the boundary stay whole outside Material Preview and Rendered. It costs a little:
+Google 3D Tiles over Rome cut by a box (258 tiles, Material Preview) loaded in 5.7 s with it and 5.3 to
+5.5 s without (medians of 3 runs, twice), and a redraw took 1.6 to 4.7 ms longer. Untick it if dragging a
+box gets slow on a large scene. Point clouds and splats always lose the cut points for real.
 
 ## Viewport region (Alt+B)
 
 Blender's clipping region (Alt+B) only cuts in Solid and Wireframe shading; EEVEE ignores it.
-**Clip to viewport region**, the first row of a tileset's *Clipping* box, makes Material Preview and
+**Clip to viewport region**, the third row of a tileset's *Clipping* box, makes Material Preview and
 Rendered honour it too. It is one setting for every tileset, whichever tileset's box you tick it in. Drag a region with Alt+B to clip, press Alt+B again to clear. It is on by default.
 
 The region comes from the largest 3D viewport, and F12 renders use the region that viewport last had.
