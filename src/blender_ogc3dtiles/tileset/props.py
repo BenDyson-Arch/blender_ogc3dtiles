@@ -470,15 +470,13 @@ class OverlayItem(PropertyGroup):
     alpha: FloatProperty(name="Opacity", description="Blend over the tile textures (live)",
                          default=1.0, min=0.0, max=1.0, update=_on_overlay_alpha)
     # GeoJSON: how cesium-native draws the features into imagery (its VectorStyle). Restarts the overlay
-    fill_color: FloatVectorProperty(
-        name="Fill", description="GeoJSON: colour and opacity of the polygons", subtype="COLOR_GAMMA", size=4,
-        min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
-    line_color: FloatVectorProperty(
-        name="Line", description="GeoJSON: colour and opacity of the lines", subtype="COLOR_GAMMA", size=4,
+    geojson_color: FloatVectorProperty(
+        name="Colour", description="GeoJSON: colour and opacity of the features: polygons are filled with it, "
+                                   "lines drawn with it", subtype="COLOR_GAMMA", size=4,
         min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
     line_width: FloatProperty(
-        name="Line width", description="GeoJSON: width of the lines on the ground, in metres",
-        default=4.0, min=0.0, soft_max=100.0, unit="LENGTH", update=_on_overlay_edit)
+        name="Line width (m)", description="GeoJSON: width of the lines on the ground, in metres",
+        default=4.0, min=0.0, soft_max=100.0, update=_on_overlay_edit)
     uid: StringProperty(default="", options={'HIDDEN'})
 
 

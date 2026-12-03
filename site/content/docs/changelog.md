@@ -17,8 +17,8 @@ main branch and not in a release zip yet.
   tile from two properties of the tile object. The frozen copies are new objects without them, so each tile
   showed one texel stretched over it. Freeze now writes these values into each frozen material. It fixes
   overlays on frozen 3D Tiles too.
-- **GeoJSON overlay colours and line width.** A GeoJSON overlay has **Fill** and **Line** colours (with their
-  opacity) and a line **Width** in metres, instead of white and 4 m. Changing them restarts the overlay. They
+- **GeoJSON overlay colour and line width.** A GeoJSON overlay has a **Colour** (with its opacity), for its
+  polygons and lines alike, and a **Line width (m)** in metres, instead of white and 4 m. Changing them restarts the overlay. They
   are saved in the .blend and in libraries.
 - **Raster overlays box: an Opacity for all the overlays.** It multiplies each overlay's own Opacity, live.
   *Raster detail px* moved just above the list.

@@ -39,7 +39,7 @@ ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse"
                "plane_shape", "plane_height", "plane_west", "plane_south", "plane_east", "plane_north")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
                   "image_format", "min_level", "max_level", "enabled", "alpha", "water",
-                  "fill_color", "line_color", "line_width")
+                  "geojson_color", "line_width")
 SCATTER_CLASS_FIELDS = ("name", "enabled", "color", "tolerance", "density", "max_per_tile", "size", "align")
 # entries saved with one scatter colour per overlay (before classes): their keys, as class fields
 _OLD_SCATTER = {"scatter_color": "color", "scatter_tolerance": "tolerance", "scatter_density": "density",

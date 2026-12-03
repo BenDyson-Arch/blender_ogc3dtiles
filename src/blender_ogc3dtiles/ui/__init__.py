@@ -359,8 +359,7 @@ def _overlay_specs(item, only=None) -> list:
                       "max_level": ov.max_level,
                       "detail_px": item.overlay_detail_px})
         if ov.kind == "GEOJSON":                    # how cesium-native draws the features (VectorStyle)
-            specs[-1].update(fill=tuple(float(v) for v in ov.fill_color),
-                             line=tuple(float(v) for v in ov.line_color), line_m=float(ov.line_width))
+            specs[-1].update(color=tuple(float(v) for v in ov.geojson_color), line_m=float(ov.line_width))
         if getattr(item, "kind", "") == "PLANE":    # an Image Plane: the overlay's footprint is wanted
             specs[-1]["plane"] = True
     return specs
@@ -3295,10 +3294,8 @@ def _draw_overlays(b, it, st) -> None:
         if ov.kind == "GEOJSON":
             ob.prop(ov, "url", text="File or URL")
             r = ob.row(align=True)
-            r.prop(ov, "fill_color", text="Fill")
-            r = ob.row(align=True)
-            r.prop(ov, "line_color", text="Line")
-            r.prop(ov, "line_width", text="Width")
+            r.prop(ov, "geojson_color", text="Colour")
+            r.prop(ov, "line_width", text="Line width (m)")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
         if ov.kind in ("ION", "BING", "GOOGLE"):

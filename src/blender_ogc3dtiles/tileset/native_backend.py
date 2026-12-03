@@ -680,31 +680,30 @@ def _geojson_bytes(src: str) -> bytes:
 
 
 def geojson_style(spec) -> dict:
-    """The colours (8-bit RGBA, as the user picked them) and line width (metres) a GeoJSON overlay draws its
-    features with: white and 4 m unless the spec says otherwise."""
+    """The colour (8-bit RGBA, as the user picked it) and line width (metres) a GeoJSON overlay draws its
+    features with, polygons and lines alike: white and 4 m unless the spec says otherwise."""
     def rgba(v):
         v = tuple(v) if v is not None else (1.0, 1.0, 1.0, 1.0)
         v = (tuple(v) + (1.0,))[:4] if len(v) == 3 else v[:4]
         return tuple(int(round(min(max(float(c), 0.0), 1.0) * 255)) for c in v)
-    return {"fill": rgba(spec.get("fill")), "line": rgba(spec.get("line")),
-            "line_m": max(float(spec.get("line_m", 4.0)), 0.0)}
+    return {"color": rgba(spec.get("color")), "line_m": max(float(spec.get("line_m", 4.0)), 0.0)}
 
 
 def _vector_style(cs, spec):
-    """cesium-native's VectorStyle of a GeoJSON overlay (geojson_style): polygons filled with the fill colour,
-    lines drawn with the line colour, their width in metres on the ground. Each part is read, changed and set
+    """cesium-native's VectorStyle of a GeoJSON overlay (geojson_style): polygons filled and lines drawn with
+    one colour, the lines' width in metres on the ground. Each part is read, changed and set
     back: the binding's members may be copies."""
     vd = cs.vector_data
     st = geojson_style(spec)
-    style = vd.VectorStyle(cs.utility.Color(*st["fill"]))
+    style = vd.VectorStyle(cs.utility.Color(*st["color"]))
     line = style.line
-    line.color = cs.utility.Color(*st["line"])
+    line.color = cs.utility.Color(*st["color"])
     line.width = st["line_m"]
     line.width_mode = vd.LineWidthMode.METERS
     style.line = line
     poly = style.polygon
     fill = poly.fill if poly.fill is not None else vd.ColorStyle()
-    fill.color = cs.utility.Color(*st["fill"])
+    fill.color = cs.utility.Color(*st["color"])
     poly.fill = fill
     style.polygon = poly
     return style

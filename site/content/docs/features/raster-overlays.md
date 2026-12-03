@@ -115,8 +115,8 @@ https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/Imag
 
 An overlay of type **GeoJSON** takes a GeoJSON file or URL and has cesium-native draw it into imagery
 (`GeoJsonDocumentRasterOverlay`): polygons filled, lines drawn a few metres wide, transparent elsewhere.
-**Fill** and **Line** set the colour and opacity of each (white by default), **Width** the width of the lines
-on the ground in metres (4 by default). Changing them restarts the overlay. They are saved in the .blend and in
+**Colour** sets the colour and opacity of both, the polygons and the lines (white by default). **Line width
+(m)** is the width of the lines on the ground, in metres (4 by default). Changing them restarts the overlay. They are saved in the .blend and in
 libraries. Its alpha is a clean mask, sharp at any distance, for:
 
 - **Water** (an experiment, with no control in the sidebar yet: set `overlay.water = True` from Python). Every tile the overlay reaches gets the shared group
@@ -202,10 +202,10 @@ holes.
   without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
   the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
   orthophotos, which include the overseas territories) gives way to the area, and the Area box shows.
-- A GeoJSON overlay on a plane draws its features with its own colours: a red, half-transparent fill and blue
-  lines 15 m wide over the map, for instance.
+- A GeoJSON overlay on a plane draws its features in its own colour: red at half opacity over the map, lines
+  15 m wide, for instance.
 
-  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons filled red at half opacity, two lines in blue, 15 m wide](/img/image_plane_geojson_styled.jpg)
+  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons and two lines in red at half opacity, the lines 15 m wide](/img/image_plane_geojson_styled.jpg)
 
 - A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
   is revealed as the box slides over it.

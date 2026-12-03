@@ -84,8 +84,9 @@ def test_an_overlay_slot_keeps_its_place_on_the_tile_object():
 
 def test_geojson_style_defaults_and_values():
     from blender_ogc3dtiles.tileset.native_backend import geojson_style
-    assert geojson_style({}) == {"fill": (255, 255, 255, 255), "line": (255, 255, 255, 255), "line_m": 4.0}
-    st = geojson_style({"fill": (0.0, 0.5, 1.0, 0.25), "line": (1.0, 0.0, 0.0), "line_m": 12.5})
-    assert st["fill"] == (0, 128, 255, 64) and st["line"] == (255, 0, 0, 255) and st["line_m"] == 12.5
-    assert geojson_style({"fill": (2.0, -1.0, 0.0, 1.0), "line_m": -3})["fill"][:2] == (255, 0)
+    assert geojson_style({}) == {"color": (255, 255, 255, 255), "line_m": 4.0}
+    st = geojson_style({"color": (0.0, 0.5, 1.0, 0.25), "line_m": 12.5})
+    assert st == {"color": (0, 128, 255, 64), "line_m": 12.5}
+    assert geojson_style({"color": (1.0, 0.0, 0.0)})["color"] == (255, 0, 0, 255)
+    assert geojson_style({"color": (2.0, -1.0, 0.0, 1.0)})["color"][:2] == (255, 0)
     assert geojson_style({"line_m": -3})["line_m"] == 0.0

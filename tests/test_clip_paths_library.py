@@ -505,7 +505,7 @@ def test_the_python_box_excluder_reads_the_tiles_half_axes_as_the_binding_gives_
 
 
 def test_geojson_style_fields_and_presets_in_the_library():
-    assert {"fill_color", "line_color", "line_width"} <= set(library.OVERLAY_FIELDS)
+    assert {"geojson_color", "line_width"} <= set(library.OVERLAY_FIELDS)
     assert "overlay_opacity" in library.ITEM_FIELDS
     names = {e["name"]: e for e in library.BUILTIN_OVERLAYS}
     ne = names["Natural Earth II (TMS)"]
