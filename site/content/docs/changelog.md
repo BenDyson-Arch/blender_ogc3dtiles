@@ -13,7 +13,8 @@ main branch and not in a release zip yet.
   panel says so and names the trade: a bigger cache keeps them, for more memory (RAM, not the graphics card)
   and slower updates. The default stays at 512 MB: at 1,024 MB a turning view over Rome still unloads as many
   tiles, Blender's update is a third to a half longer and Blender takes 1.1 GB more. See
-  [Performance](/dev/performance#round-9).
+  [Performance](/dev/performance#round-9). The first time it shows for a stream, the *Cache* section opens by
+  itself, and its header keeps a warning icon while the hint holds; closed again, it stays closed.
 - **The coarser mesh of globe and Image Plane tiles is a preference.** *Globe and Image Plane tiles on a coarser
   mesh* (Preferences > the add-on > Developer, on by default). Measured with and without: the same on a plane;
   on a bare globe a view is complete about half a second later with it, and Blender's update after each step

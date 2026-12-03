@@ -400,7 +400,8 @@ const P04cOneTile: Page = () => (
   </Frame>
 );
 
-const BuildTable = ({ head, rows }: { head: string[]; rows: string[][] }) => (
+// total: the last row is a sum (bold); off for a table whose rows are all alike
+const BuildTable = ({ head, rows, total = true }: { head: string[]; rows: string[][]; total?: boolean }) => (
   <div style={{ display: 'grid', gridTemplateColumns: `440px repeat(${head.length - 1}, 1fr)`, fontSize: 25, lineHeight: 1.3 }}>
     {head.map((h, i) => (
       <div key={`h${i}`} style={{ padding: '10px 0', color: ink.muted, fontSize: 21, textAlign: i ? 'right' : 'left' }}>{h}</div>
@@ -414,8 +415,8 @@ const BuildTable = ({ head, rows }: { head: string[]; rows: string[][] }) => (
             borderTop: `1px solid ${ink.rule}`,
             textAlign: i ? 'right' : 'left',
             fontFamily: i ? font.mono : undefined,
-            fontWeight: j === rows.length - 1 ? 600 : i === 0 ? 500 : 400,
-            color: j === rows.length - 1 ? ink.text : ink.soft,
+            fontWeight: total && j === rows.length - 1 ? 600 : i === 0 ? 500 : 400,
+            color: total && j === rows.length - 1 ? ink.text : ink.soft,
           }}
         >
           {c}
@@ -514,6 +515,7 @@ const P06bConvert: Page = () => (
             ['JPEG or PNG: the file itself, packed', '0.67 ms', '0.007 ms'],
             ['Decoded pixels (KTX2, overlays): a TIFF header', '0.06 ms', '0.03 ms'],
           ]}
+          total={false}
         />
       }
       right={

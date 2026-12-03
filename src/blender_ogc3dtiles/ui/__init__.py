@@ -2781,6 +2781,8 @@ def _tick_native(scene, props, st, now) -> bool:
     if freed_now or st.get("unload_times"):         # for the hint under the cache setting (budget.cache_too_small)
         from ..tileset.budget import note_unloads
         note_unloads(st.setdefault("unload_times", []), now, len(freed_now))
+        if not st.get("cache_hint_shown"):
+            _open_cache_on_hint(props, st, now)
     for key in freed_now:
         # a tile freed and loaded again in the same update is rebuilt (inside
         # backend.tick) before we get here: this free is for the object that
@@ -3574,8 +3576,13 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 row.prop(props, "tile_bounds_color", text="")
             row.prop(props, "tile_bounds_width", text="Width")
             row.prop(props, "tile_bounds_depth", text="", icon="HIDE_ON")
-        sub_h, sub = layout.panel("ogc3d_lod_cache", default_closed=True)
-        sub_h.label(text="Cache")
+        n_out = 0 if _python_backend_in_use(context) else _cache_hint(props)
+        wm = context.window_manager
+        if hasattr(wm, "ogc3d_lod_cache_open"):      # open state on a property: the hint can open it
+            sub_h, sub = layout.panel_prop(wm, "ogc3d_lod_cache_open")
+        else:
+            sub_h, sub = layout.panel("ogc3d_lod_cache", default_closed=True)
+        sub_h.label(text="Cache", icon="ERROR" if n_out else "NONE")
         if sub:
             if _python_backend_in_use(context):     # the pure Python traversal only
                 sub.prop(props, "max_loaded_tiles", text="Max Tiles / tileset")
@@ -3586,7 +3593,6 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 sub.prop(props, "load_distance", text="Max Distance m")
             else:
                 sub.prop(props, "native_cache_mb", text="cesium-native cache MB")
-                n_out = _cache_hint(props)
                 if n_out:
                     col = sub.column(align=True)
                     col.label(text=f"Cache full: {n_out} tiles unloaded in 10 s", icon="INFO")
@@ -3619,6 +3625,20 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
         st_h.label(text="Statistics")
         if st_b:
             _draw_stats(st_b)
+
+
+def _open_cache_on_hint(props, st, now) -> None:
+    """The first time a stream's cache is found too small, its sub-panel opens to show the hint, once per stream:
+    closed again, it stays closed (its header keeps a warning icon while the hint holds)."""
+    from ..tileset.budget import cache_too_small
+    used = (st.get("stats") or {}).get("bytes") or 0
+    if not cache_too_small(used, st.get("cache_mb", props.native_cache_mb), st.get("unload_times") or [], now):
+        return
+    st["cache_hint_shown"] = True
+    try:
+        bpy.context.window_manager.ogc3d_lod_cache_open = True
+    except (AttributeError, TypeError):
+        pass
 
 
 def _cache_hint(props) -> int:
@@ -4333,6 +4353,9 @@ def register():
         bpy.utils.register_class(cls)
     from . import extras
     extras.register()
+    bpy.types.WindowManager.ogc3d_lod_cache_open = bpy.props.BoolProperty(
+        name="Cache", default=False, options={"SKIP_SAVE"},
+        description="Open the Cache section (it opens by itself when the cesium-native cache is too small)")
     if not bpy.app.background and not bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.register(_eye_tick, first_interval=1.0, persistent=True)
     if _clip_depsgraph_watch not in bpy.app.handlers.depsgraph_update_post:
@@ -4352,6 +4375,8 @@ def register():
 
 
 def unregister():
+    if hasattr(bpy.types.WindowManager, "ogc3d_lod_cache_open"):
+        del bpy.types.WindowManager.ogc3d_lod_cache_open
     if bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.unregister(_eye_tick)
     if _clip_depsgraph_watch in bpy.app.handlers.depsgraph_update_post:
