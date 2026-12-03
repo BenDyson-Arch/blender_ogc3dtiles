@@ -8,6 +8,24 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A tile's build: its last numpy calls moved to the load threads.** A numpy call on an array of some size
+  releases Python's lock, and Blender's main thread then waits for a load thread to give it back: three steps
+  of a few microseconds of work each took 0.28 and 0.45 ms per tile on average, 0.06 and 0.08 ms now. The
+  first corner of each face, two flags the build tests and the tile's matrix with its offset are now prepared
+  with the tile's arrays.
+  Google 3D Tiles over Rome, two pairs of runs: a tile's build 0.96 and 0.77 ms instead of 1.55 and 1.16
+  (medians), the streaming steps 17.6 and 15.1 s instead of 23.3 and 16.0 s per 120 s, each view complete as
+  soon or sooner. See [Performance](/dev/performance#the-main-threads-last-numpy-calls).
+- **Read metadata: the shared metadata group and the class palettes are written only when they change.** Every
+  tile that brought a new class or widened a number's range rewrote thirteen node values, most of them
+  unchanged, and both palette images; each write tagged every material of the tileset. Also compared first: the
+  two ends of an elevation or tile-value range, the Alt+B clip planes, the values of the Points groups, and a
+  point tile's octree inputs.
+- **Docs: performance round 8.** Splat tiles with *Shared geometry nodes* measured (they come from the pool:
+  1.5 to 1.7 ms per tile instead of 12 to 13); "texel splats" are not a kind of tile (the lists said so by
+  mistake: it is mesh tiles whose textures hold metadata); Blender evaluates the scene once per streaming step
+  already; how many objects sit idle in Blender's dependency graph during a stream, and how many tiles are
+  unloaded and loaded again while the view turns, with what that says about the next steps.
 - **Image Plane: Height moves the plane with no reload.** The tiles are pressed at height 0 and Height is the
   Z of the plane's root Empty, through a driver: it moves at once and can be keyframed. Shape and area still
   restart the plane.
