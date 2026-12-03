@@ -270,6 +270,7 @@ class _GlbPreparer:
                         if COARSE_GRID and image_plane.coarsen_payload(payload, H, plane) is not None:
                             from . import native_mesh
                             native_mesh._topology(payload)
+                            native_mesh._hand_over(payload)     # loop_start, face_mat, sharp flags of the new faces
                         t1 = time.perf_counter()
                         if image_plane.COARSEN_PROFILE is not None:
                             image_plane.COARSEN_PROFILE.append((n0, len(payload["verts"]), t1 - t0))
@@ -277,6 +278,9 @@ class _GlbPreparer:
                             image_plane.press_payload(payload, H, plane)
                             if image_plane.PRESS_PROFILE is not None:
                                 image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t1))
+                    # the tile's matrix in ECEF with the payload's offset, here rather than on the main thread
+                    # (after the Image Plane press, which moves the offset)
+                    native_mesh.tile_matrices(payload, tile_ecef_matrix(T, rtc, up_axis))
                     n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
                     return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
             png_files = {}

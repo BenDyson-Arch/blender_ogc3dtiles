@@ -671,7 +671,8 @@ per 1,000 objects, is paid less often), but the redraw grows by as much, since i
 Solid, where a redraw is cheap, gathering for 400 ms built fewer tiles (5,881 against 6,938). So gathering is
 off by default with the view at rest (0), and stays as a setting.
 
-While the view moves it is on, 150 ms, whatever the setting: the steps are short then, each tile or two came
+While the view moves it is on, 150 ms, whatever the setting (one update per step is Ben Dyson's idea, from his
+fork: [issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)): the steps are short then, each tile or two came
 with its own update and redraw, and the view only shows the tiles between two redraws anyway. With the view
 turning 20 degrees a second over Rome for 120 s:
 
@@ -1134,8 +1135,8 @@ The update's median also depends on how many tiles a step brought, and so on the
 A stream in X-ray or *Shadeless* now loads as one without. A splat tile in X-ray is built in 4.1 ms instead of
 11.1, a photomesh tile with *Read metadata* on in 2.0 ms instead of 7.2 (one run each, the machine in use).
 
-Still built the long way: voxel tiles and splats drawn as texels, a tile with a normal, metallic-roughness or
-emissive map, the tiles of a tileset with *Shared geometry nodes*, a tile with more than 16 materials, and the
+Still built the long way: voxel tiles and mesh tiles whose textures hold metadata, a tile with a normal,
+metallic-roughness or emissive map, the tiles of a tileset with *Shared geometry nodes*, a tile with more than 16 materials, and the
 first tile of each kind (it becomes the template). Tiles with maps and tilesets with *Shared geometry nodes* have come
 from the pool since: the next section.
 
@@ -1429,9 +1430,352 @@ excluder and with the other, differ as two runs of the same one do.
 
 ### What is left
 
-- Voxel tiles, splats drawn as texels, and the first tile of each kind are built the long way.
+- Voxel tiles, mesh tiles whose textures hold metadata, and the first tile of each kind are built the long way.
 - A wheel of the binding with `BoxTileExcluder` in a release: until then the excluder in Python is what runs.
 - *Cut what is in all* with polygons and boxes together: the Python excluder.
+
+## Round 8: the main thread's last numpy, writes that change nothing, and what sits idle
+
+Measured on 3 December, the code of the section above (*before*) and the new code (*after*) alternated, one run
+at a time, Blender 5.3, the session unlocked. The window was 1,920 x 1,137 px that day, its 3D viewport 1,574 x
+1,007: not the 4K viewport of the sections above, so compare the columns of a table, not these figures with the
+earlier ones. The machine was in use: other processes took 12 to 70 % of the processors from one run to the
+next, and another Blender ran between the runs, never during one.
+
+### Splat tiles with Shared geometry nodes
+
+They came from the pool already. The section above made every pool object carry the option's modifier, and a
+splat tile's pool object gets it like any other, in front of its Splats modifier; it was not measured then. A
+church interior as splats, 325 tiles in three views of 25 s, *Shared geometry nodes* on with a graph that
+changes nothing; the code of before that section and today's, alternated, two runs each:
+
+| | Before | Now |
+|---|---|---|
+| Tiles from the pool | none of 325 | 324 of 325 |
+| A tile's build, median | 11.9 and 12.9 ms | 1.74 and 1.51 ms |
+| Blender's evaluations in the run, and their time | 689 and 691, 3.1 and 3.1 s | 28 and 27, 0.36 and 0.34 s |
+| The streaming steps | 5.2 and 5.5 s | 1.95 and 1.91 s |
+| Main thread per tile built | 25.6 and 26.5 ms | 7.1 and 6.9 ms |
+| The third view complete after | 12.7 and 12.7 s | 8.8 and 8.8 s |
+| Redraws in the 75 s | 101 and 133 | 136 and 147 |
+| Unloaded tiles | 34 deleted | 34 given back |
+
+The 690 evaluations of before are the operator that moved the modifier to the front: Blender evaluates the
+scene before and after every operator called from Python, so twice per tile here. What this round adds for a
+splat tile is small: its matrix comes from the load thread, and the inverse that a point tile needs for its
+adaptive size is no longer worked out for a splat tile, which has no Points modifier to take it (0.09 ms per
+tile, median, down to 0.01).
+
+### Texel splats: there is no such tile
+
+The two sections above listed "splats drawn as texels" among the tiles still built the long way. That was a
+misreading of the code, and the lists are corrected. `texels` in a tile's payload is what the textures of a
+*mesh* tile hold as metadata: an `EXT_structural_metadata` property texture or an `EXT_mesh_features` feature
+id texture, read with *Read metadata* on, on triangles only. A splat tile is a primitive of points: the add-on
+reads no texel for it, and no tile format keeps a tile's splats in a texture (`KHR_gaussian_splatting` is point
+attributes, SPZ a compression of them; a streamed SOG set, whose files do keep splats in images, reaches the
+add-on through 3dtiled as SPZ tiles).
+
+On Blender's side, checked on the 5.3.0 used here: a point cloud has a type, set by the *Set Point Cloud Type*
+node, and the node offers two, *Points* and *3D Gaussian Splat*. A splat is a point with attributes
+(`radiance:base`, `scale`, `rotation`, `radiance:sh_n`), which is what the add-on writes. No type takes its
+splats from a texture.
+
+So there is nothing to pool. What stays on the long way is the mesh tile with a metadata texture: its values
+become an image made on the main thread and a node linked in its material, per tile. None of the sets streamed
+for this page has such a texture.
+
+### One update per step: it already is
+
+One update of the dependency graph per step is Ben Dyson's idea: he lists "one depsgraph update per tick" among
+the changes of his fork ([issue 6](https://github.com/jo-chemla/blender_ogc3dtiles/issues/6)). The part of it
+ported here is the gathering of tiles while the view moves ([Fewer, larger steps](#fewer-larger-steps)). This
+round only counted, and changed nothing: Blender evaluates its dependency graph once after a step that changed
+something, and never inside a step.
+Counted with handlers on `depsgraph_update_pre` and `_post` (a handler called while the step runs is an
+evaluation that the step forced), the code as it was:
+
+| Stream | Steps that changed something | Followed by one evaluation | By none | By two | Forced inside a step |
+|---|---|---|---|---|---|
+| Google 3D Tiles over Rome (3000, 1200 then 400 m), 120 s | 198 | 196 | 2 | | 0 |
+| The same at 1,200 m, the view turning 20 degrees a second, 120 s | 910 | 909 | 1 | | 0 |
+| The same with an imagery overlay, 30 s | 120 | 110 | 10 | | 0 |
+| The same with a clip box that cuts the geometry, 30 s | 97 | 87 | 9 | 1 | 1 |
+| Splats with *Shared geometry nodes*, 75 s | 36 | 19 | 17 | | 0 |
+| A point cloud, 75 s | 20 | 17 | 3 | | 0 |
+
+The one forced evaluation is the clip box being read when it is set (`evaluated_depsgraph_get`), once per edit
+of a clip volume. No operator is called in a step and nothing there calls `view_layer.update()`: the calls of
+that kind are in one-off actions (the origin moved, Globe navigation, Match heights, Freeze). The operator
+that moved the *Shared geometry nodes* modifier was the last such call per tile, until the section above.
+
+What does repeat within a step is smaller, and Blender's: the view layer's own sync. `Object.hide_set` marks the
+view layer out of sync, and the next `hide_get` or `hide_set` syncs it again, going through every object in it.
+In a background Blender, objects of one quad each, medians of 7:
+
+| Objects | One `hide_set` | 10 in a row | 50 in a row |
+|---|---|---|---|
+| 1,000 | 0.03 ms | 0.24 ms | 0.94 ms |
+| 3,000 | 0.03 ms | 0.96 ms | 3.5 ms |
+
+A step that shows or hides K tiles syncs the view layer K times. In a stream it is 0.07 to 0.13 ms per tile
+shown or hidden over Rome (1,500 to 2,000 objects) and 0.03 ms on the point cloud and the splats: 0.08 to
+0.16 s of the 9 to 12 s of steps of a 30 s run, 1.2 %. The Python API has no call that hides several objects
+at once (the operators that do work on the selection and evaluate the scene around their call), so it stays.
+
+### Node writes that change nothing
+
+A write to a node or to a socket costs the same whether or not the value changes (0.5 ms with 3,000
+materials, see [What making a pool object costs](#what-making-a-pool-object-costs)), and it tags the material:
+in a background Blender, a socket written with the value it already has puts its material, and the meshes and
+objects that use it, in the next update. That gives a way to find such writes in a stream. In
+`depsgraph_update_post`, the datablocks Blender updated are counted by type, in the steps that made no pool
+object and took nothing into or out of the dependency graph (a new material is an update too; the first batch
+of pool objects shows once more, in the step after the one that made it, and is left out below). The code as
+it was, 30 to 75 s each:
+
+| Stream | Tiles built in those steps | Materials updated there | Node trees |
+|---|---|---|---|
+| Google 3D Tiles over Rome | 1,389 | none | none |
+| ... with an imagery overlay | 1,447 | none | none |
+| ... with a clip box that cuts the geometry | 1,215 | none | none |
+| ... X-ray on meshes | 772 | none | none |
+| ... *Shadeless* | 958 | none | none |
+| ... *Shared shader nodes* | 1,093 | none | none |
+| ... *Color tiles by* Tile | 1,138 | none | none |
+| ... *Color tiles by* Elevation | 975 | none | none |
+| Splats | 262 | none | none |
+| A point cloud | 63 | 1 | 2, and the Points group twice |
+| A classified LiDAR tileset, *Read metadata* and *Color tiles by* Property | 7 | 99, in three steps | 102 |
+
+A tile from the pool gets no node write, with one exception. (The Points group is written when the view's
+distance changes its size bounds.) The exception is *Read metadata*: every tile that brings a new class or
+widens a number's range has the shared metadata group brought up to date, and that wrote thirteen values of
+the group, of which one or two had changed, and filled, encoded and packed the two palette images again. A
+write into the group tags every material that uses it: in each of the three steps of the second view, all 33
+materials of the file.
+
+Now compared first, and written only when they differ (`node_writes.put`):
+
+- the values of the metadata group, and the two ends of an elevation or tile-value range (the end that moved,
+  not both);
+- the palette images: what an image holds is kept on it as a short text, and it is filled again only with
+  something else;
+- the elevation frame, the clip planes of Alt+B, the values of the Points groups when a point setting changes;
+- on a point tile's modifier, the octree mask and the three vectors of its box.
+
+The same LiDAR stream after: no material and no node tree updated in those steps (17 tiles built in them).
+What it saves in time could not be measured on that set, which has 20 tiles and 36 materials; by the table of
+[What making a pool object costs](#what-making-a-pool-object-costs) a node write is 0.5 ms with 3,000
+materials in the file, so a dozen per tile were 6 ms there.
+
+### The main thread's last numpy calls
+
+A pooled Google tile's build, timed line by line (a timer before every statement, 1,924 tiles): no statement
+is long, but a few cost far more than their work. `face_mat.any()` on 3,000 faces took 0.090 ms on average,
+where the call alone takes 0.003 ms; the `arange` of each face's first corner, 0.074 ms with its `foreach_set`;
+`sharp.any()`, 0.026 ms. A numpy call on an array of some size releases Python's lock while it works. A load
+thread that was waiting takes the lock, and the main thread stands still until it gets it back. The medians
+hide it and the means show it: the step that writes the faces took 0.04 ms (median) and 0.13 to 0.27 ms (mean).
+In a second profile the statements that took over half a millisecond were counted: the `arange` 76 times in
+1,924 tiles, `any()` on the material slots 46 times and on the sharp edges 17 times, 324 ms between them,
+where their medians are 0.014 to 0.027 ms.
+
+So the last numpy of a tile's build is done in the load thread, which prepares the tile's arrays anyway
+(`native_mesh._hand_over` and `tile_matrices`):
+
+- the first corner of each face, unsigned as Blender wants it;
+- whether any face uses a material slot but the first, and whether any edge is sharp;
+- the tile's matrix in ECEF with the payload's offset in it. The main thread's part is one product with the
+  scene's ENU matrix; it was three products, two identity matrices and two conversions to lists, in two
+  places;
+- for a point tile, the inverse of that matrix (its box in its own space, for the adaptive point size). An
+  inverse goes through LAPACK, which always releases the lock.
+
+Three things besides, on the main thread itself: the scene origin is read once per step and not once per tile
+(0.027 ms: three properties and the exact store), a pool object's parts are read once and not twice (0.03 ms),
+and a material's overlay images are not looked for in a tileset without overlays (0.024 ms per material).
+
+Google 3D Tiles over Rome (3000, 1200 then 400 m, 40 s each), alternated, two runs each. The first run of the
+old code had the machine at its busiest (70 % of the processors taken by other processes before it, 57 %
+before the first new run, 29 and 35 % before the second pair):
+
+| | Before | After |
+|---|---|---|
+| A tile's build, median | 1.55 and 1.16 ms | 0.96 and 0.77 ms |
+| ... without the making of pool objects, median (mean) | 1.04 (1.45) and 0.77 (0.98) ms | 0.60 (0.70) and 0.49 (0.56) ms |
+| Faces: median (mean) | 0.047 (0.273) and 0.037 (0.131) ms | 0.020 (0.023) and 0.016 (0.020) ms |
+| Material index and smooth shading | 0.070 (0.104) and 0.054 (0.104) ms | 0.028 (0.032) and 0.020 (0.026) ms |
+| Sharp edges | 0.045 (0.076) and 0.032 (0.046) ms | 0.018 (0.021) and 0.015 (0.018) ms |
+| The tile's matrix | 0.069 (0.073) and 0.052 (0.061) ms | 0.022 (0.027) and 0.018 (0.022) ms |
+| The object's matrix | 0.077 (0.118) and 0.056 (0.063) ms | 0.022 (0.025) and 0.018 (0.021) ms |
+| Texture bytes into the pool image | 0.117 (0.130) and 0.088 (0.099) ms | 0.042 (0.081) and 0.034 (0.041) ms |
+| The streaming steps, 120 s | 23.3 and 16.0 s | 17.6 and 15.1 s |
+| Blender's updates | 10.1 and 8.6 s | 9.4 and 7.9 s |
+| Main thread per tile built | 11.8 and 8.7 ms | 9.5 and 8.2 ms |
+| Each view complete after | 31.4 / 18.0 / 15.4 and 21.9 / 13.8 / 14.0 s | 21.7 / 13.1 / 18.3 and 20.9 / 12.4 / 12.7 s |
+| Tiles built | 2,825 and 2,825 | 2,825 and 2,825 |
+
+The views are complete as soon or sooner: what moved to the load threads is a few microseconds per tile, and
+loading is not longer for it. The same profile after has none of the three statements among its waits, and
+the tiles are where they were: 1,281 tiles loaded by the old code and by the new, each tile's matrix in the
+scene equal to the sixth decimal. The same check on the point cloud (177 tiles, their boxes
+too) and on the splats (143 tiles): no difference. A point cloud (291 tiles of a temple, three views): the two matrix steps go
+from 0.040 and 0.041 ms to 0.015 and 0.010 ms and from 0.054 and 0.058 ms to 0.022 and 0.014 ms; the whole
+build, 1.32 and 1.31 ms before, 1.34 and 0.90 ms after, does not move beyond what two runs differ by. What
+weighs on a point tile is its attributes (0.21 to 0.24 ms for positions, as much for colours) and the three
+vectors of its box written into its Points modifier (0.10 to 0.17 ms with the record around them): Blender's
+calls, on the main thread. The splats
+without the option, two pairs: 1.55 and 1.53 ms before, 1.62 and 1.37 ms after, of which the record, the
+tile's matrix and the object's matrix go from 0.17 ms to 0.05 and 0.04 ms (medians, summed); a splat tile's
+build is its attributes, 0.74 to 0.82 ms for 50,000 splats.
+
+What the main thread waits for most is now outside the build. cesium-native hands each tile over inside its
+view update, and takes Python's lock for it: with the builds taken out, that update costs 1.3, 2.1 and 2.9 ms
+per tile built over Rome in three runs of the new code (3.6 to 8.2 s of a 120 s run), 1.5 to 2.1 ms on the
+point cloud and 0.5 to 0.8 ms on the splats, where few tiles load at once. Not reduced here.
+
+### Idle objects in the dependency graph (measured, nothing built)
+
+Blender's update costs per object in its dependency graph, shown or hidden by the eye; an object with
+`hide_viewport`, or in an excluded collection, is out of it (the sections above). The question was how many of
+a stream's objects are in the graph for nothing: tiles loaded and hidden by the eye, and pool objects that
+wait. Counted once a second, medians over a run:
+
+| Run | Tiles shown | Tiles hidden by the eye | Tiles parked, out of the graph | Pool objects waiting in the graph | Idle share of the graph (range) |
+|---|---|---|---|---|---|
+| Google 3D Tiles over Rome, the walk (3000, 1200, 400 m), three runs | 769 | 306, 306 and 375 | 152, 152 and 83 | 146, 139 and 63 (655 to 737 at most) | 40, 38 and 43 % (26 to 96) |
+| The same at 1,200 m, the view turning 20 degrees a second, three runs | 398, 335 and 358 | 278, 268 and 240 | 0 | 211, 151 and 176 (351 to 450 at most) | 59, 57 and 55 % (38 to 98) |
+| ... with cesium-native's cache at 2,048 MB, two runs | 544 and 494 | 1,240 and 932 | 0 | 78 and 61 | 70 and 68 % (17 to 96) |
+| A point cloud of 100 tiles, the view turning | 31 | 69 | 0 | 29 | 73 % (65 to 91) |
+
+Not a few percent: a quarter to two thirds of the graph is idle. A line through the updates of a walk gives
+30 ms per 1,000 objects in the graph and 13 ms besides, so the idle ones are 15 ms of a 32 ms update at most.
+
+What it costs to take them out weighs as much. An object leaves or enters the graph through a rebuild of the
+relations, with an excluded collection as with `hide_viewport` (the two measured the same in the repro above,
+and a move to another collection resyncs the view layer as well). In these walks the update after a step
+that rebuilds takes 81 to 103 ms (median), after any other step 20 to 23 ms, and the 36 rebuilding steps of
+a run already take as long as its 150 to 180 others (3.0 to 3.7 s and 3.4 to 4.2 s).
+
+Parking sooner is the test that needs nothing built: the same walk with tiles parked after 3 s hidden
+instead of 15, two pairs, alternated:
+
+| | Parked after 15 s | After 3 s |
+|---|---|---|
+| Tiles hidden by the eye / parked | 306 / 152 and 375 / 83 | 167 / 335 and 211 / 332 |
+| Idle share of the graph | 38 and 43 % | 26 and 28 % |
+| Blender's update, median | 23.8 and 26.8 ms | 25.2 and 26.2 ms |
+| Blender's updates in all | 8.4 and 7.3 s | 7.0 and 6.9 s |
+| Main thread per tile built | 6.45 and 6.68 ms | 6.61 and 6.66 ms |
+| Each view complete after | 20.0 / 11.7 / 11.2 and 17.6 / 9.7 / 11.0 s | 18.4 / 10.6 / 11.4 and 17.3 / 10.0 / 11.0 s |
+
+A third of the idle objects out, and nothing gained that two runs can tell apart.
+
+**Recommendation: no excluded collection.** It would take out the objects that parking takes out, through the
+same rebuild, and parking a third more of them gained nothing here. Two things the counts do point at, for a
+later round: the pool objects that wait in the graph go well over the 192 meant to (351 to 450 while the view
+turns, 655 to 737 after a view change), because the extras are parked only in a step that rebuilds anyway; and
+the idle share is largest when cesium-native keeps more tiles, which is the next section.
+
+### Tiles unloaded and loaded again while the view turns (measured, nothing built)
+
+Google 3D Tiles over Rome at 1,200 m, the view turning 20 degrees a second for 120 s (a turn takes 18 s). Each
+build and each tile that cesium-native unloads is noted with its time:
+
+| cesium-native's cache | Tiles built | Distinct tiles | Built again after an unload | ... within 5 s | ... within 10 s | Loaded / shown / still to load at the end | Blender's update, median (p90) | Redraws |
+|---|---|---|---|---|---|---|---|---|
+| 512 MB (the default), three runs | 7,213, 4,788 and 5,008 | 2,215, 1,443 and 1,415 | 70, 80 and 78 % | 17, 6 and 6 % | 31, 30 and 32 % | 605 / 336 / 433, 782 / 242 / 531 and 745 / 274 / 532 | 25 (45), 25 (38) and 25 (36) ms | 1,587, 1,096 and 1,220 |
+| 2,048 MB, two runs | 2,587 and 2,075 | 2,214 and 1,951 | 20 and 12 % | 17 and 10 % | 20 and 11 % | 2,002 / 513 / 180 and 1,844 / 485 / 235 | 53 (157) and 58 (158) ms | 685 and 637 |
+| 2,048 MB, tiles parked after 3 s hidden, two runs | 1,862 and 1,997 | 1,862 and 1,989 | 1 and 1 % | none | none | 1,816 / 623 / 157 and 1,891 / 504 / 94 | 41 (209) and 45 (219) ms | 416 and 522 |
+
+With the default cache, three builds in four are of a tile that was unloaded earlier in the run, and such a
+tile comes back 10 s after it went (median): on the next turn. One tile was built 17 to 21 times in a run. It
+is not a matter of seconds but of room: cesium-native keeps the tiles that are no longer shown up to its cache
+size, and 512 MB is 600 to 800 of these tiles, of which 240 to 400 are shown.
+
+A short keep-alive in the add-on (a tile's object kept for a few seconds after cesium-native unloads it, and
+taken again if the tile is loaded again) would spare 6 to 17 % of the builds at 5 s, 30 % at 10 s. A build is
+0.8 to 1.2 ms in these runs: 0.3 to 2 s of the 25 to 28 s that the streaming steps take. cesium-native would
+read, decode and hand the tile over again all the same, and the hand-over costs more than the build (above).
+And the objects kept would sit in the dependency graph: 40 to 80 tiles are unloaded a second, so 5 s is 200 to
+400 objects more, 6 to 12 ms on each of the 800 to 900 updates of a run. **Recommendation: no keep-alive.**
+
+The setting that ends the churn exists: *cesium-native cache MB* (LOD / Streaming). At 2,048 MB the builds are
+2 to 3.5 times fewer and the view is fuller at the end (485 to 513 tiles shown and 180 to 235 still to load,
+against 242 to 336 and 433 to 532). The price is the cadence: 930 to 1,240 hidden tiles then stay in the
+dependency graph, Blender's update doubles (53 to 58 ms against 25) and the view is redrawn half as often.
+Parking the hidden tiles sooner lowers the median update and lengthens the slow tenth (209 to 219 ms: a tile
+that comes back brings every parked tile back with it, in a rebuild), and the view is redrawn less often still.
+So the default stays at 512 MB. For a view that turns around one place, a larger cache gives a fuller picture
+and a slower one.
+
+### Why tiles go while the view turns: what the cache counts
+
+Seen at the screen: while orbiting, the tiles that leave the view are gone when the view comes back, for as
+long as the orbit lasts, and moving through a scene seems kinder. The four suspects, each measured (Google 3D
+Tiles over Rome at 1,200 m, 120 s; *moving round*: the view's pivot on a circle of 600 m, once in 18 s, the
+direction fixed):
+
+- **The view turning against the view moving: no difference.** Turning, 72 and 79 % of the builds are of a
+  tile unloaded earlier in the run; moving round, 81 %. The rule is the same, and so is the result. Moving
+  through a scene keeps its tiles when one view needs less than the cache holds: closer, or slower.
+- **The 150 ms gathering and the view group: not involved.** cesium-native unloads by its own count, below.
+- **cesium-native's unload order: as documented.** It drops the tiles that the last selection did not use,
+  least recently used first, as soon as it is over its cache size, and never a tile in view.
+- **The cache size is the cause, through what it counts.** cesium-native reported 511 to 548 MB (median)
+  all along these runs, for 890 to 930 tiles: 590 to 600 kB per tile. Most of it is pixels: it decodes every
+  texture and keeps them with the tile, 262 kB for a 256 px JPEG whose file is 13 kB. The add-on hands a JPEG
+  to Blender as its file and never reads those pixels. So 512 MB is about one view at 1,200 m over a city (780
+  tiles shown, 1,280 loaded when it is complete), and nothing that leaves the view can stay.
+
+A load thread can drop those pixels before cesium-native measures the tile (the binding lets a tile's image
+be given empty pixels; `native_mesh.DROP_DECODED_JPEG`). With them dropped, the cache at 512 MB, one or two
+runs each:
+
+| | Pixels kept (as it is) | Pixels dropped |
+|---|---|---|
+| cesium-native's count per tile | 590 to 600 kB | 87 to 92 kB |
+| The view turning: tiles built, of which again after an unload | 7,221 and 10,967, 72 and 79 % | 3,629 and 3,685, none |
+| ... tiles unloaded | 8,766 and 12,137 | none |
+| ... loaded / shown / still to load at the end | 817 / 267 / 522 and 805 / 495 / 223 | 3,629 / 752 / 0 and 3,685 / 770 / 0 |
+| ... Blender's update, median (p90) | 24 (37) and 22 (30) ms | 52 (245) and 41 (221) ms |
+| ... redraws in the 120 s | 1,989 and 1,793 | 804 and 955 |
+| ... memory of the Blender process at the end | 6.5 GB | 16.2 GB |
+| The view moving round: built, again after an unload | 12,565, 81 % | 3,562, none |
+| ... redraws, memory | 1,686 | 787, 15.4 GB |
+| The walk (3000, 1200, 400 m): tiles loaded at the end | 1,417 | 2,817 |
+| ... each view complete after | 14.3 / 7.3 / 7.9 s | 14.7 / 10.5 / 16.2 s |
+| ... Blender's updates, memory | 6.0 s, 7.7 GB | 9.9 s, 12.4 GB |
+
+It does what was asked: no tile is unloaded, the view is complete while it turns (750 to 770 tiles shown and
+none to load, against 270 to 500 shown and 220 to 520 to load), and half to a third as many tiles are built.
+And it is not on, because of what the kept tiles cost in Blender, not in cesium-native: a loaded tile is
+3.5 MB of Blender's memory whether it is shown or not (16 GB for an orbit on a 32 GB machine, and 512 MB
+would let 5,500 tiles stay), its object stays in the dependency graph (2,600 to 2,800 hidden tiles: the update
+takes twice as long and the view is redrawn half as often), and a walk completes its later views in up to
+twice the time. The same tiles are placed the same (1,417 tiles in both walks, equal matrices).
+
+What would make it right, in this order: free a hidden tile's decoded image in Blender (`buffers_free`, the
+3.5 MB; the packed JPEG is read again when the tile shows), take long-hidden tiles out of the graph without
+bringing all of them back when one returns, then drop the pixels and give the setting its meaning back in
+tiles. Until then the setting that exists does part of it: *cesium-native cache MB* at 2,048 keeps 1,850 to
+2,000 tiles (the section above).
+
+### What is left
+
+- Tiles that leave the view while it turns are unloaded: the cause is known and its cure is measured, and
+  waits for Blender's side of a kept tile to get cheaper (above).
+- The hand-over of a tile inside cesium-native's view update, where the main thread waits for Python's lock:
+  1.3 to 2.9 ms per tile over Rome, more than the build (0.6 to 1.0 ms, median). What the load threads hold
+  the lock for was not looked at.
+- Blender's update, 30 ms per 1,000 objects in the dependency graph, and 80 to 100 ms after a step that
+  rebuilds its relations: a quarter to two thirds of those objects are idle, and taking them out sooner did
+  not pay. The waiting pool objects in the graph go over their limit; not changed here.
+- The view layer synced once per tile shown or hidden (1.2 % of the streaming steps): Blender's API.
+- Making pool objects, 0.7 to 1.2 ms per tile built on average: the node write of
+  [What making a pool object costs](#what-making-a-pool-object-costs).
+- Voxel tiles, mesh tiles whose textures hold metadata, and the first tile of each kind are built the long way.
 
 ## Tile materials from a template
 

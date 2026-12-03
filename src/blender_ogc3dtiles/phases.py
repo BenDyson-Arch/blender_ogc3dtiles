@@ -141,6 +141,8 @@ def apply_year(scene) -> None:
     img.pixels.foreach_set(px.ravel())
     img.update()
     img.pack()
+    from .materials import PALETTE_SIG
+    img[PALETTE_SIG] = ""               # no longer what write_palette wrote: it writes again next time
 
 
 def _default_folder() -> str:
