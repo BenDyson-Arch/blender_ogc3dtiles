@@ -267,6 +267,9 @@ class _GlbPreparer:
                         image_plane.press_payload(payload, tile_ecef_matrix(T, rtc, up_axis), plane)
                         if image_plane.PRESS_PROFILE is not None:
                             image_plane.PRESS_PROFILE.append((len(payload["verts"]), time.perf_counter() - t0))
+                    # the tile's matrix in ECEF with the payload's offset, here rather than on the main thread
+                    # (after the Image Plane press, which moves the offset)
+                    native_mesh.tile_matrices(payload, tile_ecef_matrix(T, rtc, up_axis))
                     n_prims = int(len(payload["faces"])) if not payload["points"] else int(len(payload["verts"]))
                     return ReadyTile(key, "", [], T, n_prims, rtc, up_axis, payload)
             png_files = {}

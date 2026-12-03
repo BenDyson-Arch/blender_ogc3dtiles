@@ -743,6 +743,7 @@ def finalize_payload(payload):
     _unit_normals(payload)
     _topology(payload)
     _splat_ready(payload)
+    _hand_over(payload)
     _write_textures(payload)
     return payload
 
@@ -876,6 +877,65 @@ def _topology(payload) -> None:
         cos = np.einsum("ij,ij->i", fn[c1 // 3], fn[c2 // 3])
         sharp[two] = cos < np.cos(np.radians(SKIRT_SHARP_DEG))
     payload["sharp_edge"] = sharp
+
+
+def _intc(values):
+    """Contiguous, and 32-bit integers typed as C ``int``: what Blender's ``foreach_set`` copies at once
+    (io.c_buf, which then finds nothing to do)."""
+    a = np.ascontiguousarray(values)
+    if a.dtype.kind in "iu" and a.dtype.itemsize == 4 and a.dtype.char != "i":
+        a = a.astype(np.int32, copy=False).view(np.intc)
+    return a
+
+
+def _hand_over(payload) -> None:
+    """The last numpy of a mesh tile's build, done here in the load thread. Each was a few microseconds of
+    work, but a numpy call on an array of some size releases Python's lock, and Blender's main thread then
+    waits for a load thread to give it back: ``face_mat.any()`` on 3,000 faces took 0.09 ms on average over
+    Rome, the ``arange`` of the faces' first corners 0.07 ms, where the same calls take 0.003 ms alone.
+
+    * ``loop_start``: the first corner of each triangle, unsigned as Blender's RNA declares it;
+    * ``face_mat`` typed as C ``int``, and ``face_mat_any``: whether any face uses a slot but the first;
+    * ``sharp_any``: whether ``sharp_edge`` marks any edge;
+    * ``faces`` typed as C ``int``.
+    """
+    F = payload.get("faces")
+    if F is None or payload.get("points"):
+        return
+    F = np.asarray(F)
+    if F.ndim != 2 or F.shape[1] != 3 or not len(F):
+        return
+    n_f = len(F)
+    payload["faces"] = _intc(F.astype(np.int32, copy=False))
+    payload["loop_start"] = np.arange(0, n_f * 3, 3, dtype=np.uintc)
+    fm = payload.get("face_mat")
+    if fm is not None and len(fm) == n_f:
+        fm = payload["face_mat"] = _intc(np.asarray(fm, dtype=np.int32))
+        payload["face_mat_any"] = bool(fm.any())
+    sharp = payload.get("sharp_edge")
+    if sharp is not None:
+        sharp = payload["sharp_edge"] = np.ascontiguousarray(sharp, dtype=bool)
+        payload["sharp_any"] = bool(sharp.any())
+
+
+def tile_matrices(payload, ecef) -> None:
+    """A tile's own space to ECEF with the payload's offset folded in (``ecef``: its holder matrix, 4 x 4,
+    float64), kept on the payload as ``tile_ecef``, and for a point tile its inverse, ``tile_ecef_inv`` (the
+    tile's box in its own space, for the adaptive point size). Called in the load thread: the main thread's
+    part is then one product with the scene's ENU matrix. The inverse goes through LAPACK, which releases
+    Python's lock: 0.09 ms per point tile on the main thread (median), for 0.01 ms of work."""
+    M = np.asarray(ecef, dtype=np.float64).reshape(4, 4)
+    off = payload.get("offset")
+    if off:
+        shift = np.eye(4)
+        shift[:3, 3] = off
+        M = M @ shift
+    payload["tile_ecef"] = M
+    if payload.get("points") and not payload.get("splats"):
+        try:
+            payload["tile_ecef_inv"] = np.linalg.inv(M)
+        except np.linalg.LinAlgError:
+            pass
 
 
 SPLAT_SH_C0 = 0.28209479177387814          # Y00: colour = 0.5 + C0 * dc

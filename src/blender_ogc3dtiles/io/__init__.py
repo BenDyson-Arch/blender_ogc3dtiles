@@ -33,6 +33,7 @@ from typing import Dict, List, Optional, Tuple
 
 import bpy
 
+from ..node_writes import differs, put
 from ..tileset.origin import origin_lla
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
@@ -1647,13 +1648,16 @@ def _pool_make(pkey: str, root, coll, n: int, inverse=None, top=None) -> int:
 
 
 def _pool_take(pkey: str, root, coll, inverse=None, top=None):
-    """A pool object for this pool key (a batch of them is made when none waits), or None."""
+    """A pool object for this pool key (a batch of them is made when none waits), or None. Its parts
+    (_pool_parts) are left in ``_taken`` for the build, which read them a second time (0.03 ms per tile)."""
     for attempt in (0, 1):
         names = _POOL.get(pkey) or []
         while names:
             o = tile_object(names.pop())
-            if o is not None and POOL_PROP in o and _pool_parts(o, root) is not None:
+            parts = _pool_parts(o, root) if o is not None and POOL_PROP in o else None
+            if parts is not None:
                 POOL_STATS["taken"] += 1
+                _taken[:] = (o, parts)
                 return o
             if o is not None and POOL_PROP in o:     # not as the pool made it (Unpack Resources, a new root)
                 _POOL.setdefault(POOL_REJECTED, []).append(o.name)
@@ -1664,6 +1668,9 @@ def _pool_take(pkey: str, root, coll, inverse=None, top=None):
         if attempt or not (_pool_unpark(pkey, n) or _pool_make(pkey, root, coll, n, inverse, top)):
             return None
     return None
+
+
+_taken: list = []                   # the pool object _pool_take last gave, and its parts
 
 
 def _pool_unpark(pkey: str, n: int) -> int:
@@ -1872,11 +1879,13 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                             root: bpy.types.Object, matrix_rows, hidden: bool = True,
                             coll: Optional[bpy.types.Collection] = None,
                             image_cache: Optional[dict] = None, pool: bool = True,
-                            under=None) -> Optional[Tuple[str, List[str]]]:
+                            under=None, offset_applied: bool = False) -> Optional[Tuple[str, List[str]]]:
     """Create one mesh object from a native_mesh payload (no glTF importer).
     Returns (object_name, data_names). ``pool``: the tile may take a pool object (see "tile pool").
     ``under``: (an Empty under ``root``, its collection or None) a pool object for this tile is parented to and
-    linked in, a dataset's Empty in a tileset of tilesets; a tile built the long way is left under ``root``."""
+    linked in, a dataset's Empty in a tileset of tilesets; a tile built the long way is left under ``root``.
+    ``offset_applied``: ``matrix_rows`` already holds the payload's offset (worked out in the load thread,
+    native_mesh.tile_matrices)."""
     import numpy as np
     from mathutils import Matrix
 
@@ -1951,12 +1960,18 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         lap("corners")
         me.polygons.add(n_f)
         # loop_start is unsigned in RNA: only a buffer of format I takes the fast path (0.006 ms instead of 0.9)
-        me.polygons.foreach_set("loop_start", np.arange(0, n_f * 3, 3, dtype=np.uintc))
+        # (the array comes from the load thread, native_mesh._hand_over: a numpy call of some size made here
+        # releases Python's lock, and the main thread waits for a load thread to give it back)
+        starts = payload.get("loop_start")
+        if starts is None or len(starts) != n_f:
+            starts = np.arange(0, n_f * 3, 3, dtype=np.uintc)
+        me.polygons.foreach_set("loop_start", starts)
         lap("faces")
         fm = payload.get("face_mat")
         if fm is not None and len(fm) == n_f:
             fm = c_buf(np.asarray(fm, dtype=np.int32))
-            if fm.any():                        # all zero is what a mesh has without the attribute
+            fm_any = payload.get("face_mat_any")
+            if fm.any() if fm_any is None else fm_any:   # all zero is what a mesh has without the attribute
                 try:
                     me.attributes.new("material_index", "INT", "FACE").data.foreach_set("value", fm)
                 except Exception:               # noqa: BLE001
@@ -2009,7 +2024,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if n_f and nrm is not None and len(nrm) == n_v:
         _set_vertex_normals(me, nrm, unit=bool(payload.get("normals_unit")))
     elif n_f and given and sharp is not None and len(sharp) == len(me.edges):
-        if sharp.any():                         # marked in the load thread (native_mesh._topology)
+        sharp_any = payload.get("sharp_any")
+        if sharp.any() if sharp_any is None else sharp_any:      # marked in the load thread (native_mesh._topology)
             me.attributes.new("sharp_edge", "BOOLEAN", "EDGE").data.foreach_set(
                 "value", np.ascontiguousarray(sharp, dtype=bool))
     elif n_f:
@@ -2059,7 +2075,10 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     images = payload.get("images") or {}
     if slot is not None:                             # its materials are there: only the images' bytes change
         lap("material")
-        parts = _pool_parts(slot)[1]
+        parts = _taken[1][1] if len(_taken) == 2 and _taken[0] is slot else _pool_parts(slot)[1]
+        del _taken[:]
+        # a tileset without raster overlays has no overlay image to look for in each material's nodes
+        slots = bool(root.get(SLOTS_PROP)) if root is not None else True
         if not p_mats:                               # a point tile: its one material, as it is
             data_names += [mat.name for mat, _img in parts]
         for (mat, img), mp in zip(parts, p_mats):
@@ -2075,7 +2094,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
                         data_names.append(im.name)
                 _set_map_values(mat.node_tree, mp, None)
             data_names.append(mat.name)
-            data_names += own_overlay_names([mat])
+            if slots:
+                data_names += own_overlay_names([mat])
         lap("image")
     for mp in (payload.get("materials") or []) if slot is None else ():
         img = None
@@ -2143,9 +2163,10 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     if slot is not None and under is not None:
         # under a dataset's Empty, whose parent inverse the pool object undoes: the tile's matrix in the
         # tileset's frame is its own matrix (the Empty may have been made in this step, its world matrix not yet)
-        obj.matrix_basis = Matrix(apply_payload_offset(matrix_rows, payload))
+        obj.matrix_basis = Matrix(matrix_rows if offset_applied else apply_payload_offset(matrix_rows, payload))
     else:
-        obj.matrix_world = root.matrix_world @ Matrix(apply_payload_offset(matrix_rows, payload))
+        obj.matrix_world = root.matrix_world @ Matrix(
+            matrix_rows if offset_applied else apply_payload_offset(matrix_rows, payload))
     lap("object: matrix_world")
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
@@ -2239,8 +2260,8 @@ def apply_point_radius(scene) -> int:
                                (PX_MIN_NODE, float(props.point_px_min_m)),
                                (PX_MAX_NODE, float(props.point_px_max_m))):
             node = ng.nodes.get(node_name)
-            if node is not None:
-                node.outputs[0].default_value = val
+            if node is not None:                    # (the one that changed, not all six: see node_writes)
+                put(node.outputs[0], "default_value", val)
     if mode in EYE_MODES:
         ensure_view_proxy(scene)
     if mode == "ADAPTIVE":
@@ -2654,7 +2675,7 @@ def _octree_radius_nodes(ng, n_in, metres_socket):
 
 def set_octree_box(holder_name: str, centre, axes) -> None:
     """A point tile's box in the tile's own space: its points find their octant from it."""
-    holder = bpy.data.objects.get(holder_name)
+    holder = tile_object(holder_name)
     if holder is None:
         return
     flat = [float(v) for v in centre] + [float(v) for ax in axes for v in ax]
@@ -2692,11 +2713,15 @@ def _set_octree_inputs(mod, ng, obj, mask_only=False) -> None:
     for item in ng.interface.items_tree:
         if getattr(item, "in_out", "") != "INPUT":
             continue
-        if item.name == OCTREE_MASK:
-            _mod_input_set(mod, item.identifier, int(obj.get(OCTREE_MASK_PROP, 0)))
+        if item.name == OCTREE_MASK:                 # (each only when it differs: a write evaluates the tile again)
+            mask = int(obj.get(OCTREE_MASK_PROP, 0))
+            if int(_mod_input_get(mod, item.identifier)) != mask:
+                _mod_input_set(mod, item.identifier, mask)
         elif item.name in OCTREE_VECTORS and not mask_only:
             i = 3 * OCTREE_VECTORS.index(item.name)
-            _mod_input_set(mod, item.identifier, (float(box[i]), float(box[i + 1]), float(box[i + 2])))
+            vec = (float(box[i]), float(box[i + 1]), float(box[i + 2]))
+            if differs(_mod_input_get(mod, item.identifier), vec, 1e-7, 1e-12):
+                _mod_input_set(mod, item.identifier, vec)
 
 
 def _screen_radius_nodes(ng, metres_socket):
@@ -3024,7 +3049,7 @@ def apply_point_scale(scale: float) -> None:
         ng = bpy.data.node_groups.get(name)
         node = ng.nodes.get(POINT_SCALE_NODE) if ng else None
         if node is not None:
-            node.outputs[0].default_value = float(scale)
+            put(node.outputs[0], "default_value", float(scale))
 
 
 SINGLE_PROP = "ogc3d_single"            # on a tile made of one object: it has no children to look for

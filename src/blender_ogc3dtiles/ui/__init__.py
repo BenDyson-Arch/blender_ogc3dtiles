@@ -1869,6 +1869,7 @@ def stream_tick(context) -> bool:
     if _state.pop("undone", False):
         _after_undo(scene, props)                    # before anything reads an object the undo replaced
     _io.REBUILD_DUE[0] = False
+    _state.pop("tick_lla", None)
     _io.POINT_MODS_FOLLOW[0] = _io.points_follow_view(props)
     if _io.RENDER_NOW[0] and _io.render_visibility_pending():
         _io.flush_render_visibility()
@@ -2342,11 +2343,22 @@ def _build_native_tile(scene, props, st, rt) -> bool:
         # same content loaded a second time: without this the first object is
         # orphaned and stays visible over the finer tiles
         remove_tiles(pool_recycle([(old.holder, old.data)], scene))
-    frame = _frame(props, st)
+    frame = st.get("frame")
+    if not frame:                                    # the scene origin, read once per step and not per tile
+        frame = _state.get("tick_lla")               # (three properties and the exact store: 0.03 ms)
+        if frame is None:
+            frame = _state["tick_lla"] = _frame(props, st)
     # the holder in ECEF (kept on the record for globe navigation), and in the scene: ENU_from_ECEF times it.
-    # The ECEF one used to be solved back out of the scene one for every tile
-    in_ecef = tile_ecef_matrix(rt.transform_ecef, rt.rtc, rt.up_axis)
-    m = enu_matrix(frame) @ in_ecef
+    # The ECEF one used to be solved back out of the scene one for every tile; it now comes from the load
+    # thread with the payload's offset in it (native_mesh.tile_matrices): one product is left here
+    payload = rt.mesh_payload
+    pre = payload.get("tile_ecef") if payload is not None and not payload.get("voxel_grid") else None
+    if pre is not None:
+        in_ecef = None
+        m = enu_matrix(frame) @ pre
+    else:
+        in_ecef = tile_ecef_matrix(rt.transform_ecef, rt.rtc, rt.up_axis)
+        m = enu_matrix(frame) @ in_ecef
     ecef = None
     lap("around: tile matrix (numpy)")
     t_imp = time.perf_counter()
@@ -2356,12 +2368,15 @@ def _build_native_tile(scene, props, st, rt) -> bool:
             builder = build_voxel_lookup if props.voxel_display == "PROJECT" else build_voxel_volume
         else:
             builder = build_tile_from_payload
-            ecef = in_ecef
-            off = rt.mesh_payload.get("offset")
-            if off:                                 # as apply_payload_offset does to the scene matrix
-                shift = np.eye(4)
-                shift[:3, 3] = off
-                ecef = in_ecef @ shift
+            if pre is not None:
+                ecef = pre
+            else:
+                ecef = in_ecef
+                off = rt.mesh_payload.get("offset")
+                if off:                             # as apply_payload_offset does to the scene matrix
+                    shift = np.eye(4)
+                    shift[:3, 3] = off
+                    ecef = in_ecef @ shift
         if builder is build_tile_from_payload:
             under = None                            # in a tileset of tilesets: the dataset Empty of the tile, made
             ds = getattr(st["backend"], "tile_dataset", {}).get(rt.key) \
@@ -2369,7 +2384,8 @@ def _build_native_tile(scene, props, st, rt) -> bool:
             if ds is not None:                      # now, so that a pool object under it can take the tile
                 from .. import dataset_empties
                 under = dataset_empties.home(scene, st, root_obj, coll, ds, frame)
-            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll, under=under)
+            r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll, under=under,
+                        offset_applied=pre is not None)
         else:
             r = builder(rt.mesh_payload, rt.key, scene, root_obj, m.tolist(), hidden=True, coll=coll)
     else:
@@ -2387,9 +2403,12 @@ def _build_native_tile(scene, props, st, rt) -> bool:
         if ecef is not None:
             rec.ecef = ecef
             box = getattr(st["backend"], "tile_boxes", {}).get(rt.key)
-            if box is not None and rt.mesh_payload is not None and rt.mesh_payload.get("points"):
+            if box is not None and rt.mesh_payload is not None and rt.mesh_payload.get("points") \
+                    and not rt.mesh_payload.get("splats"):    # (a splat tile has no Points modifier to take it)
                 from ..io import set_octree_box
-                inv = np.linalg.inv(rec.ecef)                 # ECEF to the tile's own space
+                inv = rt.mesh_payload.get("tile_ecef_inv")    # ECEF to the tile's own space: from the load thread
+                if inv is None or pre is None:
+                    inv = np.linalg.inv(rec.ecef)
                 set_octree_box(r[0], inv[:3, :3] @ box[0] + inv[:3, 3], box[1] @ inv[:3, :3].T)
                 masks = st.get("octree")
                 if masks is not None:                         # built again under shown children
@@ -2703,6 +2722,7 @@ def _tick_native(scene, props, st, now) -> bool:
             return False
         st["frame"] = _decide_origin(props, c, backend.root_radius_m())
         st["frame_set"] = True
+        _state.pop("tick_lla", None)                 # the origin may just have been set
         try:                                        # Scene Origin > Dataset lists every tileset, not only datasets
             from .. import dataset_empties
             dataset_empties.note_tileset(st.get("name") or "", st.get("url") or "", c, backend.root_radius_m())

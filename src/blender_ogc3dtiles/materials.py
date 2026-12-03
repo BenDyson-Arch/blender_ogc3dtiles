@@ -17,6 +17,7 @@ import colorsys
 import bpy
 from bpy.types import Operator
 
+from .node_writes import put, signature
 from .tileset.feature_meta import FEATURE_ID_ATTR, MAX_CLASSES, REGISTRY, attribute_name
 
 FEATURE_COLUMN = "feature id"           # in the Property list: one colour per feature, no column of its own
@@ -566,20 +567,21 @@ def update_clip_planes(force=False):
     if key == _last_clip[0] and not force:
         return
     _last_clip[0] = key
+    # (each value only when it differs: a node write goes through every node tree of the file, see node_writes)
     en = ng.nodes.get(CLIP_ENABLE)
     if en is not None:
-        en.outputs[0].default_value = 1.0 if on else 0.0
+        put(en.outputs[0], "default_value", 1.0 if on else 0.0)
     for i in range(CLIP_PLANES):
         dot, d = ng.nodes.get(f"Plane {i}"), ng.nodes.get(f"Plane {i} D")
         if dot is None or d is None:
             continue
         p = planes[i] if i < len(planes) else (0.0, 0.0, 0.0, 1.0)
         if any(abs(v) > 1e-12 for v in p[:3]) and all(v == v for v in p):   # used, no NaN
-            dot.inputs[1].default_value = p[:3]
-            d.outputs[0].default_value = p[3]
+            put(dot.inputs[1], "default_value", p[:3])
+            put(d.outputs[0], "default_value", p[3])
         else:
-            dot.inputs[1].default_value = (0.0, 0.0, 0.0)
-            d.outputs[0].default_value = 1.0
+            put(dot.inputs[1], "default_value", (0.0, 0.0, 0.0))
+            put(d.outputs[0], "default_value", 1.0)
 
 
 def _albedo_socket(mat):
@@ -820,8 +822,9 @@ def _opacity_image():
     return img
 
 
-def write_palette(scene):
-    """Class colors and opacities of the active column into their images."""
+def write_palette(scene, force: bool = False):
+    """Class colors and opacities of the active column into their images. ``force``: also when they hold
+    these values already (a file just opened)."""
     props = scene.ogc3dtiles
     px = [0.0] * (_PALETTE_SIZE * 4)
     opacity = [1.0] * (_PALETTE_SIZE * 4)
@@ -829,12 +832,22 @@ def write_palette(scene):
         if item.column == props.meta_column and 0 < item.code < _PALETTE_SIZE:
             px[item.code * 4:item.code * 4 + 4] = (*item.color, 1.0)
             opacity[item.code * 4:item.code * 4 + 3] = (item.alpha if getattr(item, "shown", True) else 0.0,) * 3
+    # Only when the classes changed: update_metadata_group calls this each time the workers find something,
+    # a number's range widened by a tile among them, and each image written is tagged, encoded and packed
+    # again. What an image holds is kept on it (PALETTE_SIG), so a file opened or an undo is no trap.
     for img, values in ((_palette_image(), px), (_opacity_image(), opacity)):
+        sig = signature(values)
+        if not force and img.get(PALETTE_SIG) == sig and img.packed_file is not None:
+            continue
         img.pixels.foreach_set(values)
         img.update()
         img.pack()
+        img[PALETTE_SIG] = sig
     from . import phases
     phases.apply_year(scene)
+
+
+PALETTE_SIG = "ogc3d_palette_sig"   # on a palette image: what write_palette last wrote into it
 
 
 # node name -> place on the canvas, left to right: inputs, the class palette on
@@ -1119,40 +1132,47 @@ def update_metadata_group(scene):
     nodes = ng.nodes
     if nodes["Column"].attribute_name != attr:
         nodes["Column"].attribute_name = attr
-    nodes["Strength"].outputs[0].default_value = props.meta_strength
+    # Each value only when it differs (node_writes): with Read metadata on this runs for every tile that
+    # brings a new class or widens a number's range, and it wrote a dozen values that had not changed, each
+    # write going through every node tree of the file and tagging every material that uses the group
+
+    def value(name, v):
+        put(nodes[name].outputs[0], "default_value", v)
+
+    value("Strength", props.meta_strength)
     source = props.meta_source
     tile_prop = TILE_VALUE_PROPS.get(props.meta_tile_by) if source == "OBJECT" else None
     random_hue = (source in RANDOM_SOURCES and tile_prop is None) or by_feature
-    nodes["Use Elevation"].outputs[0].default_value = 1.0 if source == "ELEVATION" else 0.0
-    nodes["Use Tile Value"].outputs[0].default_value = 1.0 if tile_prop else 0.0
+    value("Use Elevation", 1.0 if source == "ELEVATION" else 0.0)
+    value("Use Tile Value", 1.0 if tile_prop else 0.0)
     if tile_prop and nodes["Tile Value"].attribute_name != tile_prop:
         nodes["Tile Value"].attribute_name = tile_prop
-    nodes["Use Object"].outputs[0].default_value = 1.0 if random_hue else 0.0
-    nodes["Use Tileset"].outputs[0].default_value = 1.0 if source == "TILESET" else 0.0
-    nodes["Use Feature"].outputs[0].default_value = 1.0 if by_feature else 0.0
+    value("Use Object", 1.0 if random_hue else 0.0)
+    value("Use Tileset", 1.0 if source == "TILESET" else 0.0)
+    value("Use Feature", 1.0 if by_feature else 0.0)
     update_elevation_frame(scene, force=True)
     if source == "ELEVATION":
-        nodes["Is Number"].outputs[0].default_value = 1.0
+        value("Is Number", 1.0)
         lo, hi = (props.meta_range_min, props.meta_range_max) if props.meta_range_custom else elevation_range(scene)
-        nodes["Min"].outputs[0].default_value = lo
-        nodes["Max"].outputs[0].default_value = max(hi, lo + 1e-6)
+        value("Min", lo)
+        value("Max", max(hi, lo + 1e-6))
         return
     if tile_prop:
-        nodes["Is Number"].outputs[0].default_value = 1.0
+        value("Is Number", 1.0)
         lo, hi = ((props.meta_range_min, props.meta_range_max) if props.meta_range_custom
                   else tile_value_range(scene, rescan=True))
-        nodes["Min"].outputs[0].default_value = lo
-        nodes["Max"].outputs[0].default_value = max(hi, lo + 1e-6)
+        value("Min", lo)
+        value("Max", max(hi, lo + 1e-6))
         return
     if random_hue:
-        nodes["Is Number"].outputs[0].default_value = 1.0      # no class palette, no class opacity
+        value("Is Number", 1.0)                      # no class palette, no class opacity
         return
     is_number = col is not None and col.kind == "number"
-    nodes["Is Number"].outputs[0].default_value = 1.0 if is_number else 0.0
+    value("Is Number", 1.0 if is_number else 0.0)
     if is_number and col.hi >= col.lo:
         lo, hi = (props.meta_range_min, props.meta_range_max) if props.meta_range_custom else (col.lo, col.hi)
-        nodes["Min"].outputs[0].default_value = lo
-        nodes["Max"].outputs[0].default_value = max(hi, lo + 1e-6)
+        value("Min", lo)
+        value("Max", max(hi, lo + 1e-6))
     write_palette(scene)
 
 
@@ -1189,8 +1209,8 @@ def update_elevation_frame(scene, force=False) -> None:
     _elevation["frame"] = frame
     axis = ng.nodes["Elevation Axis"]
     for i in range(3):
-        axis.inputs[i].default_value = row[i]
-    ng.nodes["Elevation Offset"].outputs[0].default_value = row[3] + frame[4]
+        put(axis.inputs[i], "default_value", row[i])
+    put(ng.nodes["Elevation Offset"].outputs[0], "default_value", row[3] + frame[4])
 
 
 def _object_heights(o):
@@ -1241,9 +1261,9 @@ def new_tile_values(scene, level, error) -> None:
     lo, hi = tile_value_range(scene, [v])
     if before != (_tile_range["lo"], _tile_range["hi"]):
         ng = bpy.data.node_groups.get(META_GROUP)
-        if ng is not None and ng.nodes.get("Min") is not None:
-            ng.nodes["Min"].outputs[0].default_value = lo
-            ng.nodes["Max"].outputs[0].default_value = max(hi, lo + 1e-6)
+        if ng is not None and ng.nodes.get("Min") is not None:    # (the end that moved, not both)
+            put(ng.nodes["Min"].outputs[0], "default_value", lo)
+            put(ng.nodes["Max"].outputs[0], "default_value", max(hi, lo + 1e-6))
 
 
 def set_tileset_hues(objs) -> None:
@@ -1303,9 +1323,9 @@ def new_tiles_elevation(scene, objs) -> None:
     lo, hi = elevation_range(scene, objs)
     if before != (_elevation["lo"], _elevation["hi"]):
         ng = bpy.data.node_groups.get(META_GROUP)
-        if ng is not None and ng.nodes.get("Min") is not None:
-            ng.nodes["Min"].outputs[0].default_value = lo
-            ng.nodes["Max"].outputs[0].default_value = max(hi, lo + 1e-6)
+        if ng is not None and ng.nodes.get("Min") is not None:    # (the end that moved, not both)
+            put(ng.nodes["Min"].outputs[0], "default_value", lo)
+            put(ng.nodes["Max"].outputs[0], "default_value", max(hi, lo + 1e-6))
 
 
 def sync_metadata(scene, force=False):
@@ -1879,7 +1899,7 @@ def _upgrade_group_on_load(_dummy=None):
                 set_clip_materials(True)
             restore_metadata(scene)      # the column registry is not saved
             if props.meta_classes:
-                write_palette(scene)     # a generated image's pixels need a refresh
+                write_palette(scene, force=True)     # a generated image's pixels need a refresh
             set_backface_mode(props.backface_mode)
             if props.tile_geometry:
                 from .io import set_tile_geometry
