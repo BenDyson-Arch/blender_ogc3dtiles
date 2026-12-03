@@ -419,7 +419,13 @@ class _GlbPreparer:
             if c == 3:
                 px = np.concatenate([px, np.full((h, w, 1), 255, np.uint8)], axis=2)
             from .native_mesh import rgba_tiff
-            return {"w": w, "h": h, "tiff": rgba_tiff(w, h, np.ascontiguousarray(px))}
+            out = {"w": w, "h": h, "tiff": rgba_tiff(w, h, np.ascontiguousarray(px))}
+            # a stream with a GeoJSON overlay: cesium-native draws vector data with premultiplied alpha. Which
+            # overlay a raster is of is only known on the main thread, so a raster with some transparency
+            # gets its straight-alpha twin here, and the main thread picks (prepare_raster_in_main_thread)
+            if self._owner._vector_uids and c == 4 and int(px[:, :, 3].min()) < 255:
+                out["tiff_straight"] = rgba_tiff(w, h, np.ascontiguousarray(straight_alpha(px)))
+            return out
         except Exception as exc:          # noqa: BLE001
             print("[3DTiles/native] raster prepare failed: %r" % (exc,))
             return None
@@ -433,7 +439,17 @@ class _GlbPreparer:
         if not load_result or self._retired:
             return None
         name = "OGC3D Overlay %s" % self._owner._next_id()
-        RASTER_BYTES[name] = load_result["tiff"]
+        data = load_result["tiff"]
+        straight = load_result.get("tiff_straight")
+        if straight is not None:                     # of a GeoJSON overlay: its alpha is premultiplied
+            try:
+                uid = raster_tile.overlay.name
+                uid = uid() if callable(uid) else uid
+            except Exception:                        # noqa: BLE001
+                uid = None
+            if uid in self._owner._vector_uids:
+                data = straight
+        RASTER_BYTES[name] = data
         return {"image": name}
 
     def _note_links(self, tile, key) -> None:
@@ -690,33 +706,70 @@ def _geojson_bytes(src: str) -> bytes:
 
 
 def geojson_style(spec) -> dict:
-    """The colour (8-bit RGBA, as the user picked it) and line width (metres) a GeoJSON overlay draws its
-    features with, polygons and lines alike: white and 4 m unless the spec says otherwise."""
+    """How a GeoJSON overlay draws its features: ``color`` fills the polygons, ``stroke`` draws the lines and
+    the polygons' outlines (8-bit RGBA, as the user picked them), ``line_m`` is the width of both in metres on
+    the ground. White and 4 m unless the spec says otherwise; a spec without ``stroke`` strokes in its fill
+    colour."""
     def rgba(v):
         v = tuple(v) if v is not None else (1.0, 1.0, 1.0, 1.0)
         v = (tuple(v) + (1.0,))[:4] if len(v) == 3 else v[:4]
         return tuple(int(round(min(max(float(c), 0.0), 1.0) * 255)) for c in v)
-    return {"color": rgba(spec.get("color")), "line_m": max(float(spec.get("line_m", 4.0)), 0.0)}
+    fill = rgba(spec.get("color"))
+    return {"color": fill, "stroke": rgba(spec["stroke"]) if spec.get("stroke") is not None else fill,
+            "line_m": max(float(spec.get("line_m", 4.0)), 0.0)}
 
 
 def _vector_style(cs, spec):
-    """cesium-native's VectorStyle of a GeoJSON overlay (geojson_style): polygons filled and lines drawn with
-    one colour, the lines' width in metres on the ground. Each part is read, changed and set
-    back: the binding's members may be copies."""
+    """cesium-native's VectorStyle of a GeoJSON overlay (geojson_style). Each part is read, changed and set
+    back: the binding's members may be copies.
+
+    A polygon's outline is a style of its own, ``PolygonStyle.outline``, and it is empty by default: with the
+    line style alone a GeoJSON of polygons showed no line at any width. It gets the stroke here, the same as
+    LineStrings. A width of 0 draws neither."""
     vd = cs.vector_data
     st = geojson_style(spec)
     style = vd.VectorStyle(cs.utility.Color(*st["color"]))
-    line = style.line
-    line.color = cs.utility.Color(*st["color"])
-    line.width = st["line_m"]
-    line.width_mode = vd.LineWidthMode.METERS
-    style.line = line
+
+    def stroke(line):
+        line.color = cs.utility.Color(*st["stroke"])
+        line.width = st["line_m"]
+        line.width_mode = vd.LineWidthMode.METERS
+        return line
+
+    style.line = stroke(style.line)
     poly = style.polygon
     fill = poly.fill if poly.fill is not None else vd.ColorStyle()
     fill.color = cs.utility.Color(*st["color"])
     poly.fill = fill
+    poly.outline = stroke(poly.outline if poly.outline is not None else vd.LineStyle()) if st["line_m"] > 0 else None
     style.polygon = poly
     return style
+
+
+def straight_alpha(px):
+    """8-bit RGBA with premultiplied alpha (h, w, 4) as straight alpha, which is what Blender reads. cesium-native
+    draws vector data with its colours multiplied by their alpha: white at 0.5 came out as grey (128, 128, 128,
+    128), and the tile showed that grey at half strength where it should have shown white at half strength.
+    A clear pixel takes the colour of a neighbour that has one (the largest of the 3 x 3 around it), so that the
+    edge of a shape fades to its own colour and not to black when the image is filtered."""
+    px = np.asarray(px, dtype=np.uint8)
+    a = px[:, :, 3:4].astype(np.uint16)
+    rgb = (px[:, :, :3].astype(np.uint16) * 255 + (a >> 1)) // np.maximum(a, 1)
+    rgb = np.minimum(rgb, 255).astype(np.uint8)
+    clear = a[:, :, 0] == 0
+    if clear.any():
+        rgb[clear] = 0
+        wide = rgb.copy()
+        wide[:, 1:] = np.maximum(wide[:, 1:], rgb[:, :-1])
+        wide[:, :-1] = np.maximum(wide[:, :-1], rgb[:, 1:])
+        tall = wide.copy()
+        tall[1:] = np.maximum(tall[1:], wide[:-1])
+        tall[:-1] = np.maximum(tall[:-1], wide[1:])
+        rgb[clear] = tall[clear]
+    out = np.empty(px.shape, np.uint8)
+    out[:, :, :3] = rgb
+    out[:, :, 3] = px[:, :, 3]
+    return out
 
 
 def _make_overlay(cs, spec, asys=None):
@@ -930,6 +983,7 @@ class CesiumNativeBackend:
         self._freed = []
         self._overlay_events = []
         self._overlays = {}                     # uid -> RasterOverlay
+        self._vector_uids = set()               # uids of the GeoJSON overlays: their rasters are premultiplied
         self._excluders = {}                    # uid -> RasterizedPolygonsTileExcluder
         self._ds_excluder = None                # _dataset_excluder, while a dataset is moved
         self._fog = False                       # fog culling as last set (update_view)
@@ -1040,12 +1094,15 @@ class CesiumNativeBackend:
             return False
         if ov is None:
             return False
+        if spec.get("kind") == "GEOJSON":
+            self._vector_uids.add(spec["uid"])
         self._tileset.overlays.add(ov)
         self._overlays[spec["uid"]] = ov
         return True
 
     def remove_overlay(self, uid):
         ov = self._overlays.pop(uid, None)
+        self._vector_uids.discard(uid)
         if ov is not None and self._tileset is not None:
             try:
                 self._tileset.overlays.remove(ov)

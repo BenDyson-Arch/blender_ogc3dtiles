@@ -100,19 +100,51 @@ def globe(create_in=None):
     first tileset root (io.ensure_root_empty), whether Globe Navigation is used or not, in the 3D Tiles
     collection."""
     g = bpy.data.objects.get(GLOBE)
-    if g is not None or create_in is None:
+    if create_in is None:
+        return g
+    if g is not None:
+        globe_first(create_in, g)                    # a file from before: the Globe listed last
         return g
     g = bpy.data.objects.new(GLOBE, None)
     g.empty_display_type = "SPHERE"
     g.empty_display_size = 1.0
     g["ogc3dtiles_globe"] = True
-    from .io import ensure_collection
-    ensure_collection(create_in).objects.link(g)
+    globe_first(create_in, g)
     _mark_origin(g, create_in.ogc3dtiles)
     for o in bpy.data.objects:
         if o.get("ogc3dtiles_root") and o.parent is None:
             adopt_root(o, fresh=False)
     return g
+
+
+def globe_first(scene, g) -> None:
+    """List the Globe first in the 3D Tiles collection. The Outliner lists a collection's child collections
+    before its objects, whatever their names, so an object alone cannot come first: the Globe gets a child
+    collection of its own, named like it, kept first among the children. The children are listed in the order
+    they were linked; when the Globe's is not first the others are unlinked and linked again after it, in one
+    go, which keeps their ticks and eyes in the view layers (checked on Blender 5.3). Does nothing once in
+    place, and leaves a Globe the user moved to a collection of their own where it is."""
+    from .io import COLLECTION_NAME, ensure_collection
+    top = ensure_collection(scene)
+    homes = list(g.users_collection)
+    if homes and any(c.name not in (COLLECTION_NAME, GLOBE) for c in homes):
+        return                                       # the user's own collection
+    own = bpy.data.collections.get(GLOBE)
+    if own is None:
+        own = bpy.data.collections.new(GLOBE)
+    kids = list(top.children)
+    if not kids or kids[0] is not own:
+        rest = [c for c in kids if c is not own]
+        for c in rest:
+            top.children.unlink(c)
+        if top.children.get(own.name) is None:
+            top.children.link(own)
+        for c in rest:
+            top.children.link(c)
+    if own.objects.get(g.name) is None:
+        own.objects.link(g)
+    if top.objects.get(g.name) is not None:
+        top.objects.unlink(g)
 
 
 def _mark_origin(g, props) -> None:

@@ -360,7 +360,8 @@ def _overlay_specs(item, only=None) -> list:
                       "max_level": ov.max_level,
                       "detail_px": item.overlay_detail_px})
         if ov.kind == "GEOJSON":                    # how cesium-native draws the features (VectorStyle)
-            specs[-1].update(color=tuple(float(v) for v in ov.geojson_color), line_m=float(ov.line_width))
+            specs[-1].update(color=tuple(float(v) for v in ov.geojson_color),
+                             stroke=tuple(float(v) for v in ov.geojson_stroke), line_m=float(ov.line_width))
         if getattr(item, "kind", "") == "PLANE":    # an Image Plane: the overlay's footprint is wanted
             specs[-1]["plane"] = True
     return specs
@@ -3359,9 +3360,19 @@ def _draw_overlays(b, it, st) -> None:
         if ov.kind in ("URL", "TMS", "WMTS", "WMS", "BING"):
             ob.prop(ov, "url", text="URL")
         if ov.kind == "GEOJSON":
-            ob.prop(ov, "url", text="File or URL")
-            ob.prop(ov, "geojson_color", text="Colour")
-            ob.prop(ov, "line_width", text="Line width (m)")
+            row = ob.row(align=True)
+            row.prop(ov, "url", text="File / URL")
+            row.operator("ogc3dtiles.overlay_browse", text="", icon="FILEBROWSER")
+            # the two swatches on one row, each under its own name: a colour with an opacity shows it as a
+            # checkerboard in the right half of its swatch (Blender's drawing of a colour that has alpha)
+            row = ob.row()                           # not aligned: a gap keeps the two swatches apart
+            col = row.column(align=True)
+            col.label(text="Fill")
+            col.prop(ov, "geojson_color", text="")
+            col = row.column(align=True)
+            col.label(text="Stroke")
+            col.prop(ov, "geojson_stroke", text="")
+            ob.prop(ov, "line_width", text="Line width")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
         if ov.kind in ("ION", "BING", "GOOGLE"):

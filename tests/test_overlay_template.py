@@ -84,9 +84,30 @@ def test_an_overlay_slot_keeps_its_place_on_the_tile_object():
 
 def test_geojson_style_defaults_and_values():
     from blender_ogc3dtiles.tileset.native_backend import geojson_style
-    assert geojson_style({}) == {"color": (255, 255, 255, 255), "line_m": 4.0}
+    white = (255, 255, 255, 255)
+    assert geojson_style({}) == {"color": white, "stroke": white, "line_m": 4.0}
     st = geojson_style({"color": (0.0, 0.5, 1.0, 0.25), "line_m": 12.5})
-    assert st == {"color": (0, 128, 255, 64), "line_m": 12.5}
+    assert st == {"color": (0, 128, 255, 64), "stroke": (0, 128, 255, 64), "line_m": 12.5}     # strokes in its fill
+    st = geojson_style({"color": (0.0, 0.5, 1.0, 0.25), "stroke": (1.0, 0.0, 0.0, 1.0)})
+    assert st["stroke"] == (255, 0, 0, 255) and st["color"] == (0, 128, 255, 64)
     assert geojson_style({"color": (1.0, 0.0, 0.0)})["color"] == (255, 0, 0, 255)
     assert geojson_style({"color": (2.0, -1.0, 0.0, 1.0)})["color"][:2] == (255, 0)
     assert geojson_style({"line_m": -3})["line_m"] == 0.0
+
+
+def test_premultiplied_vector_rasters_become_straight_alpha():
+    import numpy as np
+    from blender_ogc3dtiles.tileset.native_backend import straight_alpha
+    px = np.zeros((3, 4, 4), np.uint8)
+    px[1, 1] = (128, 128, 128, 128)                  # white at 0.5, as cesium-native draws it
+    px[1, 2] = (13, 39, 128, 128)                    # (26, 77, 255) at 0.5
+    px[2, 3] = (10, 20, 30, 255)                     # opaque: as it is
+    out = straight_alpha(px)
+    assert tuple(out[1, 1]) == (255, 255, 255, 128)
+    assert tuple(int(v) for v in out[1, 2]) == (26, 78, 255, 128)
+    assert tuple(out[2, 3]) == (10, 20, 30, 255)
+    assert (out[:, :, 3] == px[:, :, 3]).all()       # the alpha is not touched
+    assert tuple(out[0, 0]) == (255, 255, 255, 0)    # a clear pixel next to a shape takes a neighbour's colour
+    assert tuple(out[0, 3])[3] == 0 and out[0, 3, :3].max() > 0
+    far = np.zeros((5, 5, 4), np.uint8); far[0, 0] = (255, 0, 0, 255)
+    assert tuple(straight_alpha(far)[4, 4]) == (0, 0, 0, 0)        # and one far from any shape stays black

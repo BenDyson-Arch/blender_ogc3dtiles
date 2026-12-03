@@ -372,7 +372,7 @@ OVERLAY_KINDS = [
     ("GOOGLE", "Google Map Tiles", "Google Map Tiles API 2D imagery (API key)"),
     ("DEBUG", "Debug colours", "cesium-native's tile colouriser (no server)"),
     ("GEOJSON", "GeoJSON", "A GeoJSON file or URL drawn into imagery by cesium-native: polygons filled, lines "
-     "a few metres wide (white and 4 m unless set otherwise), transparent elsewhere. A mask: OpenStreetMap water for a water shader, building footprints, a "
+     "and polygon outlines stroked (white and 4 m unless set otherwise), transparent elsewhere. A mask: OpenStreetMap water for a water shader, building footprints, a "
      "scatter class. Read once when the overlay starts"),
 ]
 
@@ -471,12 +471,20 @@ class OverlayItem(PropertyGroup):
                          default=1.0, min=0.0, max=1.0, update=_on_overlay_alpha)
     # GeoJSON: how cesium-native draws the features into imagery (its VectorStyle). Restarts the overlay
     geojson_color: FloatVectorProperty(
-        name="Colour", description="GeoJSON: colour and opacity of the features: polygons are filled with it, "
-                                   "lines drawn with it", subtype="COLOR_GAMMA", size=4,
+        name="Fill colour", description="GeoJSON: colour and opacity the polygons are filled with. The opacity "
+                                        "lets what is below show through, as the overlay's Opacity does",
+        subtype="COLOR_GAMMA", size=4,
+        min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
+    geojson_stroke: FloatVectorProperty(
+        name="Stroke colour", description="GeoJSON: colour and opacity of the lines, and of the outlines of "
+                                          "the polygons",
+        subtype="COLOR_GAMMA", size=4,
         min=0.0, max=1.0, default=(1.0, 1.0, 1.0, 1.0), update=_on_overlay_edit)
     line_width: FloatProperty(
-        name="Line width (m)", description="GeoJSON: width of the lines on the ground, in metres",
-        default=4.0, min=0.0, soft_max=100.0, update=_on_overlay_edit)
+        name="Line width", description="GeoJSON: width of the lines and of the polygon outlines on the "
+                                       "ground, in metres (type 20 km for a country seen from space). 0 draws "
+                                       "no line and no outline",
+        subtype="DISTANCE", unit="LENGTH", default=4.0, min=0.0, soft_max=100000.0, update=_on_overlay_edit)
     uid: StringProperty(default="", options={'HIDDEN'})
 
 

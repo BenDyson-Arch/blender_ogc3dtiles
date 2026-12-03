@@ -8,6 +8,10 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **The Globe Empty first in the Outliner.** *OGC3D Globe* was listed last in the `3D Tiles` collection, under
+  every tileset's collection: the Outliner lists child collections before objects. It now has a collection of
+  its own, named like it and kept first. A file from before is put in order at the next Start, and the ticks
+  and eyes of the tileset collections are kept.
 - **Grab (G) on a tileset of the whole Earth moved it far too fast.** A tileset that pages itself through
   external files as wide as a quarter of the globe (3dtiled's buildings) had each of those files taken for a
   dataset, with an Empty at its centre, thousands of kilometres from its tiles, and the tiles under it. Blender's
@@ -24,9 +28,20 @@ main branch and not in a release zip yet.
   tile from two properties of the tile object. The frozen copies are new objects without them, so each tile
   showed one texel stretched over it. Freeze now writes these values into each frozen material. It fixes
   overlays on frozen 3D Tiles too.
-- **GeoJSON overlay colour and line width.** A GeoJSON overlay has a **Colour** (with its opacity), for its
-  polygons and lines alike, and a **Line width (m)** in metres, instead of white and 4 m. Changing them restarts the overlay. They
-  are saved in the .blend and in libraries.
+- **GeoJSON overlay: fill, stroke and line width.** A GeoJSON overlay has a **Fill** colour for its polygons
+  and a **Stroke** colour for its lines and polygon outlines, each with its opacity, and a **Line width** in
+  metres (type `20 km` for a country), instead of white and 4 m. Three faults are fixed with it:
+  - *An opacity turned the colour grey.* cesium-native draws vector data with colours multiplied by their
+    opacity (premultiplied alpha) and Blender read them as they were: white at 0.5 showed as grey at half
+    strength. The load threads now divide the colour back, so a fill at 0.5 fades like the overlay's Opacity.
+  - *Line width did nothing on polygons.* A polygon's outline is a style of its own in cesium-native, empty by
+    default: only LineStrings were stroked. The outline now takes the stroke colour and the width.
+  - The **File / URL** field has a folder button that picks a `.geojson` or `.json` file from disk.
+
+  Changing a colour or the width restarts the overlay. They are saved in the .blend and in libraries. See
+  [Raster overlays](/features/raster-overlays#water-from-vector-data).
+- **A line above Scatter on colours.** In an overlay's box, a separator sets the scatter section apart from the
+  overlay's own settings.
 - **Raster overlays box: an Opacity for all the overlays.** It multiplies each overlay's own Opacity, live.
   *Raster detail px* moved just above the list.
 - **Clipping box: the list comes before the two switches** (mode, list, then *Also cut in Solid view and

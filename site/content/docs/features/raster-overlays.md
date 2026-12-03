@@ -114,10 +114,24 @@ https://ic.imagery1.arcgis.com/arcgis/rest/services/Sentinel2_10m_LandCover/Imag
 ## Water from vector data
 
 An overlay of type **GeoJSON** takes a GeoJSON file or URL and has cesium-native draw it into imagery
-(`GeoJsonDocumentRasterOverlay`): polygons filled, lines drawn a few metres wide, transparent elsewhere.
-**Colour** sets the colour and opacity of both, the polygons and the lines (white by default). **Line width
-(m)** is the width of the lines on the ground, in metres (4 by default). Changing them restarts the overlay. They are saved in the .blend and in
-libraries. Its alpha is a clean mask, sharp at any distance, for:
+(`GeoJsonDocumentRasterOverlay`): polygons filled, lines and polygon outlines stroked, transparent elsewhere.
+
+- **File / URL**: a path or an http(s) address. The folder button at its right picks a `.geojson` or `.json`
+  file from disk.
+- **Fill** is the colour the polygons are filled with, **Stroke** the colour of the lines (LineStrings) and
+  of the polygons' outlines. Both are white by default. Each has an opacity (the A of the colour picker): a
+  swatch then shows a checkerboard in its right half. A fill at 0.5 lets what is below show through at half
+  strength, as the overlay's own *Opacity* does.
+- **Line width** is the width of the lines and outlines on the ground, in metres (4 m by default). Type a
+  unit for a larger one: `20 km` for a country seen from space. A line thinner than a texel of the raster
+  hardly shows, so a width in metres that suits a city is invisible on a continent. 0 draws no line and no
+  outline.
+
+Changing them restarts the overlay. They are saved in the .blend and in libraries.
+
+![Japan's polygons from a GeoJSON on the WGS84 globe over Natural Earth II: fill blue at opacity 0.5, the relief showing through, stroke red, 20 km wide](/img/geojson_fill_stroke.jpg)
+
+Its alpha is a clean mask, sharp at any distance, for:
 
 - **Water** (an experiment, with no control in the sidebar yet: set `overlay.water = True` from Python). Every tile the overlay reaches gets the shared group
   *OGC3D Water* between its surface and the material output: a glossy surface with waves (noise as a bump,
@@ -202,10 +216,10 @@ holes.
   without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
   the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
   orthophotos, which include the overseas territories) gives way to the area, and the Area box shows.
-- A GeoJSON overlay on a plane draws its features in its own colour: blue at 0.6 opacity over the map, lines
-  15 m wide, for instance.
+- A GeoJSON overlay on a plane draws its features in its own colours: a blue fill at 0.45 opacity over the
+  map, an orange stroke 15 m wide, for instance.
 
-  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons and two lines in blue at 0.6 opacity, the lines 15 m wide](/img/image_plane_geojson_styled.jpg)
+  ![An Image Plane over Venice with the 1729 map and a GeoJSON overlay on top: two polygons filled in blue at 0.45 opacity, the map showing through, their outlines and two lines in orange, 15 m wide](/img/image_plane_geojson_styled.jpg)
 
 - A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
   is revealed as the box slides over it.

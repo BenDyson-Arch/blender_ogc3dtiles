@@ -30,6 +30,42 @@ def _redraw(context=None):
                 a.tag_redraw()
 
 
+class OGC3D_OT_OverlayBrowse(Operator):
+    """Pick a GeoJSON file on disk for the selected overlay"""
+    bl_idname = "ogc3dtiles.overlay_browse"
+    bl_label = "Select GeoJSON"
+    bl_options = {"REGISTER", "UNDO"}
+
+    filepath: StringProperty(subtype="FILE_PATH")
+    filter_glob: StringProperty(default="*.geojson;*.json", options={"HIDDEN"})
+
+    @staticmethod
+    def _overlay(context):
+        it = _active_item(context)
+        if it is None or not 0 <= it.active_overlay < len(it.overlays):
+            return None
+        return it.overlays[it.active_overlay]
+
+    def invoke(self, context, event):
+        ov = self._overlay(context)
+        if ov is None:
+            return {"CANCELLED"}
+        cur = ov.url.strip()
+        if cur and not cur.lower().startswith(("http://", "https://")):
+            p = os.path.expanduser(bpy.path.abspath(cur) if cur.startswith("//") else cur)
+            if os.path.isfile(p):
+                self.filepath = p
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, context):
+        ov = self._overlay(context)
+        if ov is None or not self.filepath:
+            return {"CANCELLED"}
+        ov.url = self.filepath                       # its update restarts the overlay on a running tileset
+        return {"FINISHED"}
+
+
 # ── Browse to a local / network tileset ──────────────────────────────────────
 
 class OGC3D_OT_TilesetBrowse(Operator):
@@ -769,6 +805,7 @@ _classes = [
     OGC3D_OT_DatasetUrlCopy,
     OGC3D_OT_SunFromOrigin,
     OGC3D_OT_TilesetBrowse,
+    OGC3D_OT_OverlayBrowse,
     OGC3D_OT_CacheTrim,
     OGC3D_LibraryRow,
     OGC3D_UL_LibraryEntries,

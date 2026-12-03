@@ -366,6 +366,7 @@ class OGC3D_OT_ScatterClassRemove(bpy.types.Operator):
 
 def draw(layout, ov) -> None:
     """The scatter section of an overlay, folded by default, in the tileset's overlay box."""
+    layout.separator(type="LINE")                    # a line: the scatter is apart from the overlay's own settings
     head, body = layout.panel("ogc3d_overlay_scatter", default_closed=True)
     head.prop(ov, "scatter", text="Scatter on colours (mask)")
     if body is None:
