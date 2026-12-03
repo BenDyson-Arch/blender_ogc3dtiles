@@ -17,6 +17,9 @@ description: "Done and planned"
   Measured for any tile drawn this way with Blender's `gpu` module (a batch and a texture per tile, no Blender
   data): 2.8 ms to build instead of 8.7 ms, then 1.5 to 2.7 ms per tile at every redraw from Python, so it
   would only pay off with few, large batches. See [Performance](/dev/performance).
+- [ ] A binding call that hands over several finished tiles' arrays at once (C++ in cesium-native-python):
+  the main thread waits for Python's lock once per tile today, 1.2 to 2.2 ms each. The Python side of
+  batching is tried first; see [Performance](/dev/performance).
 - [x] Feature tables → vertex attributes and per-class colors
 - [x] Per-point metadata on point clouds
 - [x] Tileset, group, tile and content metadata from `tileset.json`

@@ -71,6 +71,31 @@ Tips:
 - The beauty compositor shows less in a Cycles viewport than in EEVEE: see
   [Nodes: Compositor](/features/nodes-compositor).
 
+## Tilt-shift: a city as a model
+
+![The Pantheon in Rome through a 50 mm camera at f/0.001, focused on an Empty on the Pantheon: a sharp band across the middle, the near and far streets blurred, the city like a model on a table](/img/tilt_shift_pantheon.jpg)
+
+A tilt-shift photo makes a city look like a model on a table: one band is sharp, everything nearer and farther
+is blurred, as when a camera films something 50 cm away. Blender's own depth of field does it with real
+depth, in EEVEE, Cycles and the Material Preview viewport:
+
+1. **Camera** high above the streets, looking down at 30 to 50 degrees: about 500 m up for a city centre.
+2. **Camera > Depth of Field** on, with **Focus on Object** set to an Empty placed on the subject (the
+   Pantheon above). Keep the subject in the middle of the frame.
+3. **F-Stop** very low: **0.001** here. The blur has to look like that of a camera filming a model, not a city.
+   Depth of field shrinks with the size of the scene: a model 1,000 times smaller filmed at f/2.8 blurs like
+   the real city at about f/0.003. Start at 0.001 and raise it until the band is as wide as you want.
+4. **Lens** 35 to 50 mm: a longer lens flattens the view and the trick shows less.
+5. **Finish**: a low, hard sun, colours a little more saturated, more contrast. In an animation, a slower
+   frame rate (*Frame Step* 2 or 3) adds to the toy look.
+
+An orbit around the subject: parent the camera to an Empty at the subject, rotate that Empty once over the
+animation (linear keys), and aim the camera at the focus Empty with a *Track To* constraint. Set *Stream for*
+to *Scene camera* so that the tiles follow the camera, not the viewport you look through.
+
+The blur comes from the scene's depth, so the tiles must be in: wait for the viewport to settle, or render
+with [Animations that wait for their tiles](#animations-that-wait-for-their-tiles).
+
 ## Orthographic views
 
 ![An orthographic plan of the Colosseum, and from above with one colour per tile: exactly the frame, at even detail](/img/camera_ortho.jpg)

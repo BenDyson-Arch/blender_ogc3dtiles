@@ -95,6 +95,18 @@ The Empty sits at the centre of the dataset's bounding volume, unless that is fa
 of a country-wide LiDAR in a projected grid can have its centre hundreds of kilometres up. Above 9 km or
 more than 500 m under the ellipsoid, the Empty goes to the ellipsoid on the same vertical.
 
+**A tileset that pages itself is not a set of datasets.** A large tileset can be cut into many `tileset.json`
+files, each covering a part of the world: 3dtiled's buildings tileset is a quadtree of such files, the first ones a
+quarter of the globe each. They are the same dataset, cut in pages, but nothing in the file says so. Taken for
+datasets, each got its own Empty at the centre of its region. For a quarter of the globe, that centre lies
+thousands of kilometres from the tiles, deep under the surface, and Blender's grab (G) moves at the speed of
+its pivot's distance: 100 px of mouse moved such an Empty 96 km. So a child `tileset.json` whose region is
+wider than about 990 km (from its centre to a corner) is not taken for a dataset: its tiles hang under the
+tileset's root Empty, and the same grab moves 78 m.
+
+For a tileset you produce: mark the files that are only pages of one dataset with `"extras": {"cell": ...}` on
+the tile that points to them (any value). The add-on never takes such a tile for a dataset, whatever its size.
+
 **Also the datasets not loaded yet (beta)**, the second checkbox, makes those Empties at Start for every
 dataset the aggregate's `tileset.json` lists, before any tile of it is loaded: a sphere at its centre. The
 sphere has the dataset's size, up to a kilometre: Blender draws an Empty no larger, which is what the dots are

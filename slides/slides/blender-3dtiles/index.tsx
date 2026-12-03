@@ -50,6 +50,7 @@ const camPanoTop = shot('camera_pano_top.jpg');
 const entryBoxes = shot('tilesets_panel_boxes.png');
 const terrainLocal = shot('terrain_local_service.jpg');
 const imagePlane = shot('image_plane_venice.jpg');
+const tiltShift = shot('tilt_shift_pantheon_frame.jpg');
 const matchBefore = shot('site_match_before.jpg');
 const matchAfter = shot('site_match_after.jpg');
 const blendGiza = shot('site_blend.jpg');
@@ -762,6 +763,23 @@ const P19Render: Page = () => (
   </Frame>
 );
 
+const P19aTiltShift: Page = () => (
+  <Frame eyebrow="Rendering" title="Tilt-shift: Rome as a model on a table">
+    <TwoCol
+      leftWidth={620}
+      left={
+        <Bullets size={24}>
+          <Li k="Depth of field">Blender's own, from the real depth of the tiles: EEVEE, Cycles and the viewport.</Li>
+          <Li k="Focus">an Empty on the Pantheon, in the middle of the frame.</Li>
+          <Li k="F-stop 0.001">a model 1,000 times smaller at f/2.8 blurs like the city at f/0.003.</Li>
+          <Li k="Camera">50 mm, about 500 m up, looking down at 30 to 50 degrees; orbit with a turning Empty.</Li>
+        </Bullets>
+      }
+      right={<Shot src={tiltShift} width={1000} height={541} position="50% 50%" caption="The Pantheon in Google Photorealistic 3D Tiles, 50 mm at f/0.001, in the Material Preview viewport" />}
+    />
+  </Frame>
+);
+
 // A camera view with its top view inset in the top-right corner, as in the camera_projections clip of the Videos page:
 // the tiles that camera selected, one colour each, and its view volume in white.
 const CamView = ({ src, top, caption, width, height, zoom = 1 }: { src: string; top: string; caption: string; width: number; height: number; zoom?: number }) => (
@@ -1015,6 +1033,92 @@ const P26Voxels: Page = () => (
   </Frame>
 );
 
+// total: the last row is a sum (bold); off for a table whose rows are all alike
+const BuildTable = ({ head, rows, total = true }: { head: string[]; rows: string[][]; total?: boolean }) => (
+  <div style={{ display: 'grid', gridTemplateColumns: `440px repeat(${head.length - 1}, 1fr)`, fontSize: 25, lineHeight: 1.3 }}>
+    {head.map((h, i) => (
+      <div key={`h${i}`} style={{ padding: '10px 0', color: ink.muted, fontSize: 21, textAlign: i ? 'right' : 'left' }}>{h}</div>
+    ))}
+    {rows.flatMap((r, j) =>
+      r.map((c, i) => (
+        <div
+          key={`${j}-${i}`}
+          style={{
+            padding: '12px 0',
+            borderTop: `1px solid ${ink.rule}`,
+            textAlign: i ? 'right' : 'left',
+            fontFamily: i ? font.mono : undefined,
+            fontWeight: total && j === rows.length - 1 ? 600 : i === 0 ? 500 : 400,
+            color: total && j === rows.length - 1 ? ink.text : ink.soft,
+          }}
+        >
+          {c}
+        </div>
+      )),
+    )}
+  </div>
+);
+
+const P04dSteps: Page = () => (
+  <Frame eyebrow="A tile's build, step by step" title="Google over Rome: 6.2 ms a tile, now 4.6">
+    <TwoCol
+      leftWidth={1000}
+      left={
+        <BuildTable
+          head={['ms per tile, two runs each', 'Before', 'After']}
+          rows={[
+            ['Mesh: arrays, edges, checks, normals', '1.6 – 2.0', '0.6 – 0.65'],
+            ['Material and image', '3.4 – 3.6', '2.9 – 3.2'],
+            ['Object, scene settings, hide', '0.9', '0.9'],
+            ['Whole build', '6.1 – 6.2', '4.4 – 4.7'],
+          ]}
+        />
+      }
+      right={
+        <Bullets size={24}>
+          <Li k="Load threads">now work out edges, sharp edges, checks and unit normals; the main thread only writes them.</Li>
+          <Li k="Textures">loaded from a file the load thread wrote, once the antivirus has seen it (50 ms).</Li>
+          <Li k="Material and image">grow with the materials in the file: 0.7 ms under 500, 5 to 6 ms past 1,500 before, 3.7 now.</Li>
+          <Li k="Points">a material template too: 1.9 → 1.1 ms a tile.</Li>
+        </Bullets>
+      }
+    />
+  </Frame>
+);
+
+const P06bConvert: Page = () => (
+  <Frame eyebrow="glTF to Blender" title="What is converted, and on which thread">
+    <TwoCol
+      leftWidth={1060}
+      left={
+        <BuildTable
+          head={['A tile of 3,200 triangles, alone', 'Load thread', 'Main thread']}
+          rows={[
+            ['Positions, less their mean (float64 in the matrix)', 'numpy', '0.018 ms'],
+            ['Indices to one C int per corner; first corner per face', 'numpy', '0.017 ms'],
+            ['UVs per vertex to per corner, V turned over', '0.11 ms', '0.015 ms'],
+            ['Edges and the edge of each corner (glTF has none)', '0.25 ms', '0.016 ms'],
+            ['Normals as a custom_normal attribute', '0.06 ms', '0.007 ms'],
+            ['Colours, 8 or 16-bit to float32 RGBA', '0.02 ms', '0.008 ms'],
+            ['JPEG or PNG: the file itself, packed', '0.67 ms', '0.007 ms'],
+            ['Decoded pixels (KTX2, overlays): a TIFF header', '0.06 ms', '0.03 ms'],
+          ]}
+          total={false}
+        />
+      }
+      right={
+        <Bullets size={24}>
+          <Li k="The rule">numpy in the load thread makes each array as Blender takes it; the main thread makes one foreach_set per array.</Li>
+          <Li k="Normals">the old call, per face corner on the main thread: 2.6 ms. The attribute: 0.007 ms, the same shading.</Li>
+          <Li k="Images">no row flipped, no float pixels: a JPEG stays a JPEG, pixels get a TIFF header.</Li>
+          <Li k="Splats">colour to SH DC term, 18 attributes: 2.9 ms load, 1.7 ms main for 50,000.</Li>
+          <Li k="Measured">background Blender 5.3, medians of 31 meshes.</Li>
+        </Bullets>
+      }
+    />
+  </Frame>
+);
+
 const P27Tested: Page = () => (
   <Frame eyebrow="Tested on" title="From a basilica interior to the whole globe">
     <div style={{ display: 'flex', gap: 24 }}>
@@ -1151,6 +1255,7 @@ export default [
   P08SeeLod,
   P18Beauty,
   P19Render,
+  P19aTiltShift,
   P22Converged,
   P23Files,
   P24Overlays,
@@ -1161,6 +1266,8 @@ export default [
   P24cSetIn,
   P25Metadata,
   P26Voxels,
+  P04dSteps,
+  P06bConvert,
   P27Tested,
   P28Install,
   P29Close,

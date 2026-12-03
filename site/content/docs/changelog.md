@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Docs: tilt-shift.** [Rendering](/features/rendering#tilt-shift-a-city-as-a-model): Rome as a model on a
+  table with Blender's own depth of field (an Empty on the subject, f/0.001, a camera 500 m up), and how to
+  orbit it. A slide in the main deck, with the tile build and glTF to Blender slides from *Under the hood*.
+- **Docs: a tileset that pages itself.** [Several tilesets](/features/several-tilesets#a-tileset-of-tilesets)
+  explains the 990 km rule, and how a producer marks paging files (`extras.cell`) so they are never taken for
+  datasets.
 - **A hint when cesium-native's cache is too small.** Under *cesium-native cache MB* (LOD / Streaming > Cache),
   when the cache is full and 20 tiles or more were unloaded in the last 10 seconds as they left the view, the
   panel says so and names the trade: a bigger cache keeps them, for more memory (RAM, not the graphics card)
