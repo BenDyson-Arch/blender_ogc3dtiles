@@ -76,3 +76,24 @@ def test_tile_level_and_error_are_number_columns():
     again = feature_meta.note_tile(4, 2.0, "tiles/a.glb", registry)[feature_meta.TILE_RANDOM]
     assert a == again and 1 <= a <= feature_meta.TILE_COLORS + 1
     assert dict((n, k) for n, k, *_ in registry.columns())[feature_meta.TILE_RANDOM] == "class"
+
+
+def test_unit_colors_one_pass_matches_the_old_conversion():
+    import numpy as np
+    from blender_ogc3dtiles.tileset.native_mesh import unit_colors
+    rng = np.random.default_rng(1)
+    for dtype, top in ((np.uint8, 255), (np.uint16, 65535)):
+        for k in (3, 4):
+            a = rng.integers(0, top + 1, (500, k)).astype(dtype)
+            old = a.astype(np.float32) / float(top)
+            if k == 3:
+                old = np.concatenate([old, np.ones((len(old), 1), np.float32)], axis=1)
+            old = np.clip(old, 0.0, 1.0).astype(np.float32)
+            new = unit_colors(a)
+            assert new.dtype == np.float32 and new.shape == (500, 4) and new.flags.c_contiguous
+            assert np.array_equal(new, old)
+    f = np.array([[-0.5, 0.25, 2.0], [0.0, 1.0, 0.5]], np.float32)
+    assert np.array_equal(unit_colors(f), np.array([[0.0, 0.25, 1.0, 1.0], [0.0, 1.0, 0.5, 1.0]], np.float32))
+    assert unit_colors(np.zeros((3, 2), np.uint8)) is None          # not a colour
+    assert unit_colors(np.zeros((3, 3), np.int8)) is None           # signed: the slower way reads it
+    assert unit_colors(a[::2]).shape == (250, 4)                    # a view with a stride
