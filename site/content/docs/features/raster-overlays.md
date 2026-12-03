@@ -161,13 +161,11 @@ origin was put on the Matterhorn with *Search place*.
 
 ![A georeferenced 18th-century map of Venice on an Image Plane 40 m above Google Photorealistic 3D Tiles: where the map has no data the plane is see-through and the lagoon, the islands and the mainland of Google's tiles show](/img/image_plane_venice.jpg)
 
-The map is the *Nuova Pianta dell'Inclita Città di Venezia* of the
-[Thüringer Universitäts- und Landesbibliothek Jena](https://collections.thulb.uni-jena.de/api/iiif/presentation/v2/HisBest_derivate_00016950/manifest)
-(its IIIF manifest), georeferenced in [Allmaps](https://allmaps.org): see it in the
-[Allmaps viewer](https://viewer.allmaps.org/?url=https%3A%2F%2Fannotations.allmaps.org%2Fmaps%2F9d7b7a5682e89f4d)
-or in [Terrain Viewer](https://terrain-viewer.iconem.com/?lat=45.4375&lng=12.3358&zoom=13&overlayBasemapIds=custom-basemap-allmaps-9d7b7a5682e89f4d).
-Its annotation is `https://annotations.allmaps.org/maps/9d7b7a5682e89f4d`, and Allmaps' tile server serves the
-warped map as an XYZ template, the overlay's URL here:
+**See it in the [Allmaps viewer](https://viewer.allmaps.org/?url=https%3A%2F%2Fannotations.allmaps.org%2Fmaps%2F9d7b7a5682e89f4d)
+or in [Terrain Viewer](https://terrain-viewer.iconem.com/?zoom=14.93&lat=45.4364&lng=12.3331&showHillshade=false&showRasterBasemap=true&overlayBasemapIds=custom-basemap-allmaps-9d7b7a5682e89f4d&splitRatio=0.449).**
+The map is the *Nuova Pianta dell'Inclita Città di Venezia* of the Thüringer Universitäts- und
+Landesbibliothek Jena ([IIIF manifest](https://collections.thulb.uni-jena.de/api/iiif/presentation/v2/HisBest_derivate_00016950/manifest)),
+georeferenced in Allmaps. The overlay's URL is Allmaps' tile server, which serves the warped map as an XYZ template:
 `https://allmaps.xyz/{z}/{x}/{y}.png?url=https%3A%2F%2Fannotations.allmaps.org%2Fmaps%2F9d7b7a5682e89f4d`.
 
 An entry of type **Image Plane** is a surface that only carries its raster overlays: a georeferenced historical
