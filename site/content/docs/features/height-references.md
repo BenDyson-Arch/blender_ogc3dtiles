@@ -76,7 +76,9 @@ The report says by how much.
   offsets are remembered on the entry, like any move of those Empties.
 - **Once.** Nothing holds the dataset there afterwards. Undo, or the Empty's location, brings it back.
 - On a background entry the same button is **Match Dataset Heights to Terrain**: every other tileset moves
-  onto that one.
+  onto that one. With terrain blending on and the terrain streaming, it is the icon at the right of
+  *Height offset*; on an [Image Plane](/features/raster-overlays#an-image-plane-imagery-on-its-own) the icon at
+  the right of *Height*, which takes the move. The tooltip keeps the full name.
 - Only open ground is compared, so a building, a tree or a bridge that one of the two shows and the other
   does not, or shows differently from below, does not count. With too little open ground (under 5% of the
   shared cells: a scan with faces under its whole surface, for instance) the highest heights are compared

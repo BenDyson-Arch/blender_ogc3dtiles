@@ -1,11 +1,13 @@
 """Image Plane, Blender side: its footprint excluder while it streams, its sidebar box and From view.
 
-The maths are in ``image_plane`` (no bpy); the backend reads the plane settings from the entry's pseudo URL.
+The maths are in ``image_plane`` (no bpy); the backend reads the plane settings from the entry's pseudo URL. The
+Height is not in it: a driver on the root Empty's Z reads the entry's Height, so the plane moves without a reload.
 """
 from __future__ import annotations
 
 import threading
 
+import bpy
 from bpy.types import Operator
 
 from .. import image_plane
@@ -26,7 +28,75 @@ def entry_url(item) -> str:
     from ..tileset.origin import origin_lla
     props = getattr(item.id_data, "ogc3dtiles", None)
     origin = origin_lla(props) if props is not None else (0.0, 0.0, 0.0)
-    return image_plane.plane_url(item.plane_shape, origin, item.plane_height, entry_rect(item))
+    return image_plane.plane_url(item.plane_shape, origin, 0.0, entry_rect(item))   # Height: the root's Z
+
+
+HEIGHT_VAR = "plane_height"         # the variable of the root's Z driver: marks the driver as the plane's
+
+
+def _height_fcurve(root):
+    ad = root.animation_data
+    if ad is None:
+        return None
+    fc = ad.drivers.find("location", index=2)
+    if fc is None or fc.driver is None or HEIGHT_VAR not in fc.driver.variables:
+        return None
+    return fc
+
+
+def sync_height(root, scene, index) -> None:
+    """The root Empty of a plane stream: its Z follows the entry's Height (a driver on location Z, reading
+    ``scene.ogc3dtiles.tilesets[index].plane_height``), so Height moves and animates the plane with no reload.
+    The root rides the Globe through its Child Of constraint, on top of this location. ``index``: None for a
+    root that no longer belongs to a plane: the driver goes and Z is back to 0."""
+    if root is None:
+        return
+    fc = _height_fcurve(root)
+    if index is None:
+        if fc is not None:
+            root.animation_data.drivers.remove(fc)
+            root.location.z = 0.0
+        return
+    path = image_plane.height_driver_path(index)
+    if fc is not None:
+        t = fc.driver.variables[HEIGHT_VAR].targets[0]
+        if t.id == scene and t.data_path == path:
+            return
+        root.animation_data.drivers.remove(fc)
+    fc = root.driver_add("location", 2)
+    for m in list(fc.modifiers):                     # driver_add puts a generator: the value as it is
+        fc.modifiers.remove(m)
+    drv = fc.driver
+    drv.type = "SUM"
+    var = drv.variables.new()
+    var.name = HEIGHT_VAR
+    var.type = "SINGLE_PROP"
+    t = var.targets[0]
+    t.id_type = "SCENE"
+    t.id = scene
+    t.data_path = path
+
+
+def height_live(item) -> None:
+    """Height edited: the root moves now. A driver whose scene property is edited is not evaluated again until
+    the frame changes (Blender 5.3, the stream's root): its Z is set as well, and its animation tagged."""
+    try:
+        from . import _state
+        st = _state["streams"].get(item.uid) if item.uid else None
+        root = bpy.data.objects.get(st.get("root_obj") or "") if st else None
+    except Exception:                                # noqa: BLE001
+        return
+    if root is None or _height_fcurve(root) is None:
+        return
+    root.location.z = item.plane_height
+    root.update_tag(refresh={"OBJECT", "TIME"})
+
+
+def sync_height_of(scene, props, st) -> None:
+    """``sync_height`` for a stream: its entry's index while the stream is a plane, None otherwise."""
+    root = bpy.data.objects.get(st.get("root_obj") or "")
+    index = next((i for i, it in enumerate(props.tilesets) if it.uid == st.get("key")), None)         if st.get("plane") else None
+    sync_height(root, scene, index)
 
 
 def _fetched_extent(kind: str, url: str, layer: str):
@@ -84,6 +154,10 @@ def tick(props, st, item, now, apply_excluders) -> None:
     if st.get("backend") is None or now - st.get("plane_t", 0.0) < FOOTPRINT_EVERY_S:
         return
     st["plane_t"] = now
+    try:                                             # the entry moved in the list: the driver reads its new index
+        sync_height_of(item.id_data, props, st)
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] Image Plane height: {e}")
     try:
         specs = footprint_specs(st, item)
     except Exception as e:                           # noqa: BLE001
@@ -104,13 +178,45 @@ def dress_tile(obj) -> None:
         ovl.plane_alpha(m)
 
 
+def area_needed(it, st) -> bool:
+    """Is the Area worth showing: an enabled overlay of the plane has no extent the add-on can read
+    (image_plane.needs_area). While the plane streams, the extents fetched so far count."""
+    if not it.use_overlays:
+        return False
+    ovs = [(ov.uid, ov.kind) for ov in it.overlays if ov.enabled]
+    extents = {}
+    if st is not None and st.get("backend") is not None:
+        from ..tileset.native_backend import GEOJSON_BBOX
+        for ov in it.overlays:
+            if not ov.enabled:
+                continue
+            if ov.kind == "GEOJSON":
+                bb = GEOJSON_BBOX.get(ov.url.strip(), _PENDING)
+            elif ov.kind in ("TMS", "WMTS"):
+                doc = image_plane.tms_resource_url(ov.url) if ov.kind == "TMS" else image_plane.wmts_capabilities_url(ov.url)
+                bb = _EXTENTS.get((doc, ov.layer if ov.kind == "WMTS" else ""), _PENDING)
+            else:
+                continue
+            if bb is not _PENDING:
+                extents[ov.uid] = bb
+    return image_plane.needs_area(ovs, extents)
+
+
 def draw(layout, it, st) -> None:
     """The plane's own settings, in the entry's Properties box."""
-    layout.label(text="Shows the overlays below, nothing else", icon="IMAGE_REFERENCE")
     layout.row().prop(it, "plane_shape", expand=True)
-    layout.prop(it, "plane_height")
-    col = layout.column(align=True)
-    col.label(text="Area, degrees (templates, ion, Bing)")
+    row = layout.row(align=True)
+    row.prop(it, "plane_height")
+    if st is not None and st.get("backend") is not None:
+        row.operator("ogc3dtiles.match_heights", text="", icon="TRIA_DOWN_BAR")
+    if not area_needed(it, st):
+        return
+    from . import _fold_label
+    box = layout.box()
+    _fold_label(box.row(align=True), it, "show_plane_area", "Area, degrees", "SELECT_SET")
+    if not it.show_plane_area:
+        return
+    col = box.column(align=True)
     row = col.row(align=True)
     row.prop(it, "plane_west", text="W")
     row.prop(it, "plane_east", text="E")
@@ -120,12 +226,9 @@ def draw(layout, it, st) -> None:
     row = col.row(align=True)
     row.operator("ogc3dtiles.plane_from_view", icon="HIDE_OFF")
     row.operator("ogc3dtiles.plane_rect_clear", text="", icon="X")
-    if st is not None and st.get("backend") is not None:
-        feet = st.get("plane_feet")
-        layout.label(text=f"Tiles kept over {len(image_plane.footprint_union(feet))} area(s)" if feet
-                     else "Not limited: an overlay covers the world", icon="INFO")
-    elif entry_rect(it) is None:
-        layout.label(text="No area: templates cover the world", icon="INFO")
+    feet = st.get("plane_feet") if st is not None and st.get("backend") is not None else None
+    if feet:
+        box.label(text=f"Tiles kept over {len(image_plane.footprint_union(feet))} area(s)", icon="INFO")
 
 
 def _active_item(context):
@@ -195,7 +298,7 @@ class OGC3D_OT_PlaneFromView(Operator):
 
     def execute(self, context):
         it = _active_item(context)
-        z = it.plane_height if it.plane_shape == "FLAT" else 0.0
+        z = it.plane_height                          # the root's Z: either shape meets it at the origin
         r = view_footprint(context, z)
         if r is None:
             self.report({"WARNING"}, "No 3D view, or it does not see the ground")

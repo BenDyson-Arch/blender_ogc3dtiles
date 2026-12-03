@@ -162,31 +162,39 @@ origin was put on the Matterhorn with *Search place*.
 ![A georeferenced 18th-century map of Venice on an Image Plane 40 m above Google Photorealistic 3D Tiles: where the map has no data the plane is see-through and the lagoon, the islands and the mainland of Google's tiles show](/img/image_plane_venice.jpg)
 
 An entry of type **Image Plane** is a surface that only carries its raster overlays: a georeferenced historical
-map served as an XYZ template, an orthophoto, a GeoJSON mask. It needs no URL; its overlays box is open from
-the start. Where none of its overlays has imagery (outside a map's outline, a transparent pixel, a tile the
-server answers 404 for, a raster not loaded yet) the plane is see-through, so it can lie over Google 3D Tiles or
-a terrain.
+map served as an XYZ template, an orthophoto, a GeoJSON mask. It needs no URL; its overlays box comes first,
+open, with one empty overlay to fill. Where none of its overlays has imagery (outside a map's outline, a
+transparent pixel, a raster not loaded yet) the plane is see-through, so it can lie over Google 3D Tiles or a
+terrain. A tile the server answers 404 for shows the imagery of the tile above it, enlarged, when there is one
+(cesium-native's choice): Esri World Imagery past its last level over the ocean shows its coarser ocean, not
+holes.
 
 - **Flat** (the default) lays the plane on the plane tangent to the Earth at the
-  [scene origin](/features/scene-origin): it is Blender's ground, at the entry's *Height* above the origin
-  (its z). **Follow the ellipsoid** bends it with the Earth, raised by the origin's height plus *Height*, so
-  that both meet at the origin. Over 100 km the flat plane stands about 800 m above the ellipsoid.
-- **Area** (west, south, east, north, in degrees): where the overlays without an extent of their own (URL
-  templates, Cesium ion, Bing, Google, WMS) are limited to. **From View** fills it with the ground the 3D view
-  sees; a corner of the view above the horizon stops 50 km away. Without an area such an overlay covers the
-  world: the plane streams everywhere, and the server may answer 404 outside its map, which is fine.
+  [scene origin](/features/scene-origin): it is Blender's ground. **Ellipsoid** bends it with the Earth,
+  raised by the origin's height so that both meet at the origin. Over 100 km the flat plane stands about 800 m
+  above the ellipsoid.
+- **Height** raises the plane by that many metres. It is the Z of the plane's root Empty (a driver), so the
+  plane moves at once, with no reload, and Height can be keyframed. The button at its right is
+  *Match Height to Terrain*: it puts the plane on the terrain that streams, through Height.
+- **Area** (west, south, east, north, in degrees), a box that only shows when an overlay needs it: where the
+  overlays without an extent of their own (URL templates, Cesium ion, Bing, Google, WMS) are limited to.
+  **From View** fills it with the ground the 3D view sees; a corner of the view above the horizon stops 50 km
+  away. Without an area such an overlay covers the world: the plane streams everywhere, and the server may
+  answer 404 outside its map, which is fine.
 - The plane's tiles are only loaded over the **union of its overlays' footprints**: the area for those
   without an extent, the features' extent for a GeoJSON, the bounding box of a TMS's `tilemapresource.xml`,
   the layer's `WGS84BoundingBox` in a WMTS server's capabilities. A footprint that is the whole world (IGN's
-  orthophotos, which include the overseas territories) gives way to the area.
+  orthophotos, which include the overseas territories) gives way to the area, and the Area box shows.
+- A [clip box](/features/clipping) clips the plane like any tileset. Keyframe the box's location and the map
+  is revealed as the box slides over it.
 
-Changing the shape, the height, the area or the scene origin starts the plane again: its tiles come back from
-the HTTP cache.
+Changing the shape, the area or the scene origin starts the plane again: its tiles come back from the HTTP
+cache. Height does not.
 
 How it is made: the plane is cesium-native's WGS84 globe, whose quadtree gives the level of detail, and
 cesium-native sizes each raster from the tile's size on screen, so the imagery is finer than the triangles. A
 `RasterizedPolygonsTileExcluder` keeps the tiles inside the footprints. The load threads press each tile's
-vertices onto the plane after cesium-native has computed its overlay texture coordinates, so the imagery stays
+vertices onto the plane, at height 0, after cesium-native has computed its overlay texture coordinates, so the imagery stays
 where it belongs. The plane's material feeds the union of its overlays' alphas to the shader's Alpha
 (*Dithered* render method, transparent shadows), and tests that the overlay coordinates fall inside the raster,
 so a raster that covers part of a tile is not stretched past its edge. Its tiles come from the tile pool, with

@@ -38,6 +38,11 @@ Ion, globe and terrain entries need the cesium-native backend.
 - Under the entry's fields, each of *Raster overlays*, *Clipping*, *Color correction* and *Terrain blending
   (beta)* is a box with a checkbox. Once ticked, the arrow at the right of its first row folds the box
   without switching it off.
+- The *Type* menu shows each type's icon: a globe for the WGS84 globe, a slope for terrain, an
+  array for 3D Tiles, nodes for a 3dtiled aggregate, a link for Cesium ion, a picture for an Image Plane.
+- On a globe, a terrain or an Image Plane the *Raster overlays* box comes before *Clipping*. Ticking *Raster
+  overlays* on an entry with no overlay adds an empty one, ready for its URL; the overlay library fills it.
+- With an empty list the panel says *Add a tileset first:* with the + and bookmark icons.
 - **Match Height to Terrain** and **Color correction** are on
   [Heights and colors between tilesets](/features/height-references).
 
