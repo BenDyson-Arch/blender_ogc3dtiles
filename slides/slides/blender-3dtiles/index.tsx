@@ -48,6 +48,7 @@ const camOrthoTop = shot('camera_ortho_top.jpg');
 const camPanoTop = shot('camera_pano_top.jpg');
 const entryBoxes = shot('tilesets_panel_boxes.png');
 const terrainLocal = shot('terrain_local_service.jpg');
+const imagePlane = shot('image_plane_venice.jpg');
 const matchBefore = shot('site_match_before.jpg');
 const matchAfter = shot('site_match_after.jpg');
 const blendGiza = shot('site_blend.jpg');
@@ -859,6 +860,24 @@ const P24Overlays: Page = () => (
   </Frame>
 );
 
+const P24ePlane: Page = () => (
+  <Frame eyebrow="Image Plane" title="A georeferenced map on its own, over the 3D tiles">
+    <TwoCol
+      leftWidth={620}
+      left={
+        <Bullets size={24}>
+          <Li k="An entry type">no URL, only raster overlays: an XYZ template, TMS, WMTS, WMS, a GeoJSON mask.</Li>
+          <Li k="See-through">where the overlays have no imagery, the tiles below show.</Li>
+          <Li k="Flat or Ellipsoid">on Blender's ground at the scene origin, at a height, or bent with the Earth.</Li>
+          <Li k="Footprints">streamed only over the union of the overlays' extents.</Li>
+          <Li k="The map">Nuova Pianta dell'Inclita Città di Venezia, ThULB Jena, georeferenced in Allmaps: <A href="viewer.allmaps.org/?url=https://annotations.allmaps.org/maps/9d7b7a5682e89f4d">viewer.allmaps.org</A>.</Li>
+        </Bullets>
+      }
+      right={<Shot src={imagePlane} width={1000} height={604} position="50% 50%" caption="An 18th-century map of Venice on an Image Plane 40 m above Google Photorealistic 3D Tiles" />}
+    />
+  </Frame>
+);
+
 const P24aTerrain: Page = () => (
   <Frame eyebrow="Terrain" title="Any terrain as a tileset, from a server on your own machine too">
     <TwoCol
@@ -891,6 +910,7 @@ const P24bEntry: Page = () => (
               ['Terrain', 'quantized-mesh: a layer.json'],
               ['WGS84 globe', 'the bare ellipsoid, for imagery'],
               ['Aggregate', 'a tileset of tilesets from a 3dtiled server'],
+              ['Image Plane', 'raster overlays alone, flat or curved'],
             ].map(([k, v]) => (
               <div key={k} style={{ flex: 1, background: ink.panel, borderRadius: 10, padding: '14px 16px' }}>
                 <div style={{ fontSize: 22, fontWeight: 500 }}>{k}</div>
@@ -1070,8 +1090,9 @@ export const notes: (string | undefined)[] = [
   `Blender cannot pause a render to wait for tiles. The converged animation steps through the frames itself and renders each one once its tiles are in.`,
   `Files: local and NAS tilesets, libraries, copy into project, exports.`,
   `Raster overlays the way Cesium for Unreal does them, with presets that need no key.`,
+  `An Image Plane carries only its overlays. Here an 18th-century map of Venice, georeferenced in Allmaps, floats above Google's tiles, which show wherever the map has no data.`,
   `Terrain is a tileset like the others. The window on the left is the local service that serves it.`,
-  `Everything about one entry: the five types, then the six things its boxes do.`,
+  `Everything about one entry: the six types, then the six things its boxes do.`,
   `St Peter's in Rome: as loaded, after Match Colors, and with terrain blending.`,
   `Metadata as colours: classes with a palette, numbers with a ramp.`,
   `Voxels as blocks, volumes, or as colours on other tilesets. Phases, in beta, build on the same voxel grid.`,
@@ -1112,6 +1133,7 @@ export default [
   P22Converged,
   P23Files,
   P24Overlays,
+  P24ePlane,
   P24aTerrain,
   P24bEntry,
   P24cSetIn,
