@@ -620,17 +620,24 @@ class TilesetMetadata:
         self.by_key = {}         # content_key(content URL) -> {"name": value}
         self.datasets = {}       # tileset.json URL -> [{url, key, props, centre, radius}]: its external tilesets
         self.names = {}          # content URL, and content_key of it -> the value of its `NAME` semantic
+        self.titles = {}         # tileset.json URL (as asked, and without its query) -> the tileset's own name
         self.version = 0         # goes up with every tileset.json that lists datasets
 
     def clear(self):
         with self._lock:
             self.tileset, self.by_content, self.by_key, self.datasets, self.names = {}, {}, {}, {}, {}
+            self.titles = {}
             self.version += 1
 
     def datasets_of(self, url) -> list:
         """The external tilesets a tileset.json lists (an aggregate's datasets), by the URL it was asked with."""
         with self._lock:
             return list(self.datasets.get(url) or self.datasets.get(url.split("?", 1)[0]) or ())
+
+    def title_of(self, url) -> str:
+        """The name a tileset.json gives itself (tileset_title), by the URL it was asked with, or ""."""
+        with self._lock:
+            return self.titles.get(url) or self.titles.get(url.split("?", 1)[0]) or ""
 
     def note(self, url, doc, asked_url=None):
         groups = doc.get("groups") or []
@@ -696,7 +703,12 @@ class TilesetMetadata:
         if isinstance(doc.get("root"), dict):
             walk(doc["root"], {}, None)
         top = _entity_properties(doc.get("metadata"))
+        title = semantic_name(doc.get("metadata"))[:40] or tileset_title(doc)
         with self._lock:
+            if title:
+                self.titles.setdefault(url, title)
+                if asked_url:
+                    self.titles.setdefault(asked_url, title)
             self.tileset.update(top)
             self.by_content.update(found)
             self.by_key.update({content_key(k): v for k, v in found.items()})
@@ -709,6 +721,27 @@ class TilesetMetadata:
                 self.version += 1
 
 
+TITLE_KEYS = ("name", "title")
+
+
+def tileset_title(doc) -> str:
+    """The name a tileset.json gives itself, or "": a ``name`` or ``title`` property of its tileset metadata (any
+    case), else of ``asset.extras``, else ``asset.title``. The semantic NAME is read by the caller, which knows
+    the schema. Kept short: the list entry, the root Empty and the collection are named after it."""
+    if not isinstance(doc, dict):
+        return ""
+    asset = doc.get("asset") if isinstance(doc.get("asset"), dict) else {}
+    for d in (_entity_properties(doc.get("metadata")), asset.get("extras"), asset):
+        if not isinstance(d, dict):
+            continue
+        low = {str(k).lower(): v for k, v in d.items()}
+        for k in TITLE_KEYS:
+            v = low.get(k)
+            if isinstance(v, str) and v.strip():
+                return " ".join(v.split())[:40]
+    return ""
+
+
 def _entity_properties(entity):
     return dict(entity.get("properties") or {}) if isinstance(entity, dict) else {}
 
@@ -718,7 +751,8 @@ TILESET_METADATA = TilesetMetadata()
 
 def note_tileset_json(url, data):
     """Collect the metadata of a tileset.json. Anything else is left alone."""
-    if b'"root"' not in data or (b'"metadata"' not in data and b'.json' not in data):
+    if b'"root"' not in data or (b'"metadata"' not in data and b'.json' not in data
+                                 and b'"name"' not in data and b'"title"' not in data):
         return
     try:
         doc = json.loads(data)

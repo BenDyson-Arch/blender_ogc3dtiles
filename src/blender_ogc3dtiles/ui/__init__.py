@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import time
 import uuid
 
@@ -1886,6 +1887,8 @@ def stream_tick(context) -> bool:
             loaded += len(st["tiles"])
             continue
         if st["mode"] == "native":
+            if not st.get("titled"):
+                _apply_title(props, st)
             _tick_clip(scene, props, st, now)
             if st.get("plane"):
                 from . import plane
@@ -2836,6 +2839,45 @@ def _short_label(url: str) -> str:
             return parts[-1][:-5][:40]
         return parts[-2][:40]
     return (parts[-1] if parts else "tileset")[:40]
+
+
+def auto_named(name: str, url: str) -> bool:
+    """The entry still has the name the add-on gave it (from its URL, or "tileset <n>"), not one typed in."""
+    n = (name or "").strip()
+    return not n or n == _short_label(url) or bool(re.fullmatch(r"tileset \d+", n))
+
+
+def _apply_title(props, st) -> None:
+    """Name an entry after its tileset's own name (tileset.json metadata, feature_meta.tileset_title) once its
+    root tileset.json is read, if the entry still has the name made from its URL. The root Empty and the
+    collection follow. Checked each tick until the root tileset.json is in, before the first tiles are built in
+    most cases (the tile templates are keyed by the root's name)."""
+    item = next((it for it in props.tilesets if it.uid == st["key"]), None)
+    if item is None or item.kind != "TILESET":
+        st["titled"] = True
+        return
+    from ..tileset.feature_meta import TILESET_METADATA
+    title = TILESET_METADATA.title_of(st.get("url") or "")
+    if not title:
+        st["titled_tries"] = st.get("titled_tries", 0) + 1
+        if st["titled_tries"] > 600:                 # no name in its tileset.json: stop asking
+            st["titled"] = True
+        return
+    st["titled"] = True
+    if title == item.name or not auto_named(item.name, item.url.strip()):
+        return
+    root = bpy.data.objects.get(st.get("root_obj") or "")
+    coll = bpy.data.collections.get(st.get("coll") or "")
+    if bpy.data.objects.get(_root_name(title)) or bpy.data.collections.get(_coll_name(title)):
+        return                                       # taken (another entry, an earlier run): keep the URL's name
+    if root is not None:
+        root.name = _root_name(title)
+        st["root_obj"] = root.name
+    if coll is not None:
+        coll.name = _coll_name(title)
+        st["coll"] = coll.name
+    st["name"] = title
+    item.name = title
 
 
 def _root_name(name: str) -> str:
