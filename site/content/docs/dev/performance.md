@@ -2125,13 +2125,108 @@ These runs have no window. In a window the runs could not be told apart that nig
 second whatever the code (the code of `a65eea2` too), with two other Blender windows in use on the same
 graphics card. Worth measuring again in a window on a quiet machine.
 
+### 3dtiled lean buildings
+
+3dtiled serves the Overture Maps buildings of the whole Earth (`https://3dtiled.iconem.com/buildings/tileset.json`).
+`lean=1` in the query drops the normals, the feature ids and the attribute table: 16 bytes a vertex instead of
+32. `lean=normals` drops the normals and keeps the ids and the table. Since the night of 4 December the
+server also welds a lean tile's vertices: 40 % fewer (the walls of a building share their corners). Without
+normals, the load thread marks the edges sharper than 50 degrees (`native_mesh._topology`, the same edges as
+Blender's `set_sharp_from_angle`), so it has more to do. Blender's main thread has less: no custom normals to
+set, and fewer vertices. So the question was which side wins.
+
+Streamed without a window, as in the hand-over runs above: the add-on's own step 20 times a second for the scene
+camera, over Paris and over Manhattan, at 600 m 45 degrees down and then at 250 m looking ahead, each until
+its view is complete. Each run started with an empty private cache (cold), then a second run read the cache it
+had filled (warm). Plain and lean tiles were alternated run after run, 7 runs a side, *Read feature metadata*
+off. Medians of the runs, smallest to largest. A tile's build is `_build_native_tile` on the main thread. Its
+load is everything its load thread does once the tile is downloaded, from cesium-native's decoding to the
+hand-over arrays:
+
+| Per tile | Paris, plain | Paris, `lean=1` | Manhattan, plain | Manhattan, `lean=1` |
+|---|---|---|---|---|
+| **Main thread: build**, cold | 1.17 ms (0.99 to 1.44) | **0.78 ms** (0.70 to 0.87) | 1.16 ms (1.09 to 2.36) | **0.76 ms** (0.75 to 0.85) |
+| ... warm | 1.12 ms (0.99 to 2.26) | **0.77 ms** (0.68 to 0.97) | 1.15 ms (1.10 to 1.65) | **0.75 ms** (0.70 to 0.86) |
+| Main thread: wait at the hand-over, cold | 0.40 ms (0.31 to 0.44) | 0.35 ms (0.29 to 0.43) | 0.27 ms (0.26 to 0.49) | 0.28 ms (0.26 to 0.32) |
+| **Load thread**, cold | 6.3 ms (5.6 to 7.5) | 5.6 ms (5.2 to 7.7) | 6.2 ms (6.1 to 15.7) | 6.3 ms (6.1 to 7.8) |
+| ... warm | 20.4 ms (17.4 to 49.7) | 29.5 ms (26.0 to 36.0) | 13.9 ms (11.9 to 19.4) | 27.1 ms (25.7 to 29.9) |
+| ... of which edges and sharp edges, cold / warm | 2.4 / 4.9 ms | 3.9 / 14.8 ms | 2.8 / 4.1 ms | 4.8 / 13.8 ms |
+| ... of which normals, cold / warm | 1.2 / 4.5 ms | none | 1.2 / 3.0 ms | none |
+| Builds of both views (264 and 259 tiles), cold | 528 ms (490 to 691) | 349 ms (326 to 391) | 395 ms (378 to 864) | 276 ms (266 to 321) |
+| Both views complete, cold | 44.7 s (41.8 to 48.5) | **37.3 s** (34.3 to 52.0) | 44.7 s (39.2 to 49.1) | **40.2 s** (33.6 to 43.2) |
+| ... warm | 23.7 s (23.1 to 27.9) | 22.4 s (22.1 to 23.1) | 23.2 s (23.1 to 25.6) | 22.8 s (22.6 to 23.2) |
+| Disk cache afterwards | 772 MB | 344 MB | 585 MB | 269 MB |
+
+With `transform=meshopt` on both sides, the same seven runs: a build takes 0.81 ms where it took 1.06 (Paris)
+and 0.76 where it took 1.11 (Manhattan); cold views complete in 35.0 s against 36.9 and in 33.7 s against 41.8;
+the cache holds 148 MB against 237 and 126 against 193. With *Read feature metadata* on, `lean=normals` against
+the plain tiles, 5 cold runs a side: a build takes 1.16 ms (1.00 to 1.18) against 1.47 (1.35 to 2.01) over Paris
+and 1.11 (1.01 to 1.22) against 1.45 (1.40 to 1.55) over Manhattan. The load thread takes 23 and 26 ms a tile
+against 18 and 17, and the views complete in 39.1 s against 43.6 and in 35.9 s against 43.1.
+
+Where the load thread's time goes, one thread, nothing else in Python: 18 tiles of both cities as served, each
+read by cesium-native, made into the add-on's payload and built into a Blender mesh, 9 rounds with the variants
+alternated. Sums over the 18 tiles of each tile's median:
+
+| One thread, 18 tiles | Plain | `lean=1` | Plain, meshopt | `lean=1`, meshopt |
+|---|---|---|---|---|
+| Vertices (triangles: 1.37 M on every side) | 2.48 M | 1.46 M | 2.48 M | 1.46 M |
+| On the wire / decoded | 26.6 / 99.9 MB | 16.6 / 39.9 MB | 10.8 / 23.7 MB | 5.9 / 11.9 MB |
+| Main thread: build | 40.7 ms | 32.7 ms | 40.8 ms | 33.1 ms |
+| Load thread: cesium-native's reading (C++) | 51.6 ms | 22.0 ms | 104.0 ms | 43.4 ms |
+| Load thread: the payload (Python, numpy) | 229.4 ms | 259.7 ms | 291.9 ms | 291.3 ms |
+| ... of which edges, and sharp edges for lean | 115.1 ms | 212.9 ms | 119.5 ms | 216.6 ms |
+| ... of which normals | 41.3 ms | none | 58.4 ms | none |
+| ... of which centring the positions | 30.4 ms | 17.0 ms | 33.2 ms | 18.6 ms |
+| Load thread in all | 281 ms | 282 ms | 396 ms | 335 ms |
+
+Sharp edges are the lean tile's extra work. On the plain tiles' own arrays, `_topology` takes 112 ms for the
+edges alone and 201 ms with the sharp edges. So in a lean tile about half of the 213 ms is sharp edges: face
+normals for every triangle, then one comparison for each edge that two faces share (1.31 M of the 2.77 M edges;
+454,000 of them come out sharp). Alone, in one thread, it is offset by what goes away: the normals, and the
+work cesium-native and the centring do on 40 % fewer vertices. In the streamed runs the load threads prepare tiles
+side by side and wait for Python's lock. Cold, they wait for the downloads too, and a lean tile costs about the
+same. Warm, tiles come off the disk faster than the threads prepare them, and `_topology`'s numpy calls wait
+longer for the lock: 30 ms a tile instead of 20 over Paris. The main thread hardly waits longer for it
+(0.92 ms at the hand-over against 0.91 over Paris, 0.98 against 0.82 over Manhattan), and the views are
+complete as soon.
+
+Can the sharp edges be skipped? No. The same stills over Paris in EEVEE, plain, `lean=1`, and `lean=1` with no
+edge marked sharp. The face-corner normals Blender shades with, compared with the plain tiles' on 30 tiles
+(10.8 M corners):
+
+| | `lean=1` | `lean=1`, no sharp edges |
+|---|---|---|
+| Corners off by more than 10 degrees | 5.3 % | 68 % |
+| ... more than 30 degrees | 0.09 % | 61 % |
+| Pixels off by more than 8 / 255, oblique / close view | 0.56 / 0.43 % | 6.8 / 8.1 % |
+
+With sharp edges a lean tile looks like the plain one. The corners that differ are on round and many-sided
+buildings, whose facets meet at less than 50 degrees: they shade smooth instead of faceted, which looks
+better if anything. Without sharp edges every building is shaded like a pillow, and long roofs show dark
+smears. Now that the vertices are welded, the sharp edges are what keeps a wall flat.
+
+So the add-on asks for lean tiles (`aggregate.buildings_url`): `lean=1` while *Read feature metadata* is off,
+`lean=normals` while it is on. Only a 3dtiled server's `/buildings/tileset.json` gets it, and only when its
+query does not say `lean` already (`lean=0` keeps the full tiles). Ticking *Read feature metadata* changes the
+URL, and the stream starts again with the feature ids. The main thread builds each tile about a third sooner.
+The load threads spend about as long on it cold and longer warm. Views are complete 4.5 to 7.4 s sooner cold,
+and the cache is less than half the size.
+
+Earlier the same night, before the server welded the vertices, the lean tiles had as many vertices as the plain
+ones, and every wall its own. Three runs a side gave no clear gain then. A build took 1.15 ms against 1.29
+over Manhattan (and varied too much over Paris to say). The load threads took 20 % longer to twice as long. The
+views were complete in about the same time: 46.0 s against 45.7 over Paris, 42.7 against 46.6 over Manhattan.
+
 ### What is left
 
 - The hand-over still costs 1.5 to 2.3 ms a tile. Handing several tiles over in one call is the binding's
   to do.
 - A load thread still spends 90 to 200 ms on a tile over Rome for a few milliseconds of work: the wait for
   Python's lock, which only fewer and larger numpy calls, or the same work in C++, would shorten.
-- Sharp edges of a mesh without normals, and the range of a number column (above).
+- Sharp edges of a mesh without normals, and the range of a number column (above). Sharp edges are now about
+  half of a lean building tile's load time (3dtiled lean buildings, above): fewer numpy passes over the face
+  normals would make warm streams cheaper on the load threads.
 
 ## Tile materials from a template
 
