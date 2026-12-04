@@ -14,6 +14,7 @@ show a still here.
 <a href="#clip-highlights"><video src="/video/highlights.mp4" poster="/video/highlights.jpg" muted playsinline preload="none"></video><span>Highlights reel</span></a>
 <a href="#clip-camera_split_rome"><video src="/video/camera_split_rome.mp4" poster="/video/camera_split_rome.jpg" muted playsinline preload="none"></video><span>The camera decides what streams</span></a>
 <a href="#clip-navigate_rome"><video src="/video/navigate_rome.mp4" poster="/video/navigate_rome.jpg" muted playsinline preload="none"></video><span>Navigating as usual</span></a>
+<a href="#clip-pantheon_tiltshift"><video src="/video/pantheon_tiltshift.mp4" poster="/video/pantheon_tiltshift.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Tilt-shift on the Pantheon</span></a>
 <a href="#clip-gizeh_orbit"><video src="/video/gizeh_orbit.mp4" poster="/video/gizeh_orbit.jpg" autoplay loop muted playsinline preload="metadata"></video><span>Giza, Solid view</span></a>
 <a href="#clip-bayon_shading"><video src="/video/bayon_shading.mp4" poster="/video/bayon_shading.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Bayon, clay against albedo</span></a>
 <a href="#clip-bayon_split"><video src="/video/bayon_split.mp4" poster="/video/bayon_split.jpg" autoplay loop muted playsinline preload="metadata"></video><span>The Bayon, the shared shader</span></a>
@@ -55,6 +56,19 @@ fade out behind it.
 view goes, and the sidebar shows the counts live.
 
 ## Rendered frame by frame
+
+<video id="clip-pantheon_tiltshift" src="/video/pantheon_tiltshift.mp4" poster="/video/pantheon_tiltshift.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+**Tilt-shift on the Pantheon, Rome.** Google Photorealistic 3D Tiles with Blender's own depth of field, no
+compositor: at f/0.001 the city reads as a model on a table. The camera orbits once and the clip loops. How
+to set it up: [Tilt-shift](/features/rendering#tilt-shift-a-city-as-a-model).
+
+- Camera: 50 mm, f/0.001, focus on an Empty on the Pantheon's roof (35.8 m), 500 m above it and 700 m out,
+  aimed by a *Track To*; an Empty at the Pantheon turns it once in 480 frames, with linear keys.
+- Render: EEVEE, 64 samples, 1920 x 1080, 24 fps, 20 s. Max SSE 10, *Stream for* the scene camera.
+- Time: 53 minutes for the 480 frames (Blender 5.3.0, `blender -b file.blend -a`). A frame took a median
+  6.3 s (5.2 to 27 s, the first the longest), of which a median 1.3 s waiting for its tiles (1 to 10 s). No
+  frame reached *Max wait*.
 
 <video id="clip-gizeh_orbit" src="/video/gizeh_orbit.mp4" poster="/video/gizeh_orbit.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
 

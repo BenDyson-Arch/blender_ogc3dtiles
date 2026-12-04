@@ -96,6 +96,11 @@ to *Scene camera* so that the tiles follow the camera, not the viewport you look
 The blur comes from the scene's depth, so the tiles must be in: wait for the viewport to settle, or render
 with [Animations that wait for their tiles](#animations-that-wait-for-their-tiles).
 
+<video src="/video/pantheon_tiltshift.mp4" poster="/video/pantheon_tiltshift.jpg" autoplay loop muted playsinline style="width:100%;height:auto;aspect-ratio:auto 16/9;border-radius:8px"></video>
+
+That orbit on the Pantheon, rendered with its tiles waited for: 480 frames at 1920 x 1080 in EEVEE, 53 minutes
+on a laptop (a median 6.3 s a frame). Settings and timings on [Videos](/guide/videos#clip-pantheon_tiltshift).
+
 ## Orthographic views
 
 ![An orthographic plan of the Colosseum, and from above with one colour per tile: exactly the frame, at even detail](/img/camera_ortho.jpg)

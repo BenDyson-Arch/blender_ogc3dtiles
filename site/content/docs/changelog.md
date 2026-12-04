@@ -8,6 +8,8 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Video: tilt-shift on the Pantheon.** A 20 s orbit over Rome at f/0.001, on [Videos](/guide/videos#clip-pantheon_tiltshift)
+  with its settings and timings, and in [Rendering](/features/rendering#tilt-shift-a-city-as-a-model).
 - **Docs: tilt-shift.** [Rendering](/features/rendering#tilt-shift-a-city-as-a-model): Rome as a model on a
   table with Blender's own depth of field (an Empty on the subject, f/0.001, a camera 500 m up), and how to
   orbit it. A slide in the main deck, with the tile build and glTF to Blender slides from *Under the hood*.
