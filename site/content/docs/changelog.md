@@ -15,6 +15,13 @@ main branch and not in a release zip yet.
   specifications, 3DTilesRendererJS): 6 requests still to open, the 24 we opened that are still open, 31 threads
   of others we commented on or follow, and 49 merged or closed, each with what the add-on does meanwhile. Read
   from GitHub on 4 December.
+- **3dtiled buildings: lean tiles.** The Overture buildings of a 3dtiled server (`/buildings/tileset.json`)
+  are now asked for without normals: `lean=1` while *Read feature metadata* is off (no feature ids or table
+  either), `lean=normals` while it is on. The server welds their vertices (40 % fewer), the load thread marks
+  sharp edges, and the buildings look the same. Blender's main thread builds a tile about a third sooner
+  (0.77 ms against 1.16 over Paris and Manhattan). Views are complete 4.5 to 7.4 s sooner from an empty cache,
+  and the cache is less than half the size. A query that already says `lean` (`lean=0`: the full tiles) is
+  kept. See [performance](/dev/performance#3dtiled-lean-buildings).
 - **Docs: tilt-shift.** [Rendering](/features/rendering#tilt-shift-a-city-as-a-model): Rome as a model on a
   table with Blender's own depth of field (an Empty on the subject, f/0.001, a camera 500 m up), and how to
   orbit it. A slide in the main deck, with the tile build and glTF to Blender slides from *Under the hood*.

@@ -103,3 +103,30 @@ def test_the_fallback_server_is_used_when_the_server_does_not_answer():
     assert ag.pick_server("https://down.example", "", opener=open_) == "https://down.example"
     assert ag.pick_server("https://never.example", "http://localhost:3001", probe=False) == "https://never.example"
     ag._alive.clear()
+
+
+def test_buildings_are_asked_lean_by_what_the_scene_reads():
+    b = "https://3dtiled.iconem.com/buildings/tileset.json"
+    assert ag.buildings_url(b, read_metadata=False) == b + "?lean=1"
+    assert ag.buildings_url(b, read_metadata=True) == b + "?lean=normals"          # feature ids and table stay
+    assert ag.buildings_url(b + "?transform=meshopt", False) == b + "?transform=meshopt&lean=1"
+    assert ag.buildings_url("  " + b + " ", False) == b + "?lean=1"
+    # the desktop app, and the servers of the preferences
+    assert ag.buildings_url("http://localhost:3001/buildings/tileset.json", False).endswith("?lean=1")
+    mine = "https://tiles.example:8443/buildings/tileset.json"
+    assert ag.buildings_url(mine, False) == mine
+    assert ag.buildings_url(mine, False, servers=("https://tiles.example:8443/", "")) == mine + "?lean=1"
+
+
+def test_buildings_url_leaves_everything_else_alone():
+    b = "https://3dtiled.iconem.com/buildings/tileset.json"
+    for q in ("?lean=0", "?lean=ids", "?transform=meshopt&LEAN=normals", "?lean"):   # said in the URL: kept
+        assert ag.buildings_url(b + q, False) == b + q
+        assert ag.buildings_url(b + q, True) == b + q
+    for other in ("https://3dtiled.iconem.com/aggregate/tileset.json?set=opendata",
+                  "https://3dtiled.iconem.com/buildings/2/0/0.json?release=1",
+                  "https://example.com/buildings/tileset.json",                      # somebody else's buildings
+                  "file:///C:/data/buildings/tileset.json", "C:/data/buildings/tileset.json",
+                  "ion://96188", "globe://wgs84", ""):
+        assert ag.buildings_url(other, False) == other
+        assert ag.buildings_url(other, True) == other

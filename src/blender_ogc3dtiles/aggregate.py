@@ -28,7 +28,7 @@ import re
 import time
 import urllib.error
 import urllib.request
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 DEFAULT_SERVER = "https://3dtiled.iconem.com"
 FALLBACK_SERVER = "http://localhost:3001"   # the 3D Tiled desktop app's tile server
@@ -171,6 +171,41 @@ def _with_limit(server: str, name: str, params: str, post: bool, opener) -> str:
 
 
 _hidden: dict = {}                   # (server, set, parameters, max_km) -> ids to hide, this session
+
+
+# ── 3dtiled's buildings ──────────────────────────────────────────────────────────────────────────────────────
+BUILDINGS_PATH = "/buildings/tileset.json"
+
+
+def buildings_url(url: str, read_metadata: bool, servers=()) -> str:
+    """A 3dtiled server's buildings tileset (``<server>/buildings/tileset.json``: the Overture Maps buildings of
+    the whole Earth) with the server's ``lean`` tiles asked for, by what the scene reads:
+
+    * *Read feature metadata* off: ``lean=1``. The tiles come without normals, feature ids or attribute table:
+      16 bytes a vertex instead of 32;
+    * on: ``lean=normals``. The feature ids and the table stay, the normals go.
+
+    The server welds a lean tile's vertices (40 % fewer); the load thread marks the edges sharper than
+    native_mesh.SKIRT_SHARP_DEG, so walls stay flat. Blender's main thread builds such a tile about a third
+    sooner (no custom normals to set) and the load thread spends about as long on it as on a full tile
+    (measured: performance.md, "3dtiled lean buildings"). Any other URL comes back as it is, and so does one
+    whose query already says ``lean`` (``lean=0``: the full tiles, whatever the scene reads). ``servers``: the
+    3dtiled servers of the preferences; the two default ones are always known."""
+    u = (url or "").strip()
+    try:
+        parts = urlsplit(u)
+    except ValueError:
+        return url
+    if parts.scheme not in ("http", "https") or parts.path != BUILDINGS_PATH:
+        return url
+    known = {_server(s).lower() for s in (DEFAULT_SERVER, FALLBACK_SERVER, *servers) if (s or "").strip()}
+    if f"{parts.scheme}://{parts.netloc}".lower() not in known:
+        return url
+    keys = {part.partition("=")[0].strip().lower() for part in parts.query.split("&")}
+    if "lean" in keys:
+        return url
+    lean = "lean=normals" if read_metadata else "lean=1"
+    return urlunsplit(parts._replace(query=f"{parts.query}&{lean}" if parts.query else lean))
 
 
 def tileset_url(server: str, value: str, params: str = "", post: bool = False, opener=urllib.request.urlopen) -> str:

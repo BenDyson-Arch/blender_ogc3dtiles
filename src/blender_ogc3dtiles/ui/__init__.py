@@ -258,6 +258,20 @@ def item_url(item, post: bool = False) -> str:
     return resolve_url(item.url)
 
 
+def stream_url(item, post: bool = False) -> str:
+    """What a stream of the entry loads: ``item_url``, and for a 3dtiled server's buildings its lean tiles,
+    without what the scene does not read (aggregate.buildings_url: no normals, and no feature ids either while
+    Read feature metadata is off). Ticking Read feature metadata changes this URL, and a running stream of the
+    buildings starts again with the feature ids (_sync_streams)."""
+    url = item_url(item, post)
+    if getattr(item, "kind", "TILESET") != "TILESET" or "/buildings/" not in url:
+        return url
+    from .. import aggregate
+    props = getattr(getattr(item, "id_data", None), "ogc3dtiles", None)
+    return aggregate.buildings_url(url, bool(getattr(props, "read_metadata", False)),
+                                   (addon_pref("aggregate_server", ""), addon_pref("aggregate_fallback", "")))
+
+
 def resolve_url(url: str) -> str:
     """Entry URL → what the backend loads: blend-relative ``//...`` and plain
     local / UNC paths become ``file:`` URLs (curl rejects bare paths)."""
@@ -1065,9 +1079,9 @@ def _start_item(scene, props, item) -> dict:
     ``_state`` (with ``error`` set when the start failed)."""
     failed = ""
     try:
-        url = item_url(item, post=True)
+        url = stream_url(item, post=True)
     except Exception as e:                           # noqa: BLE001
-        url, failed = item_url(item), str(e)
+        url, failed = stream_url(item), str(e)
     default_name = ("WGS84 globe" if url == GLOBE_URL else "Image Plane" if item.kind == "PLANE" else
                     f"ion {url[6:]}" if url.startswith("ion://") else
                     os.path.splitext(os.path.basename(item.url.strip().replace("\\", "/")))[0][:40] or "aggregate"
@@ -2028,13 +2042,13 @@ def _sync_streams(scene, props, now) -> bool:
             changed = True
         elif st["backend"] is None:
             # failed earlier: retry when the entry changed or after a delay
-            if want and (st["url"] != item_url(item)
+            if want and (st["url"] != stream_url(item)
                          or now - _state["start_failed"].get(key, 0) > START_RETRY_S):
                 _state["streams"].pop(key, None)
                 st = _start_item(scene, props, item)
                 changed = True
             continue
-        if st["url"] != item_url(item):
+        if st["url"] != stream_url(item):
             _state["streams"].pop(key, None)
             _teardown_stream(st, remove_objects=True)
             if want:
