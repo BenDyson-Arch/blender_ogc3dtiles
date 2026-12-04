@@ -104,7 +104,7 @@ Upstream:
 for real geometry cuts and is open;
 [cesium-unreal#1818](https://github.com/CesiumGS/cesium-unreal/issues/1818) tried
 Manifold booleans, which need closed meshes;
-[cesium-native#1307](https://github.com/CesiumGS/cesium-native/pull/1307) (open)
+[cesium-native#1307](https://github.com/CesiumGS/cesium-native/pull/1307) (merged 2026-11-04)
 fixes `GltfModifier` with raster overlays;
 [cesium-native#1486](https://github.com/CesiumGS/cesium-native/issues/1486) asks for
 geometry clipping by box or polygon; Cesium agreed it belongs in cesium-native
