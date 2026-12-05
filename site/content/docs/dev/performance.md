@@ -2041,6 +2041,8 @@ Positions with a node transform now stay float64 until the centroid is subtracte
 `centred`), as the pure Python reader always did and as `finalize_payload`'s comment said. Tiles without a
 node transform are untouched, to the bit. It dates from the first direct reader (19 October 2026). The 78
 tiles wider than 400 m (up to the whole Earth) keep what float32 can hold at their size: up to 0.16 m.
+Before and after close-ups on the Pantheon, and every other way a large coordinate comes in:
+[Coordinate precision](/dev/gltf-to-blender#coordinate-precision).
 
 ### Fast reader vs glTF importer
 

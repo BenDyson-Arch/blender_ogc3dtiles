@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Coordinate precision.** Every way a large coordinate reaches Blender was checked, and is listed in
+  [glTF to Blender](/dev/gltf-to-blender#coordinate-precision), with close-ups of the Pantheon before and after
+  round 10's fix. One more path is fixed: a tile that goes to Blender's glTF importer (lines, for one) kept a
+  Google node translation of 4,600 km in a float32 object, 0.28 m off (median, simulated), up to 0.81 m; that
+  translation now moves into the tile's matrix in double precision: 0.1 mm. Found in cesium-native, to report:
+  pnts `RTC_CENTER` and quantized pnts and i3dm positions are rounded to float32 (0.20 m, up to 0.35 m).
 - **Video: tilt-shift on the Pantheon.** A 20 s orbit over Rome at f/0.001, on [Videos](/guide/videos#clip-pantheon_tiltshift)
   with its settings and timings, and in [Rendering](/features/rendering#tilt-shift-a-city-as-a-model).
 - **Docs: upstream requests.** [Upstream requests](/dev/upstream) lists what the add-on needs from the projects

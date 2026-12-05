@@ -104,6 +104,89 @@ ECEF, the glTF's Y-up to Z-up turn and the mean that was taken off the positions
 it but the first factor (`native_mesh.tile_matrices`); the main thread makes one product and writes the
 object's matrix.
 
+## Coordinate precision
+
+Blender keeps mesh positions and object matrices in float32. A float32 number is kept to half the spacing
+between float32 numbers at its size:
+
+| Size | 1 km | 10 km | 100 km | 1,000 km | 4,200 to 8,400 km (ECEF) |
+|---|---|---|---|---|---|
+| Kept to | 0.03 mm | 0.5 mm | 3.9 mm | 3.1 cm | 0.25 m |
+
+So no Earth-centred coordinate may reach float32 as it is. The add-on keeps large numbers in float64 until
+they are taken off, and Blender only gets small ones: vertices less their tile's centroid, and a matrix from
+the scene origin to the tile. Each way a large number can come in, checked for this page (tests in
+`tests/test_coordinate_precision.py`):
+
+| Where the large number is | What happens to it | Verdict |
+|---|---|---|
+| A glTF node's translation: Google tiles carry their place on Earth there, 4,600 km. Nested nodes, `matrix` or rotation, scale and translation | The chain is composed in float64 (`_iter_primitives`), applied in float64, rounded to float32 once the centroid is off (`zup_positions`, `centred`) | Safe since round 10 (below) |
+| `CESIUM_RTC`, a b3dm's `RTC_CENTER` | Read as doubles, applied on the holder matrix in float64 (`tile_ecef_matrix`) | Safe |
+| Tile transforms, external tilesets, implicit tiling | cesium-native composes them in double; the holder times the scene's ENU frame is one float64 product | Safe |
+| Quantized positions (`KHR_mesh_quantization`, plain or normalized) under a large node offset | The integers are read as float32, which holds 16 bits exactly; the node's scale and offset are applied in float64 | Safe |
+| Draco, meshopt | cesium-native decodes the positions to float32 in the glTF's own frame; the offset stays on the node or the RTC | Safe, unless the positions themselves are ECEF (next rows) |
+| Quantized-mesh terrain and its skirts, the procedural globe | cesium-native subtracts the tile's centre in double before float32; the centre becomes a node translation or the tile transform | Safe |
+| Point clouds, splats, edges | The same path as meshes. A splat's rotation takes the node's rotation in float64 | Safe |
+| Tiles that go to a GLB and Blender's glTF importer (lines, for one) | The importer made a float32 object of the node translation and multiplied it in float32 with the holder, whose own translation (the ENU frame) is 6,370 km. Simulated on 200 tiles within 3 km of the origin: 0.28 m off (median), up to 0.81 m, each tile by its own amount. The root node translation now moves into the holder, in float64 (`fold_root_translation`): 0.1 mm | Fixed by this audit |
+| `POSITION` stored as ECEF in float32 (some b3dm, an i3dm without `RTC_CENTER`) | Nothing to recover: the file holds float32 at 6,400 km. 0.20 m off (median), up to 0.35 m | Lost at the source |
+| A pnts tile's `RTC_CENTER` | cesium-native's `PntsToGltfConverter` reads it into a single-precision `glm::vec3`: the whole tile moves by 0.20 m (median), up to 0.35 m | Lost in cesium-native ([to report](/dev/upstream#to-open)) |
+| A pnts tile's `POSITION_QUANTIZED` with an ECEF `QUANTIZED_VOLUME_OFFSET` | `PntsToGltfConverter` dequantizes in float32 with the offset added: each point onto the half-metre grid | Lost in cesium-native |
+| An i3dm's `POSITION_QUANTIZED` | Worked out in double, stored as float32, then re-centred: too late when the offset is ECEF | Lost in cesium-native |
+| Blender's object matrix, far from the scene origin | The translation is kept as in the first table, one shift for the whole tile. Drawing (the GPU, Cycles) takes each vertex to world space in float32 as well: each vertex is then off by up to as much again, on its own | By design: keep the origin near the view |
+
+Globe Navigation keeps the origin near the view: once the view centre is 2 km from it, the origin moves there
+and the tiles are placed again from their ECEF matrices. At 2 km float32 keeps 0.12 mm.
+
+### Round 10: positions rounded before they were centred
+
+The round 10 fix ([Performance](/dev/performance#positions-were-rounded-too-early-20-cm-on-every-google-tile)),
+seen from 140 m: the Pantheon in Google Photorealistic 3D Tiles with the code before it, which rounded each vertex
+to float32 with the node's 4,600 km in it, then with positions in float64 until centred. Only that line differs
+between the two renders. 532 tiles over Rome measured 0.20 m off per vertex (median), up to 0.38 m; under
+0.01 mm since. At 140 m with a 50 mm lens a pixel is 5.6 cm, so 0.2 m is three to four pixels.
+
+![The Pantheon from 140 m, before and after the round 10 fix](/img/precision_pantheon.jpg)
+
+The dome's steps and the portico roof, 480 × 270 pixels of each render enlarged twice:
+
+![The dome's steps: torn, uneven edges before the fix, straight after](/img/precision_pantheon_steps.jpg)
+
+![The portico roof: a jagged ridge and dark slivers before the fix, clean after](/img/precision_pantheon_portico.jpg)
+
+<details>
+<summary>Settings and timings</summary>
+
+EEVEE, 64 samples, 1920 × 1080, Max SSE 4, Blender 5.3.0 in the background (`blender -b scene.blend -f 1`),
+tiles from the cache. Intel i7-12800H, NVIDIA RTX A1000 Laptop (4 GB). 353 tiles, 261,550 vertices.
+
+| | Tiles loaded | Render (Blender's time, the tile wait included) | The 64 samples | Whole command |
+|---|---|---|---|---|
+| Before | 10.0 s | 15.4 s | 3.2 s | 18.1 s |
+| After | 10.0 s | 15.2 s | 3.0 s | 23.9 s |
+
+</details>
+
+### Compared with deck.gl
+
+A [comment on deck.gl's v10 tracker](https://github.com/visgl/deck.gl/issues/10712#issuecomment-7424655538)
+is about lighting, not precision: in `GlobeView` the image-based lighting samples its environment with one +Y
+up for every model, so on the equator at longitude 0 the sky is under the model. "The fix needs the east, north
+and up frame of the model, which `project_normal` already builds for globe normals."
+
+The add-on has one such frame, the scene origin's, and Blender samples the World (sky texture, HDRI) with +Z up,
+which is the origin's up. The idea is the same: tiles are placed relative to one centre in double precision,
+and up is the up of a frame on the ellipsoid. What differs is that the frame is the scene's, not each model's,
+so it is right near the origin and leans away from it: 1° every 111 km. Whatever takes +Z as up (the *Height
+reveal* geometry demo, scatter's *Up*) misses the curve of the Earth by 0.08 m at
+1 km, 7.8 m at 10 km and 785 m at 100 km. Globe Navigation's re-anchor keeps that under 0.018° and 0.31 m
+under the view, because it levels the new origin. Nothing to change:
+
+- **Normals** stay in their tile's frame, and the object matrix turns them with the tile. Every tile is in one
+  Cartesian frame, so no per-model frame is needed.
+- **The Sun lamp** has one direction for the whole scene, which is right on a globe: the far side is in the dark.
+- **An HDRI World over a whole-Earth view** is right under the origin only, as deck.gl's is. Seen from orbit
+  there is no sky to get right; once the view comes down, the re-anchor moves the origin under it.
+
 ## What the load threads cost each other
 
 Every step above marked *load* is Python and numpy. cesium-native prepares tiles on a dozen threads, and
