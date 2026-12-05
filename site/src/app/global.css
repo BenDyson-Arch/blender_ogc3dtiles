@@ -58,3 +58,122 @@ html {
 .clip-grid a:hover video { opacity: 0.85; }
 /* the full clips the tiles jump to clear the sticky header */
 .prose video[id] { scroll-margin-top: 6rem; }
+
+/* The same clips as a gallery (components/clip-gallery.tsx): a modal dialog about 80% of the window wide, five tiles
+   across on a desktop, four, three then two as the window narrows; a tile plays its clip large. Tailwind's preflight
+   zeroes the dialog's margin, which is what centres a modal dialog: it is put back. */
+.clip-gallery-open { margin: 0.75em 0 -0.75em; }
+.clip-gallery-open button,
+.clip-gallery-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  background: var(--color-fd-secondary);
+  color: var(--color-fd-secondary-foreground);
+  transition: background-color 150ms, color 150ms;
+}
+.clip-gallery-open button:hover,
+.clip-gallery-btn:hover { background: var(--color-fd-accent); color: var(--color-fd-accent-foreground); }
+.clip-gallery-open button:focus-visible,
+.clip-gallery-btn:focus-visible,
+.clip-gallery-grid button:focus-visible,
+.clip-gallery-caption a:focus-visible { outline: 2px solid var(--color-fd-primary); outline-offset: 2px; }
+.clip-gallery {
+  margin: auto;
+  width: min(80vw, 1800px);
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 12px;
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+  overscroll-behavior: contain;
+}
+.clip-gallery::backdrop { background: rgb(0 0 0 / 0.75); }
+.clip-gallery-panel { padding: 0 20px 20px; }
+.clip-gallery-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0 12px;
+  background: var(--color-fd-background);
+}
+.clip-gallery-head h2 { margin: 0; font-size: 1rem; font-weight: 600; flex: 1; font-variant-numeric: tabular-nums; }
+.clip-gallery-close { padding: 6px; }
+.clip-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 18px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 1400px) { .clip-gallery-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 1000px) { .clip-gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .clip-gallery { width: calc(100vw - 32px); }
+  .clip-gallery-panel { padding: 0 12px 12px; }
+  .clip-gallery-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
+}
+.clip-gallery-grid button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.clip-gallery-grid video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--color-fd-border);
+  background: var(--color-fd-muted);
+  transition: opacity 150ms;
+  pointer-events: none;
+}
+.clip-gallery-grid button:hover video { opacity: 0.85; }
+.clip-gallery-grid button:hover span { color: var(--color-fd-primary); }
+.clip-gallery-stage { display: flex; align-items: center; gap: 10px; }
+.clip-gallery-stage video {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  max-height: calc(100dvh - 220px);
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #000;
+}
+.clip-gallery-nav { padding: 10px 6px; flex: none; }
+@media (max-width: 640px) {
+  /* on a phone the arrows go under the clip, which then takes the whole width */
+  .clip-gallery-stage { flex-wrap: wrap; justify-content: space-between; }
+  .clip-gallery-stage video { order: -1; flex-basis: 100%; }
+}
+.clip-gallery-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 12px 0 0; }
+.clip-gallery-caption a {
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.clip-gallery-caption a:hover { color: var(--color-fd-primary); }
+.clip-gallery-hint { margin: 6px 0 0; font-size: 0.8125rem; color: var(--color-fd-muted-foreground); }
+@media (hover: none) { .clip-gallery-hint { display: none; } }

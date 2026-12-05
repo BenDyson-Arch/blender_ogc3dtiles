@@ -3,6 +3,7 @@ import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
 import type { MDXComponents } from 'mdx/types';
 import { Mermaid } from '@/components/mermaid';
 import { SlideDeckEmbed } from '@/components/slide-deck';
+import { ClipGrid } from '@/components/clip-gallery';
 import { basePath } from '@/lib/shared';
 
 const withBase = (src: unknown) =>
@@ -36,6 +37,10 @@ export function getMDXComponents(components?: MDXComponents) {
     video: ({ src, poster, ...props }: React.ComponentProps<'video'>) => (
       <video {...props} src={withBase(src)} poster={withBase(poster)} />
     ),
+    // the grid of clips of the Videos page (<div class="clip-grid">, raw HTML): the same grid, with a button that opens
+    // it as a gallery (clip-gallery.tsx). Every other div stays a div.
+    div: (props: React.ComponentProps<'div'>) =>
+      typeof props.className === 'string' && props.className.split(/\s+/).includes('clip-grid') ? <ClipGrid {...props} /> : <div {...props} />,
     // a deck written in a page as raw HTML, <iframe src="/slides/s/<deck>/" title="...">: live in the page (slide-deck.tsx)
     iframe: ({ src, title, ...props }: React.ComponentProps<'iframe'>) => {
       const deck = typeof src === 'string' ? /^\/slides\/s\/([a-z0-9-]+)\/?$/.exec(src)?.[1] : undefined;
