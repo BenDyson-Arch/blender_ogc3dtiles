@@ -4,10 +4,10 @@ import numpy as np
 from blender_ogc3dtiles.tileset import native_mesh as nm
 
 
-def _mesh(face_mat=None, z=0.0):
+def _mesh(face_mat=None, z=0.0, textured=False):
     V = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, z]], dtype=np.float64)
     F = np.array([[0, 1, 2], [2, 1, 3]], dtype=np.int32)
-    p = {"verts": V, "faces": F, "materials": []}
+    p = {"verts": V, "faces": F, "materials": [{"image": 0}] if textured else []}
     if face_mat is not None:
         p["face_mat"] = np.asarray(face_mat, dtype=np.int32)
     return nm.finalize_payload(p)
@@ -30,9 +30,16 @@ def test_material_slots_flag():
 
 
 def test_sharp_flag():
-    flat, folded = _mesh(z=0.0), _mesh(z=3.0)
+    flat, folded = _mesh(z=0.0, textured=True), _mesh(z=3.0, textured=True)
     assert flat["sharp_any"] is False and folded["sharp_any"] is True
     assert folded["sharp_edge"].dtype == bool and folded["sharp_edge"].flags["C_CONTIGUOUS"]
+
+
+def test_sharp_face_for_a_flat_tile():
+    p = _mesh(z=3.0)                                        # no normals, no texture: shaded flat
+    assert p["shade_flat"] is True and "sharp_edge" not in p and "sharp_any" not in p
+    assert p["sharp_face"].dtype == bool and p["sharp_face"].tolist() == [True, True]
+    assert "sharp_face" not in _mesh(z=3.0, textured=True)
 
 
 def test_degenerate_triangles_are_dropped_before():

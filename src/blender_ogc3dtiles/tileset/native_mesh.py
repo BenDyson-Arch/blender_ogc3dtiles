@@ -1046,6 +1046,7 @@ def finalize_payload(payload, topology=True, textures=True):
     BETWEEN_STEPS()
     _drop_degenerate(payload)
     _unit_normals(payload)
+    _shading(payload)
     if topology:
         _topology(payload)
         BETWEEN_STEPS()
@@ -1132,6 +1133,43 @@ def _unit_normals(payload) -> None:
     payload["normals_unit"] = True
 
 
+# How a mesh tile is shaded (site/content/docs/dev/gltf-to-blender.md, "Normals and shading"):
+# * with normals: Blender shades with them, copied as they are (io._set_vertex_normals);
+# * without normals and without a texture (buildings, CAD): flat, as glTF 2.0 asks of a client
+#   ("When normals are not specified, client implementations MUST calculate flat normals"). No sharp edges to
+#   work out here, and Blender works out a normal per face instead of one per face corner;
+# * without normals, with a texture (photogrammetry): smooth, split at the edges sharper than
+#   SKIRT_SHARP_DEG. Shaded flat, its many small facets would show through the photo.
+FLAT_WITHOUT_NORMALS = "untextured"     # "never", "untextured" or "always"
+
+
+def _face_normals(V, F):
+    """Unit normals of the triangles (zero for a triangle without area), float32."""
+    P = np.asarray(V, dtype=np.float32)
+    # rows gathered with np.take: indexing with an array copies rows of three floats 5 times slower
+    p0 = np.take(P, F[:, 0], axis=0)
+    fn = np.cross(np.take(P, F[:, 1], axis=0) - p0, np.take(P, F[:, 2], axis=0) - p0)
+    length = np.linalg.norm(fn, axis=1, keepdims=True)
+    return np.where(length > 0, fn / np.where(length > 0, length, 1), 0)
+
+
+def _shading(payload) -> None:
+    """``shade_flat`` on a mesh tile without normals that Blender shades flat (see above)."""
+    F = payload.get("faces")
+    if F is None or payload.get("points") or not len(F) or payload.get("normals") is not None:
+        return
+    if FLAT_WITHOUT_NORMALS == "always" or (FLAT_WITHOUT_NORMALS == "untextured" and not _textured(payload)):
+        payload["shade_flat"] = True
+
+
+def _textured(payload) -> bool:
+    """Whether a material of the tile has a base colour texture, or the tile has raster overlay texture
+    coordinates. (Vertex colours do not count: 3dtiled's buildings carry one per building.)"""
+    if payload.get("overlay_uvs"):
+        return True
+    return any(m.get("image") is not None for m in payload.get("materials") or ())
+
+
 _EDGE_VERTEX_BITS = 20      # _topology packs an edge's two vertices and a corner's number in one 63-bit key:
 _EDGE_CORNER_BITS = 23      # up to a million vertices and 2.8 million triangles a tile, else the argsort
 
@@ -1144,7 +1182,8 @@ def _topology(payload) -> None:
       triangle goes from its vertex k to vertex k + 1, Blender's convention). Handed over, they spare the main
       thread ``update(calc_edges=True)``: 0.16 ms instead of 0.87 for 20,000 triangles (Blender 5.3), for
       about 3 ms of numpy here;
-    * ``sharp_edge``, for a mesh without normals: what ``Mesh.set_sharp_from_angle(SKIRT_SHARP_DEG)`` marks.
+    * ``sharp_edge``, for a mesh without normals that is not shaded flat (``_shading``): what
+      ``Mesh.set_sharp_from_angle(SKIRT_SHARP_DEG)`` marks.
       An edge is sharp when its two faces meet at more than the angle or when more than two faces share it;
       the same edges as Blender's on test meshes, faces wound either way.
     """
@@ -1193,7 +1232,7 @@ def _topology(payload) -> None:
     edges[:, 1] = uniq & ((1 << shift) - 1)
     payload["edges"] = edges
     payload["corner_edge"] = corner_edge
-    if payload.get("normals") is not None:
+    if payload.get("normals") is not None or payload.get("shade_flat"):
         return
     starts = np.flatnonzero(first)
     count = np.diff(np.append(starts, len(ks)))
@@ -1201,12 +1240,7 @@ def _topology(payload) -> None:
     two = np.flatnonzero(count == 2)
     if len(two):
         c1, c2 = order[starts[two]], order[starts[two] + 1]
-        P = np.asarray(V, dtype=np.float32)
-        # rows gathered with np.take: indexing with an array copies rows of three floats 5 times slower
-        p0 = np.take(P, a[:, 0], axis=0)
-        fn = np.cross(np.take(P, a[:, 1], axis=0) - p0, np.take(P, a[:, 2], axis=0) - p0)
-        length = np.linalg.norm(fn, axis=1, keepdims=True)
-        fn = np.where(length > 0, fn / np.where(length > 0, length, 1), 0)
+        fn = _face_normals(V, a)
         cos = np.einsum("ij,ij->i", np.take(fn, c1 // 3, axis=0), np.take(fn, c2 // 3, axis=0))
         sharp[two] = cos < np.cos(np.radians(SKIRT_SHARP_DEG))
     payload["sharp_edge"] = sharp
@@ -1231,6 +1265,7 @@ def _hand_over(payload) -> None:
     * ``loop_start``: the first corner of each triangle, unsigned as Blender's RNA declares it;
     * ``face_mat`` typed as C ``int``, and ``face_mat_any``: whether any face uses a slot but the first;
     * ``sharp_any``: whether ``sharp_edge`` marks any edge;
+    * ``sharp_face``, for a tile shaded flat: every face, as Blender's attribute takes it;
     * ``faces`` typed as C ``int``.
     """
     F = payload.get("faces")
@@ -1250,6 +1285,8 @@ def _hand_over(payload) -> None:
     if sharp is not None:
         sharp = payload["sharp_edge"] = np.ascontiguousarray(sharp, dtype=bool)
         payload["sharp_any"] = bool(sharp.any())
+    if payload.get("shade_flat"):
+        payload["sharp_face"] = np.ones(n_f, dtype=bool)
 
 
 def tile_matrices(payload, ecef) -> None:

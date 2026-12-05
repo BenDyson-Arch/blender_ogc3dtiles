@@ -444,6 +444,7 @@ class _GlbPreparer:
             n0 = len(payload["verts"])
             if COARSE_GRID:
                 image_plane.coarsen_payload(payload, H, plane)
+            payload.pop("shade_flat", None)     # terrain shades smooth (split at its sharp edges), never flat
             native_mesh._topology(payload)      # of the grid that is kept, coarser or not
             native_mesh._hand_over(payload)     # loop_start, face_mat, sharp flags of its faces
             t1 = time.perf_counter()
