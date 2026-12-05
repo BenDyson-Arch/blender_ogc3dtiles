@@ -74,15 +74,75 @@ _APPLIED_EXTENSIONS = ("CESIUM_RTC", "KHR_draco_mesh_compression",
                        "EXT_instance_features", "KHR_materials_variants")
 
 
-_LAST_RTC = [None]   # side channel from _glb_strip_basisu (called on one thread at a time per GLB)
+# A root node translation larger than this is moved out of the GLB into the tile's holder matrix (fold_root_translation)
+FOLD_MIN_M = 1000.0
 
 
-def _glb_strip_basisu(glb: bytes, png_files: dict) -> bytes:
+def fold_root_translation(doc: dict):
+    """Take the first root node's translation off every root node of the glTF ``doc`` (in place) and return it, (3,)
+    in glTF space, or None when it is under ``FOLD_MIN_M``.
+
+    Google Photorealistic tiles place each tile with a root node translation of 4,600 km. On the GLB path Blender's
+    importer turns that node into an object matrix, which is float32: the translation is kept to half a metre
+    (float32's spacing between 4.2 and 8.4 million), and the product with the holder (whose own translation, the
+    scene's ENU frame, is 6,370 km) is worked out in float32 too. Every tile then lands up to a few tenths of a metre
+    off, each by its own amount. Moved into the holder (``with_root_shift``), the translation is applied in float64
+    with the rest of the tile's place, and the objects the importer makes have small numbers. A node ``matrix`` and a
+    TRS node both carry it in their translation; rotation and scale stay on the node."""
+    nodes = doc.get("nodes") or []
+    scenes = doc.get("scenes") or []
+    si = doc.get("scene", 0)
+    if scenes and isinstance(si, int) and 0 <= si < len(scenes):
+        roots = list(scenes[si].get("nodes") or [])
+    else:
+        children = {c for n in nodes for c in (n.get("children") or [])}
+        roots = [i for i in range(len(nodes)) if i not in children]
+    roots = [i for i in roots if isinstance(i, int) and 0 <= i < len(nodes)]
+
+    def _t(node):
+        m = node.get("matrix")
+        if isinstance(m, list) and len(m) == 16:
+            return [float(v) for v in m[12:15]]
+        t = node.get("translation")
+        return [float(v) for v in t] if isinstance(t, list) and len(t) == 3 else [0.0, 0.0, 0.0]
+
+    if not roots:
+        return None
+    shift = _t(nodes[roots[0]])
+    if sum(v * v for v in shift) < FOLD_MIN_M * FOLD_MIN_M:
+        return None
+    for i in roots:
+        node = nodes[i]
+        t = [a - b for a, b in zip(_t(node), shift)]
+        m = node.get("matrix")
+        if isinstance(m, list) and len(m) == 16:
+            node["matrix"] = list(m[:12]) + t + [m[15]]
+        else:
+            node["translation"] = t
+    return shift
+
+
+def with_root_shift(rtc, shift, up_axis=1):
+    """The holder's RTC once a root translation ``shift`` (glTF space) is taken out of the GLB: the holder is
+    T_tile · Translate(rtc) · [Zup→Yup for Z-up content], and the importer turns the content Y-up → Z-up, so the
+    shift moves into the RTC as Yup→Zup · shift (or the shift itself for Z-up content). Float64."""
+    if shift is None:
+        return rtc
+    s = np.asarray(shift, dtype=np.float64)
+    if up_axis != 2:
+        s = _YUP_TO_ZUP[:3, :3] @ s
+    base = np.asarray(rtc, dtype=np.float64) if rtc else np.zeros(3)
+    return [float(v) for v in base + s]
+
+
+def _glb_strip_basisu(glb: bytes, png_files: dict):
     """Rewrite the JSON chunk: textures point at plain PNGs instead of
     KHR_texture_basisu sources (Blender < 5.3 cannot read KTX2) and already
-    applied extensions are removed from the extension lists."""
+    applied extensions are removed from the extension lists. A large root node
+    translation is taken out (fold_root_translation).
+    Returns (glb, CESIUM_RTC centre or None, root shift or None)."""
     if len(glb) < 20 or glb[:4] != b"glTF":
-        return glb
+        return glb, None, None
     json_len = struct.unpack_from("<I", glb, 12)[0]
     doc = json.loads(glb[20:20 + json_len].decode("utf-8"))
     rest = glb[20 + json_len:]
@@ -107,7 +167,9 @@ def _glb_strip_basisu(glb: bytes, png_files: dict) -> bytes:
         if not doc["extensions"]:
             doc.pop("extensions")
         changed = True
-    _LAST_RTC[0] = rtc
+    shift = fold_root_translation(doc)
+    if shift is not None:
+        changed = True
     for tex in doc.get("textures", []):
         ext = tex.get("extensions", {}).pop("KHR_texture_basisu", None)
         if ext is not None:
@@ -127,11 +189,11 @@ def _glb_strip_basisu(glb: bytes, png_files: dict) -> bytes:
             doc[k].remove("KHR_texture_basisu")
             changed = True
     if not changed:
-        return glb
+        return glb, rtc, shift
     js = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     js += b" " * ((4 - len(js) % 4) % 4)
     body = struct.pack("<I4s", len(js), b"JSON") + js + rest
-    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body, rtc, shift
 
 
 def _val(x):
@@ -321,13 +383,14 @@ class _GlbPreparer:
             buf = model.buffers[0].cesium.data if model.buffers else np.zeros(0, np.uint8)
             res = cs.gltf.writer.GltfWriter().write_glb(model, bytes(buf))
             glb = bytes(res.gltf_bytes)
-            _LAST_RTC[0] = None
-            glb = _glb_strip_basisu(glb, png_files)   # always: drops applied extensions
-            rtc = _LAST_RTC[0]
+            # always: drops applied extensions. (The RTC came back through a module-level list until the
+            # coordinate precision audit, which a dozen load threads shared.)
+            glb, rtc, shift = _glb_strip_basisu(glb, png_files)
             try:
                 up_axis = int(tlr.gltf_up_axis)
             except Exception:
                 up_axis = 1
+            rtc = with_root_shift(rtc, shift, up_axis)
             path = os.path.join(tmpdir, base + ".glb")
             with open(path, "wb") as fh:
                 fh.write(glb)
