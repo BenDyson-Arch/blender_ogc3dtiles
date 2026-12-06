@@ -185,10 +185,10 @@ def buildings_url(url: str, read_metadata: bool, servers=()) -> str:
       16 bytes a vertex instead of 32;
     * on: ``lean=normals``. The feature ids and the table stay, the normals go.
 
-    The server welds a lean tile's vertices (40 % fewer); the load thread marks the edges sharper than
-    native_mesh.SKIRT_SHARP_DEG, so walls stay flat. Blender's main thread builds such a tile about a third
-    sooner (no custom normals to set) and the load thread spends about as long on it as on a full tile
-    (measured: performance.md, "3dtiled lean buildings"). Any other URL comes back as it is, and so does one
+    The server welds a lean tile's vertices (40 % fewer); without normals or a texture the tile is shaded
+    flat (native_mesh._shading). Blender's main thread builds such a tile about a quarter sooner (no custom
+    normals to set) and the load thread spends a third less CPU on it than on a full tile (measured:
+    performance.md, "3dtiled lean buildings" and "Lean buildings shaded flat"). Any other URL comes back as it is, and so does one
     whose query already says ``lean`` (``lean=0``: the full tiles, whatever the scene reads). ``servers``: the
     3dtiled servers of the preferences; the two default ones are always known."""
     u = (url or "").strip()

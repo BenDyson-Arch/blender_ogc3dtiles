@@ -30,7 +30,8 @@ alone, because the threads wait for one another on Python's lock: see [Performan
 | `TEXCOORD_0`: one UV per vertex, V from the top | a UV map: one UV per face corner, V from the bottom | Blender keeps UVs per corner, and its images start at the bottom row | load: an index, and `1 - v` (0.10 and 0.02 ms; 0.59 and 0.08 ms), then one `foreach_set` | 0.015 ms (0.013 to 0.020) | 0.064 ms (0.056 to 0.094) |
 | nothing: glTF has no edges | `.edge_verts` and `.corner_edge`: the unique edges, and the edge of each corner | Blender needs them to draw and to shade; left to Blender it is `update(calc_edges=True)` on the main thread | load: a sort (0.25 and 1.7 ms; with the sharp edges of a tile without normals 0.77 and 4.5 ms), then two `foreach_set` and `update()` | 0.016 ms (0.014 to 0.019), against 0.19 ms | 0.077 ms (0.066 to 0.10), against 0.54 ms |
 | `NORMAL`, per vertex | `custom_normal`, a vector attribute on the vertices, unit length | Blender 4.5 and later read it as it is | load: unit length (0.06 and 0.33 ms), then one `foreach_set` | 0.007 ms (0.007 to 0.010) | 0.026 ms (0.023 to 0.033) |
-| no normals (Google, most photogrammetry) | `sharp_edge`: the edges where two faces meet at more than 50 degrees | without it the skirt of a tile bends the shading along every tile edge | load (in the edge step above), then one `foreach_set` | 0.008 ms, against 0.24 ms for `set_sharp_from_angle` | 0.015 ms, against 0.65 ms |
+| no normals, textured (Google, most photogrammetry) | `sharp_edge`: the edges where two faces meet at more than 50 degrees | without it the skirt of a tile bends the shading along every tile edge | load (in the edge step above), then one `foreach_set` | 0.008 ms, against 0.24 ms for `set_sharp_from_angle` | 0.015 ms, against 0.65 ms |
+| no normals, no texture (buildings) | `sharp_face` on every face: flat | glTF asks for flat normals when there are none | load (a `bool` array), then one `foreach_set` | 0.02 ms for 72,000 faces, against 33 ms for `Mesh.shade_flat()` | |
 | `COLOR_0`: 8 or 16-bit integers, or floats, RGB or RGBA | `Col`: a float32 RGBA colour attribute on the vertices | Blender's colour attributes that shaders read without a conversion are float | load: one copy and one division (0.02 ms; 0.07 ms), then one `foreach_set` | 0.008 ms (0.007 to 0.009) | 0.025 ms (0.022 to 0.035) |
 | per-primitive material | `material_index` per face, only when a face uses a slot but the first | Blender's default is slot 0 | load, then one `foreach_set` | under 0.01 ms | under 0.01 ms |
 
@@ -53,6 +54,103 @@ axis, and the attribute keeps the floats.
 
 Google Photorealistic 3D Tiles have no normals, so over Rome neither runs: those tiles get the sharp edges
 of the table, marked in the load thread.
+
+## Normals and shading
+
+| The tile | Blender shades it | Load thread | Main thread |
+|---|---|---|---|
+| has normals | with them: `custom_normal`, copied as they are | unit length | one `foreach_set` |
+| has no normals and no texture (3dtiled's lean buildings, I3S buildings) | flat: `sharp_face` on every face | edges only | one `foreach_set` of `True`s |
+| has no normals and a texture, or raster overlays (photogrammetry, Google) | smooth, split where faces meet at more than 50 degrees | edges and sharp edges | one `foreach_set` |
+| is terrain on the globe | as photogrammetry, never flat | | |
+
+glTF 2.0 says that "when normals are not specified, client implementations MUST calculate flat normals".
+The add-on does that for untextured tiles since 6 December (`native_mesh._shading`). It keeps the sharp
+edges for textured ones: shaded flat, a photogrammetry mesh shows each of its small triangles through the
+photo. Of the face-corner normals of 8 tiles of a photomesh without normals, 39 % turn by more than 10 degrees
+from the smooth ones to the flat ones, and 26 % on a welded I3S photomesh. On 3dtiled's lean buildings it is
+4 %, on round and many-sided buildings.
+Most photogrammetry in the library has no normals; some marks its material `KHR_materials_unlit`, which the
+add-on still draws as a lit Principled BSDF with the texture as emission, so the normals still show.
+`native_mesh.FLAT_WITHOUT_NORMALS` (`"never"`, `"untextured"`, `"always"`) switches the rule.
+
+### What it costs
+
+One thread, the 18 building tiles of [the lean benchmark](/dev/performance#3dtiled-lean-buildings) (1.37 M
+triangles), each read, made into a payload and built 7 times, the modes alternated. Sums over the tiles of
+each tile's median. *Shading normals* is Blender working out the normals it shades with, after the build:
+the first read of `Mesh.corner_normals` less a second one. A viewport pays it on the main thread when it
+first draws the tile.
+
+| 18 tiles | Plain, normals copied | `lean=1`, sharp edges | `lean=1`, flat |
+|---|---|---|---|
+| Load thread: the payload | 228 ms | 235 ms | **151 ms** |
+| ... of which `_topology` | 113 ms | 193 ms | **107 ms** |
+| Main thread: build | 41.6 ms | 33.4 ms | **31.1 ms** |
+| Main thread: shading normals | 5.8 ms | 24.9 ms | **6.2 ms** |
+
+The edges take the same time with welded vertices or not: the sort is over the face corners, 4.12 M on both
+sides. What the lean tile added was the sharp-edge pass, 86 ms: face normals for every triangle (55 ms), the
+angle at each edge two faces share (20 ms; 1.31 M such edges once welded, 0.82 M before), counting faces per
+edge (8 ms). Shaded flat, it is gone. Blender then needs a normal per face instead of one per face corner.
+
+Streamed without a window, 5 runs a side alternated, both views of Paris and Manhattan (medians, smallest to
+largest; the plain tiles asked for with `lean=0`). The load thread's CPU time is the thread's own cycles
+(`QueryThreadCycleTime`; `time.thread_time` counts in 15.6 ms steps on Windows):
+
+| Per tile, Paris / Manhattan | Plain | `lean=1`, sharp edges | `lean=1`, flat |
+|---|---|---|---|
+| Main thread: build, cold | 0.96 / 1.03 ms | 0.67 / 0.68 ms | 0.74 / 0.78 ms |
+| Load thread, cold: wall | 5.6 / 5.7 ms | 5.4 / 6.2 ms | **3.7 / 4.2 ms** |
+| ... its CPU | 4.4 / 5.3 ms | 4.6 / 5.3 ms | **3.1 / 3.8 ms** |
+| Load thread, warm: wall | 19.0 / 13.0 ms | 28.1 / 22.1 ms | **20.2 / 14.9 ms** |
+| ... its CPU | 5.4 / 6.4 ms | 7.4 / 8.5 ms | **4.7 / 5.3 ms** |
+| Both views complete, cold | 44.3 / 42.2 s | 37.2 / 35.2 s | 37.7 / 37.0 s |
+| ... warm | 23.2 / 23.0 s | 22.1 / 22.6 s | 22.0 / 22.4 s |
+
+Warm, a load thread spends three quarters of its time waiting: 28 ms a tile for 7.4 ms of CPU with sharp
+edges (and 5 ms of it waiting for the main thread's turn). The CPU time grows too when the threads run side
+by side (4.6 to 7.4 ms), but much less than the wall time. A flat build is 0.07 to 0.10 ms slower than a
+sharp-edge one in the streams, though not alone: in its steps, writing `sharp_face` costs 0.013 ms where
+`sharp_edge` cost 0.018; the difference is in copies that did not change (the corners, 0.054 to 0.086 ms),
+with the load threads busier beside it. The views complete as soon, from the network.
+
+The look: EEVEE stills over Paris, an oblique view and a close one. The flat lean tiles and the plain tiles
+differ on 0.00 % of the pixels (by more than 8/255). With sharp edges it was 0.56 % and 0.43 %: round
+buildings shaded smooth. The plain tiles' normals are their faces' own (below), so flat is what they show.
+
+### Should the given normals be copied?
+
+The normals a tileset gives, at each face corner, against the face's own normal (corners of triangles with
+an area). Tiles as served, 8 to 18 a tileset:
+
+| Tileset | Corners within 2 degrees of the face normal | Tiles flat at every corner (2 degrees) |
+|---|---|---|
+| 3dtiled buildings, plain | 99.9 % | 0 of 18 |
+| PLATEAU buildings, LOD1 | 100 % | 8 of 8 |
+| swissBUILDINGS3D | 99.9 % | 7 of 10 |
+| 3D BAG, LoD2.2 | 1.8 % | 0 of 10 |
+| Dresden LoD2 buildings (I3S, 3dtiled `/stream`) | 0 % | 0 of 10 |
+| A photomesh with normals (Clermont-Ferrand) | 37 % | 0 of 8 |
+| Brest photomesh (I3S, 3dtiled `/stream`) | 34 % | 0 of 10 |
+
+A check in the load thread that drops normals equal to the face normals (and shades the tile flat) costs
+4.3 ms a 3dtiled building tile (78 ms over the 18) and never passes on them: 0.1 % of the corners are on
+polygons that are not planar, a roof triangulated with the polygon's normal. Passing, it would save the main
+thread 0.2 ms a tile (41.6 ms against 37.7 over the 18, the same arrays with and without normals). The
+copy is cheap since Blender 4.5 (the attribute above), so the add-on copies normals whenever a tile has
+them, and makes no check. On 3dtiled's plain buildings Blender's own smooth normals, without copying, would
+match the given ones exactly (each polygon has its own vertices), but only a check could tell.
+
+Two tilesets give normals that are not their faces': 3D BAG and the Dresden I3S stream.
+
+- **3D BAG** stores positions as 16-bit integers scaled by the node's matrix (1,481 x 256 x 1,190 on one
+  tile). Its normals match the faces when only the matrix's rotation is applied (median 0.4 degrees; 85 to
+  89 % within 2), and miss by a median of 8 to 22 degrees through the inverse transpose glTF prescribes, which
+  the add-on applies. The tiles shade a little off; shading them flat would be right.
+- **Dresden through 3dtiled's I3S stream**: a flat roof's normal is 39 degrees from straight up, 90 minus
+  Dresden's latitude, so the normals are in another frame than the positions (a 3dtiled conversion issue).
+  `lean=1` drops them, and the tiles shade flat and right.
 
 ### Vertex colours
 

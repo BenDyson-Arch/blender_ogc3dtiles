@@ -14,6 +14,12 @@ main branch and not in a release zip yet.
   Google node translation of 4,600 km in a float32 object, 0.28 m off (median, simulated), up to 0.81 m; that
   translation now moves into the tile's matrix in double precision: 0.1 mm. Found in cesium-native, to report:
   pnts `RTC_CENTER` and quantized pnts and i3dm positions are rounded to float32 (0.20 m, up to 0.35 m).
+- **Tiles without normals and without a texture shade flat**, as glTF asks: 3dtiled's lean buildings, I3S
+  building streams. The load thread no longer marks their sharp edges: a building tile's preparation takes a
+  third less CPU (3.1 ms against 4.6 over Paris), and Blender works out its shading normals 4 times faster.
+  The buildings look the same as the plain tiles, to the pixel. Textured tiles without normals
+  (photogrammetry) keep the smooth shading split at 50 degrees. See [glTF to
+  Blender](/dev/gltf-to-blender#normals-and-shading).
 - **Video: tilt-shift on the Pantheon.** A 20 s orbit over Rome at f/0.001, on [Videos](/guide/videos#clip-pantheon_tiltshift)
   with its settings and timings, and in [Rendering](/features/rendering#tilt-shift-a-city-as-a-model).
 - **Docs: upstream requests.** [Upstream requests](/dev/upstream) lists what the add-on needs from the projects

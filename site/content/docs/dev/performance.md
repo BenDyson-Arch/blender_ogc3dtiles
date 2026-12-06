@@ -2206,7 +2206,8 @@ edge marked sharp. The face-corner normals Blender shades with, compared with th
 With sharp edges a lean tile looks like the plain one. The corners that differ are on round and many-sided
 buildings, whose facets meet at less than 50 degrees: they shade smooth instead of faceted, which looks
 better if anything. Without sharp edges every building is shaded like a pillow, and long roofs show dark
-smears. Now that the vertices are welded, the sharp edges are what keeps a wall flat.
+smears. Now that the vertices are welded, the sharp edges are what keeps a wall flat (since 6 December flat
+shading does, see [below](#lean-buildings-shaded-flat)).
 
 So the add-on asks for lean tiles (`aggregate.buildings_url`): `lean=1` while *Read feature metadata* is off,
 `lean=normals` while it is on. Only a 3dtiled server's `/buildings/tileset.json` gets it, and only when its
@@ -2219,6 +2220,56 @@ Earlier the same night, before the server welded the vertices, the lean tiles ha
 ones, and every wall its own. Three runs a side gave no clear gain then. A build took 1.15 ms against 1.29
 over Manhattan (and varied too much over Paris to say). The load threads took 20 % longer to twice as long. The
 views were complete in about the same time: 46.0 s against 45.7 over Paris, 42.7 against 46.6 over Manhattan.
+
+### Lean buildings shaded flat
+
+A day later the sharp edges went: a tile without normals and without a texture is now shaded flat, as glTF
+asks, and the load thread works out only its edges. On the 18 tiles, one thread, `_topology` takes 107 ms
+instead of 193, a tile's whole payload 151 ms instead of 235, and Blender needs 6.2 ms instead of 24.9 to
+work out the normals it shades with (it does that at the first draw, on the main thread). Streamed, the load
+thread's CPU time per tile drops from 4.6 to 3.1 ms over Paris cold. The stills match the plain tiles to the
+pixel. The measurements, the rule for textured tiles, and whether to copy normals a tile gives: [glTF to
+Blender, "Normals and shading"](/dev/gltf-to-blender#normals-and-shading).
+
+So the edge step did not cost more because of the welded vertices. The edges alone take the same time (the
+sort is over the 4.12 M face corners either way); the sharp-edge pass, run because the normals were gone, was
+the difference.
+
+**Welding, with flat shading.** It is still worth it. Against the plain tiles: 1.46 M vertices instead of
+2.48 M, a tile built in 0.74 ms instead of 0.96 over Paris (0.78 against 1.03 over Manhattan), 3.1 ms of load
+thread CPU instead of 4.4 (3.8 against 5.3), a cache of 344 MB instead of 772 (269 against 585), views
+complete in 37.7 s instead of 44.3 cold (37.0 against 42.2). Flat shading does not care which faces share a
+vertex, so welding costs nothing in look.
+
+**Meshopt for 3dtiled streams.** With `transform=meshopt` on the lean tiles, 5 runs a side alternated: views
+complete in 33.5 s instead of 37.2 over Paris cold (29.6 to 35.0 against 35.2 to 40.6), 33.7 instead of 37.8
+over Manhattan; warm, in 21.9 s against 22.0 and 22.4 against 22.3. The cache holds 148 MB instead of 344 and
+126 instead of 269. A tile's build is the same (0.72 against 0.78 ms); its load thread takes 0.9 ms more cold
+for the decoding (4.7 against 3.8 ms). The server's side, timed on 36 tiles of four towns asked for the first
+time (each answer is kept, so the first request is the cold one): the first byte of a meshopt tile comes 2 ms
+later than of a plain one (median; -58 to +89), and of a lean one 1 ms sooner; warm, both in 27 to 28 ms.
+The compression costs the server nothing measurable, and a lean meshopt tile is 400 kB on the wire against
+1,044 kB.
+
+On an aggregate set's member, Dresden's LoD2 buildings through 3dtiled's I3S stream (`lean=1`, 5 runs a
+side): 8.5 s instead of 12.4 cold (8.1 to 8.9 against 11.2 to 12.9), 1.7 s warm both ways, a cache of 34 MB
+instead of 118. That stream converts every request again (`cache=none`): meshopt adds 15 ms to its first
+byte (59 against 43 ms) and the whole answer comes sooner (82 against 182 ms, plain).
+
+So meshopt is worth making the default for the add-on's 3dtiled buildings (not done yet). An aggregate set
+cannot have it from the add-on: its tileset hands out its members' URLs as they are, and neither
+`transform` nor `lean` is passed on to them (checked on `opendata`, `cities` and `buildings-3d`). In `cities`
+27 of 58 members are 3dtiled `/stream` URLs that could take them; the 31 others are the producers' own
+tilesets, which 3dtiled does not touch.
+
+**`lean` beyond the buildings.** The `/stream` members take `lean=1` (3dtiled has it for every mesh stream
+since 4 December). What their tiles carry, plain: New York's buildings (I3S) no normals, three vertices a
+triangle; Dresden's buildings normals in a wrong frame (see the page above); Brest's photomesh smooth normals
+and a texture, three vertices a triangle. `lean=1` welds them: 2.7 to 4.5 times fewer vertices for the
+buildings, 1.8 times for the photomesh, and 1.9 to 4.6 times fewer bytes on the wire (Dresden 1,619 kB to
+354, New York 1,518 to 356, Brest 1,759 to 910). The buildings then shade flat; the photomesh loses its
+normals for the smooth shading split at 50 degrees, as Google's tiles have. Worth it for the building
+streams, and worth trying on photomeshes; it needs the aggregate to pass `lean` on, as for meshopt.
 
 ### What is left
 
