@@ -1,0 +1,180 @@
+"""EXT_mesh_gpu_instancing on the fast path (native_mesh): what cesium-native makes of an i3dm tile, and glTF 1.1
+content that carries it. The instances' matrices are read from their accessors (floats, normalized integers),
+composed with the node's matrix in float64, and handed to Blender relative to the instances' centre."""
+from types import SimpleNamespace as NS
+
+import numpy as np
+
+from blender_ogc3dtiles.tileset import native_mesh as nm
+
+YUP4 = nm._YUP_TO_ZUP4
+EARTH_T = (4_642_640.3, 1_028_772.6, -4_236_011.9)
+
+
+def _rot(seed):
+    R = np.linalg.qr(np.random.default_rng(seed).standard_normal((3, 3)))[0]
+    return R if np.linalg.det(R) > 0 else -R
+
+
+def _quat(R):
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    return [(R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w), w]
+
+
+class _Model:
+    """Just what native_mesh reads of a cesium-native Model: accessors over one buffer, nodes, meshes, scenes."""
+
+    def __init__(self):
+        self.data = bytearray()
+        self.accessors, self.buffer_views = [], []
+        self.nodes, self.meshes, self.scenes, self.scene = [], [], [], 0
+
+    @property
+    def buffers(self):
+        return [NS(cesium=NS(data=np.frombuffer(bytes(self.data), np.uint8)))]
+
+    def add(self, arr, ctype, typ, normalized=False):
+        arr = np.ascontiguousarray(arr)
+        while len(self.data) % 4:
+            self.data.append(0)
+        self.buffer_views.append(NS(buffer=0, byte_offset=len(self.data), byte_stride=0))
+        self.data += arr.tobytes()
+        self.accessors.append(NS(component_type=ctype, type=typ, normalized=normalized, count=len(arr),
+                                 buffer_view=len(self.buffer_views) - 1, byte_offset=0))
+        return len(self.accessors) - 1
+
+
+def _node(attrs=None, mesh=0, t=None, r=None, s=None, children=()):
+    ext = NS(attributes=attrs) if attrs is not None else None
+    return NS(matrix=None, translation=t, rotation=r, scale=s, mesh=mesh, children=list(children),
+              ext_mesh_gpu_instancing=ext)
+
+
+def _trs(t, R, s):
+    M = np.eye(4)
+    M[:3, :3] = R @ np.diag(s)
+    M[:3, 3] = t
+    return M
+
+
+def test_trs_matrices_compose_translation_rotation_scale():
+    rng = np.random.default_rng(1)
+    Rs = [_rot(i) for i in range(5)]
+    t = rng.standard_normal((5, 3)) * 100
+    s = rng.random((5, 3)) + 0.5
+    M = nm.instance_trs_matrices(t, np.array([_quat(R) for R in Rs]), s)
+    for i in range(5):
+        assert np.allclose(M[i], _trs(t[i], Rs[i], s[i]), atol=1e-12)
+    # each attribute is optional
+    only_t = nm.instance_trs_matrices(t=t)
+    assert np.allclose(only_t[:, :3, :3], np.eye(3)) and np.allclose(only_t[:, :3, 3], t)
+    assert np.allclose(nm.instance_trs_matrices(s=s)[2, :3, :3], np.diag(s[2]))
+    assert nm.instance_trs_matrices(t=t, s=s[:3]) is None          # counts that differ
+    # a quantized rotation, a little off unit length, is renormalised
+    q = np.array([_quat(Rs[0])]) * 1.01
+    assert np.allclose(nm.instance_trs_matrices(r=q)[0, :3, :3], Rs[0], atol=1e-12)
+
+
+def test_node_instance_matrices_read_floats_and_normalized_integers():
+    m = _Model()
+    t = np.array([[1.5, -2.0, 3.25], [10.0, 20.0, 30.0], [0.0, 0.0, 0.0]], np.float32)
+    R = [_rot(7), _rot(8), np.eye(3)]
+    q = np.array([_quat(x) for x in R])
+    q16 = np.round(q * 32767).astype(np.int16)                      # ROTATION as normalized signed shorts
+    s8 = np.array([[255, 128, 64], [255, 255, 255], [51, 102, 204]], np.uint8)   # SCALE as normalized bytes
+    attrs = {"TRANSLATION": m.add(t, 5126, "VEC3"),
+             "ROTATION": m.add(q16, 5122, "VEC4", normalized=True),
+             "SCALE": m.add(s8, 5121, "VEC3", normalized=True)}
+    M = nm.node_instance_matrices(m, attrs)
+    assert M.shape == (3, 4, 4) and M.dtype == np.float64
+    for i in range(3):
+        assert np.allclose(M[i], _trs(t[i], R[i], s8[i] / 255.0), atol=2e-4)
+    assert nm.node_instancing(_node(attrs)) == attrs
+    assert nm.node_instancing(_node(None)) is None
+    assert nm.node_instancing(_node({"_FEATURE_ID_0": 3})) is None   # ids alone are not instancing
+
+
+def _tile(m, node_T_kwargs, n=4):
+    rng = np.random.default_rng(2)
+    t = (rng.standard_normal((n, 3)) * 50).astype(np.float32)
+    q = np.array([_quat(_rot(10 + i)) for i in range(n)], np.float32)
+    s = (rng.random((n, 3)) + 0.5).astype(np.float32)
+    attrs = {"TRANSLATION": m.add(t, 5126, "VEC3"), "ROTATION": m.add(q, 5126, "VEC4"),
+             "SCALE": m.add(s, 5126, "VEC3")}
+    m.nodes = [_node(None, mesh=None, children=[1], **node_T_kwargs), _node(attrs, mesh=0)]
+    m.meshes = [NS(primitives=["box"])]
+    m.scenes = [NS(nodes=[0])]
+    return t, q, s
+
+
+def test_instanced_tile_in_blender_axes_with_the_node_matrix():
+    m = _Model()
+    R0 = _rot(3)
+    t, q, s = _tile(m, {"t": list(EARTH_T), "r": _quat(R0), "s": [2.0, 2.0, 2.0]})
+    prims = list(nm._iter_primitives(m, with_node=True))
+    got = nm._instanced_tile(None, m, prims, read_metadata=False)
+    node_T = _trs(EARTH_T, R0, (2.0, 2.0, 2.0))
+    for i in range(len(t)):
+        local = _trs(t[i], nm.instance_trs_matrices(r=q[i:i + 1])[0, :3, :3], s[i])
+        assert np.allclose(got["instance_world"][i], YUP4 @ node_T @ local @ YUP4.T, rtol=0, atol=1e-6)
+
+
+def test_instanced_tile_mixed_with_plain_nodes_goes_to_the_glb_path():
+    m = _Model()
+    _tile(m, {})
+    m.nodes[0].mesh = 0                                             # the parent draws the mesh too, not instanced
+    prims = list(nm._iter_primitives(m, with_node=True))
+    assert nm._instanced_tile(None, m, prims, read_metadata=False) is False
+    m.nodes[0].mesh = None
+    m.nodes[1].ext_mesh_gpu_instancing = None
+    assert nm._instanced_tile(None, m, list(nm._iter_primitives(m, with_node=True)), False) is None
+
+
+def test_instances_far_from_the_origin_keep_their_place():
+    """An instanced tile 4,600 km from the Earth's centre: the vertices go to Blender as float32 relative to the
+    prototype's centroid, the instance matrices as float32 relative to the instances' centre, and every vertex of
+    every instance lands within a hundredth of a millimetre of where float64 puts it."""
+    m = _Model()
+    t, q, s = _tile(m, {"t": list(EARTH_T), "r": _quat(_rot(4))}, n=50)
+    prims = list(nm._iter_primitives(m, with_node=True))
+    world = nm._instanced_tile(None, m, prims, read_metadata=False)["instance_world"]
+    rng = np.random.default_rng(9)
+    proto = ((rng.random((200, 3)) - 0.5) * 8 + (3.0, 40.0, -2.0)).astype(np.float32)   # off its own origin
+    zup = nm.zup_positions(proto, np.eye(4))
+    p = nm.finalize_payload({"verts": zup, "faces": np.zeros((0, 3), np.int32), "points": False, "materials": [],
+                             "instance_world": world}, topology=False, textures=False)
+    assert "instance_world" not in p
+    X = p["instance_matrices"]
+    assert X.dtype == np.float32 and X.shape == (50, 4, 4)
+    assert np.abs(X[:, :3, 3]).max() < 1e4                          # small numbers: the offset carries the rest
+    V = p["verts"].astype(np.float64)
+    h = np.c_[V, np.ones(len(V))]
+    drawn = np.einsum("nij,vj->nvi", X.astype(np.float64), h)[..., :3] + p["offset"]
+    exact = np.einsum("nij,vj->nvi", world, np.c_[zup.astype(np.float64), np.ones(len(V))])[..., :3]
+    assert np.abs(drawn - exact).max() < 2e-5
+
+
+def test_instance_feature_ids_explicit_and_implicit():
+    """Per-instance feature ids: a ``_FEATURE_ID_0`` instance attribute (glTF 1.1 content), or none at all, when
+    the instance index is the id (what cesium-native writes for an i3dm batch table). The binding gives no access
+    to the node's EXT_instance_features, so the model must use it and have exactly one property table."""
+    m = _Model()
+    _tile(m, {}, n=4)
+    m.extensions_used = ["EXT_mesh_gpu_instancing", "EXT_instance_features", "EXT_structural_metadata"]
+    m.ext_structural_metadata = NS(property_tables=[NS(count=4)])
+    node = m.nodes[1]
+    attrs = dict(node.ext_mesh_gpu_instancing.attributes)
+    ids, table = nm._instance_features(None, m, node, attrs, 4)
+    assert table == 0 and ids.tolist() == [0, 1, 2, 3]                 # implicit: the instance index
+    attrs["_FEATURE_ID_0"] = m.add(np.array([[3], [3], [1], [0]], np.uint16), 5123, "SCALAR")
+    ids, table = nm._instance_features(None, m, node, attrs, 4)
+    assert table == 0 and ids.tolist() == [3, 3, 1, 0]
+    del attrs["_FEATURE_ID_0"]
+    m.ext_structural_metadata = NS(property_tables=[NS(count=5)])      # a row count that is not the instances'
+    assert nm._instance_features(None, m, node, attrs, 4) is None
+    m.ext_structural_metadata = NS(property_tables=[NS(count=4)])
+    m.extensions_used = ["EXT_mesh_gpu_instancing"]                    # no EXT_instance_features: no guess
+    assert nm._instance_features(None, m, node, attrs, 4) is None
+    # with the node's extension at hand (a binding that exposes it), it decides
+    node.ext_instance_features = NS(feature_ids=[NS(attribute=None, property_table=0)])
+    assert nm._instance_features(None, m, node, attrs, 4)[0].tolist() == [0, 1, 2, 3]

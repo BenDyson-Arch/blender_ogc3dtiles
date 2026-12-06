@@ -116,6 +116,7 @@ def freeze(context, merge=True) -> list:
             if m.name in display and m.show_viewport:
                 m.show_viewport = False
                 off.append(m)
+    realized = io.realize_instances(tiles, True)        # instanced tiles: a mesh has no instances, only geometry
     context.view_layer.update()
     dg = context.evaluated_depsgraph_get()
     coll = bpy.data.collections.get(FROZEN_COLLECTION)
@@ -179,6 +180,7 @@ def freeze(context, merge=True) -> list:
     finally:
         for m in off:
             m.show_viewport = True
+        io.realize_instances(realized, False)
     return out
 
 

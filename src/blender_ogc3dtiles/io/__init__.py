@@ -1271,7 +1271,9 @@ def refresh_feature_attributes(scene):
             _set_tile_attributes(o, columns)
         if FEATURES_PROP not in o or o.type != "MESH":
             continue
-        me = o.data
+        me = feature_mesh(o)
+        if me is None:
+            continue
         missing = [c for c in columns if attribute_name(c) not in me.attributes]
         ids_attr = me.attributes.get(FEATURE_ID_ATTR)
         if not missing or ids_attr is None:
@@ -2024,6 +2026,8 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     slot = slot_key = None
     why = "off"                                     # for the measurements: why a tile did not take a pool object
     p_mats, p_images = payload.get("materials") or [], payload.get("images") or {}
+    if payload.get("instance_matrices") is not None:
+        pool, why = False, "instanced"              # its Instances modifier and points object are its own
     if pool and n_f and 1 <= len(p_mats) <= POOL_MATERIALS and _fast("pool"):
         keys = []
         for mp in p_mats:
@@ -2280,8 +2284,9 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
     obj["tile_url"] = key
     obj[SINGLE_PROP] = True
     lap("object: tile_url, single")
-    if payload.get("features"):
-        feats = payload["features"]                  # the JSON text comes from the load thread (feature_meta.combine)
+    feats = payload.get("features") or payload.get("instance_features")
+    if feats:
+        # the JSON text comes from the load thread (feature_meta.combine)
         obj[FEATURES_PROP] = feats.get("table_json") or json.dumps(feats["table"], separators=(",", ":"))
     tile_meta = _tileset_metadata_import().by_content.get(key.split("?", 1)[0])
     if tile_meta:
@@ -2300,6 +2305,9 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         obj.matrix_world = root.matrix_world @ Matrix(
             matrix_rows if offset_applied else apply_payload_offset(matrix_rows, payload))
     lap("object: matrix_world")
+    if payload.get("instance_matrices") is not None:
+        data_names += add_instances(obj, payload, key, scene)
+        lap("instances")
     if payload.get("splats") and splats_supported():
         obj["splats"] = True
         if slot is None or obj.modifiers.get(POOL_MODS[2]) is None:      # a pool object has it
@@ -3139,6 +3147,116 @@ def _new_tile_hooks(scene, objs, mats, root=None):
             apply_to_tile(o, _cfg(root))
 
 
+INSTANCES_GROUP = "OGC3D Instances"
+INSTANCES_MOD = "Instances"
+INSTANCES_PROP = "ogc3d_instances"       # on an instanced tile: the name of its points object
+INSTANCE_MATRIX_ATTR = "ogc3d_instance"   # 4 x 4 matrix per point of that object
+
+
+def instances_nodegroup():
+    """Shared Geometry Nodes group of instanced tiles (EXT_mesh_gpu_instancing): the tile's mesh once on each
+    point of its points object, transformed by the point's matrix, which also carries its translation. The
+    points' attributes (feature id, metadata columns) go to the instances; ``Realize`` makes real geometry of
+    them, for a shader to read those as it reads a mesh's own (the Geometry lookup of an Attribute node does not
+    see instance attributes)."""
+    ng = bpy.data.node_groups.get(INSTANCES_GROUP)
+    if ng is not None:
+        return ng
+    ng = bpy.data.node_groups.new(INSTANCES_GROUP, "GeometryNodeTree")
+    ng.is_modifier = True
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Points", in_out="INPUT", socket_type="NodeSocketObject")
+    ng.interface.new_socket("Realize", in_out="INPUT", socket_type="NodeSocketBool")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N, L = ng.nodes.new, ng.links.new
+    gi, go = N("NodeGroupInput"), N("NodeGroupOutput")
+    info = N("GeometryNodeObjectInfo")
+    info.transform_space = "ORIGINAL"              # the points as stored: the tile's own space
+    iop = N("GeometryNodeInstanceOnPoints")
+    put = N("GeometryNodeSetInstanceTransform")
+    mat = N("GeometryNodeInputNamedAttribute")
+    mat.data_type = "FLOAT4X4"
+    mat.inputs["Name"].default_value = INSTANCE_MATRIX_ATTR
+    real = N("GeometryNodeRealizeInstances")
+    L(gi.outputs["Points"], info.inputs["Object"])
+    L(info.outputs["Geometry"], iop.inputs["Points"])
+    L(gi.outputs["Geometry"], iop.inputs["Instance"])
+    L(iop.outputs["Instances"], put.inputs["Instances"])
+    L(mat.outputs["Attribute"], put.inputs["Transform"])
+    L(put.outputs["Instances"], real.inputs["Geometry"])
+    L(gi.outputs["Realize"], real.inputs["Selection"])
+    L(real.outputs["Geometry"], go.inputs["Geometry"])
+    for i, n in enumerate((gi, info, iop, mat, put, real, go)):
+        n.location = (200.0 * i - 600.0, 0.0)
+    return ng
+
+
+def add_instances(obj, payload, key, scene) -> list:
+    """Draw an instanced tile's mesh once per instance: a points object (a mesh of loose vertices, in no
+    collection, like the add-on's demo objects) holds each instance's matrix, in the tile object's space, and
+    its features; an Instances modifier (``instances_nodegroup``) puts the tile's mesh on each point. The tile
+    keeps one copy of its mesh whatever the count. Returns the names of the data made, for the tile's record."""
+    import numpy as np
+    X = np.ascontiguousarray(payload["instance_matrices"], dtype=np.float32)
+    n = len(X)
+    me = bpy.data.meshes.new(_short_name(key) + ".instances")
+    me.vertices.add(n)
+    co = np.ascontiguousarray(X[:, :3, 3])
+    _fill(me, "position", "vector", co.ravel(), lambda: me.vertices.foreach_set("co", co.ravel()))
+    # a matrix attribute is stored column after column
+    me.attributes.new(INSTANCE_MATRIX_ATTR, "FLOAT4X4", "POINT").data.foreach_set(
+        "value", np.ascontiguousarray(X.transpose(0, 2, 1)).ravel())
+    feats = payload.get("instance_features")
+    if feats:
+        _add_feature_attributes(me, feats, scene)
+    pts = bpy.data.objects.new(me.name, me)
+    obj[INSTANCES_PROP] = pts.name
+    try:
+        ng = instances_nodegroup()
+        mod = obj.modifiers.new(INSTANCES_MOD, "NODES")
+        mod.node_group = ng
+        if len(obj.modifiers) > 1:                    # first: what comes after works on every instance
+            obj.modifiers.move(len(obj.modifiers) - 1, 0)
+        for item in ng.interface.items_tree:
+            if getattr(item, "in_out", "") != "INPUT":
+                continue
+            if item.name == "Points":
+                _mod_input_set(mod, item.identifier, pts)
+            elif item.name == "Realize":
+                _mod_input_set(mod, item.identifier, bool(feats))
+    except Exception as e:                           # noqa: BLE001
+        print(f"[3DTiles] instances modifier failed: {e}")
+    return [me.name]
+
+
+def realize_instances(objs, on: bool) -> list:
+    """Switch the Realize input of the Instances modifier of these tiles (for Freeze, which copies meshes, and
+    a mesh has no instances). Returns the tiles whose input changed."""
+    changed = []
+    for o in objs:
+        mod = o.modifiers.get(INSTANCES_MOD) if o.type == "MESH" else None
+        if mod is None or mod.node_group is None:
+            continue
+        for item in mod.node_group.interface.items_tree:
+            if getattr(item, "in_out", "") == "INPUT" and item.name == "Realize":
+                if bool(_mod_input_get(mod, item.identifier)) != on:
+                    _mod_input_set(mod, item.identifier, on)
+                    changed.append(o)
+    return changed
+
+
+def feature_mesh(o):
+    """The mesh that holds a tile's feature ids and metadata columns: its own, or for an instanced tile its
+    points' mesh (features per instance), or its own again when its features are per vertex."""
+    name = o.get(INSTANCES_PROP) if INSTANCES_PROP in o else None
+    pts = bpy.data.objects.get(name) if name else None
+    if pts is not None and pts.data is not None:
+        from ..tileset.feature_meta import FEATURE_ID_ATTR
+        if pts.data.attributes.get(FEATURE_ID_ATTR) is not None:
+            return pts.data
+    return o.data
+
+
 def _add_points_modifier(obj, radius: float = 0.04, mesh_mode=False):
     try:
         display = _display_mode(mesh_mode)
@@ -3431,6 +3549,10 @@ def remove_tiles(records, extra_objects=()) -> int:
             o = stack.pop()
             add(o)
             stack.extend(children.get(o.as_pointer(), ()))
+            pts = objs.get(o.get(INSTANCES_PROP, "")) if INSTANCES_PROP in o else None
+            if pts is not None:                      # an instanced tile's points: in no collection, only its own
+                add(pts)
+                add(pts.data)
     from ..materials import TEXEL_NODE
     # a tile's data, reached from its objects: looking each name up in every kind of data goes through the
     # whole file for each (with 2,000 tiles loaded, 600 tiles took 0.77 s to remove; 300 ms per call on average)

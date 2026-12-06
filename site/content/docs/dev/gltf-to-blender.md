@@ -202,6 +202,67 @@ ECEF, the glTF's Y-up to Z-up turn and the mean that was taken off the positions
 it but the first factor (`native_mesh.tile_matrices`); the main thread makes one product and writes the
 object's matrix.
 
+## Instancing
+
+`EXT_mesh_gpu_instancing` draws a node's mesh once per instance, at the node's matrix times each instance's
+translation, rotation and scale. It comes two ways:
+
+- **3D Tiles 1.0 i3dm**: cesium-native's `I3dmToGltfConverter` turns every i3dm tile into a glTF with one
+  instanced node (orientations, `NORMAL_UP` / `NORMAL_RIGHT`, oct-encoded and quantized ones, `SCALE` and
+  `SCALE_NON_UNIFORM`, `RTC_CENTER` and the tile transform all end up there), and its batch table into a
+  property table with `EXT_instance_features`.
+- **3D Tiles 1.1**: glTF content that carries the extension itself, with `EXT_instance_features` for
+  per-instance metadata.
+
+Until December 2026 the fast path read the mesh and not the extension: an instanced tile showed its first
+instance only, one box of 25 on every i3dm sample, one of 10 on the 1.1 sample. The GLB path, Blender's own
+glTF importer, drew them all, as one object per instance.
+
+![Cesium's i3dm sample before and after, the 1.1 sample, and 10,000 instances coloured by a column of their
+property table](/img/instancing.jpg)
+
+**How it is built.** The load thread reads `TRANSLATION`, `ROTATION` and `SCALE` (floats, or normalized
+integers for the last two; a rotation is renormalised) and composes each instance with the node's world
+matrix in float64 (`native_mesh._instanced_tile`), in Blender's Z-up axes. The tile's mesh is read once, in
+its own space. Its object then sits at the instances' centre, and each instance keeps a matrix relative to
+it, rounded to float32 only then (`instance_offsets`): placement matches Blender's importer to 0.1 mm on the
+i3dm samples (`InstancedOrientation`, `InstancedScaleNonUniform`, `InstancedRTC`, `InstancedWithTransform`,
+the 1.0 trees) and the 1.1 sample, and a test keeps 4,600 km instances within a hundredth of a millimetre.
+On the main thread the tile is one mesh, plus a points object (loose vertices, in no collection) with a 4 x 4
+matrix attribute per instance, and an Instances modifier (the shared `OGC3D Instances` group: Instance on
+Points, then Set Instance Transform from that attribute). Instanced tiles take no pool object.
+
+**Per-instance metadata.** With metadata on, the instances' feature ids and the table go on the points
+object, and the tile object keeps the table as any tile does. A shader's Attribute node (Geometry) does not
+see instance attributes, so the group realizes such a tile's instances, and the feature colouring and
+metadata ramps work on them as on a mesh. The binding has no getter for a node's `EXT_instance_features`:
+the ids are the first `_FEATURE_ID_n` of the instances, or the instance index when there is none (what
+cesium-native writes for an i3dm batch table), when the model uses the extension and has one property table.
+A `Node.ext_instance_features` getter in the binding would remove the guess; not requested yet.
+
+**Not on the fast path**, sent to the GLB path instead: a tile that mixes instanced nodes with plain ones or
+with each other, instanced points, more than a million instances. The pure Python backend's reader sends
+every instanced tile there too. Freeze realizes the instances while it copies the tiles (a mesh has no
+instances), then puts the modifier back as it was.
+
+**What it costs** (Blender 5.3.0 headless, one tile, a 24-vertex box, medians of 7 runs with the smallest
+and largest):
+
+| | 1,000 instances | 10,000 instances |
+|---|---|---|
+| Load thread, `extract_mesh_payload` | 0.82 ms (0.80 to 6.0) | 3.5 ms (2.8 to 4.8) |
+| ... with the per-instance table | 3.1 ms (1.9 to 3.7) | 14.5 ms (13.8 to 16.4) |
+| Main thread, the whole build | 2.95 ms (2.50 to 26.2) | 3.27 ms (2.79 to 3.63) |
+| ... of which the points object and modifier | 0.13 ms (0.12 to 1.06) | 0.44 ms (0.43 to 0.64) |
+| ... with the per-instance table | 0.25 ms (0.19 to 1.34) | 0.58 ms (0.47 to 0.88) |
+| First evaluation (the modifier) | 1.45 ms (1.16 to 2.19) | 2.02 ms (1.61 to 2.60) |
+| ... realized, with the table | 1.81 ms (1.46 to 2.63) | 4.80 ms (4.31 to 5.99) |
+| The GLB path (Blender's importer), the build | 227 ms (210 to 276) | 17.4 s (one run) |
+
+The largest builds are each session's first tile, which makes its material. The build is the same as a
+plain tile's but for the 0.1 to 0.6 ms of the points object; the GLB path made one object per instance, 80
+to 5,000 times slower.
+
 ## Coordinate precision
 
 Blender keeps mesh positions and object matrices in float32. A float32 number is kept to half the spacing
@@ -224,6 +285,7 @@ the scene origin to the tile. Each way a large number can come in, checked for t
 | Quantized positions (`KHR_mesh_quantization`, plain or normalized) under a large node offset | The integers are read as float32, which holds 16 bits exactly; the node's scale and offset are applied in float64 | Safe |
 | Draco, meshopt | cesium-native decodes the positions to float32 in the glTF's own frame; the offset stays on the node or the RTC | Safe, unless the positions themselves are ECEF (next rows) |
 | Quantized-mesh terrain and its skirts, the procedural globe | cesium-native subtracts the tile's centre in double before float32; the centre becomes a node translation or the tile transform | Safe |
+| Instance translations (`EXT_mesh_gpu_instancing`, i3dm) under a large node or tile offset | Composed with the node in float64, taken relative to the instances' centre, then float32 ([Instancing](#instancing)) | Safe |
 | Point clouds, splats, edges | The same path as meshes. A splat's rotation takes the node's rotation in float64 | Safe |
 | Tiles that go to a GLB and Blender's glTF importer (lines, for one) | The importer made a float32 object of the node translation and multiplied it in float32 with the holder, whose own translation (the ENU frame) is 6,370 km. Simulated on 200 tiles within 3 km of the origin: 0.28 m off (median), up to 0.81 m, each tile by its own amount. The root node translation now moves into the holder, in float64 (`fold_root_translation`): 0.1 mm | Fixed by this audit |
 | `POSITION` stored as ECEF in float32 (some b3dm, an i3dm without `RTC_CENTER`) | Nothing to recover: the file holds float32 at 6,400 km. 0.20 m off (median), up to 0.35 m | Lost at the source |

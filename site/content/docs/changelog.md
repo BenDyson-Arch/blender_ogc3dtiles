@@ -22,6 +22,12 @@ main branch and not in a release zip yet.
 - **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 1,449 datasets (224 of them
   3D Tiles), and two photomesh sets join it: `photomeshes-world` (722 city meshes in 50 countries) and `cities`
   (58 meshes their agencies publish).
+- **Instanced tiles draw every instance.** i3dm tiles (3D Tiles 1.0) and glTF content with
+  `EXT_mesh_gpu_instancing` (1.1) showed their first instance only on the fast path: one box of 25 on
+  Cesium's samples. Each instance is now placed in double precision and drawn with Geometry Nodes, one mesh
+  for the whole tile: 0.13 ms more on the main thread for 1,000 instances, 0.44 ms for 10,000, where Blender's
+  importer took 0.23 s and 17 s. Per-instance metadata (i3dm batch tables, `EXT_instance_features`) colours
+  and ramps like a mesh's. See [glTF to Blender](/dev/gltf-to-blender#instancing).
 - **Coordinate precision.** Every way a large coordinate reaches Blender was checked, and is listed in
   [glTF to Blender](/dev/gltf-to-blender#coordinate-precision), with close-ups of the Pantheon before and after
   round 10's fix. One more path is fixed: a tile that goes to Blender's glTF importer (lines, for one) kept a

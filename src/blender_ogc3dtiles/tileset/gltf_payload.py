@@ -12,7 +12,7 @@ TRIANGLES / STRIP / FAN / POINTS, TEXCOORD_n, NORMAL, COLOR_0, embedded
 JPEG / PNG images, KHR_materials_unlit, doubleSided.
 
 Returns None (caller falls back to Blender's importer) for Draco, meshopt,
-KTX2 / basisu textures, sparse accessors and external buffers.
+KTX2 / basisu textures, EXT_mesh_gpu_instancing, sparse accessors and external buffers.
 """
 from __future__ import annotations
 
@@ -36,7 +36,9 @@ from .native_mesh import (
 _CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16,
        5125: np.uint32, 5126: np.float32}
 _NC = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT2": 4, "MAT3": 9, "MAT4": 16}
-_UNSUPPORTED = ("KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_texture_basisu")
+# (EXT_mesh_gpu_instancing: this reader would draw one instance; Blender's importer draws them all)
+_UNSUPPORTED = ("KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_texture_basisu",
+                "EXT_mesh_gpu_instancing")
 
 
 def _split_glb(glb: bytes):

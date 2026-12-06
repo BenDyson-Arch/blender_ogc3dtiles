@@ -20,6 +20,9 @@ Payload layout
   "points": bool           — True when every primitive is POINTS
   "materials": [ {name, base_color, image: int|None, double_sided, unlit} ]
   "images": [ {name, kind: 'file'|'rgba', data: bytes, width, height} ]
+  "instance_matrices": (I,4,4) float32 or absent — EXT_mesh_gpu_instancing: the mesh is drawn once per
+                       instance, at offset + matrix · vertex (``io`` builds it with Geometry Nodes)
+  "instance_features": per-instance features (as "features", one row per instance) or absent
 }
 """
 from __future__ import annotations
@@ -122,9 +125,9 @@ def _node_matrix(node) -> np.ndarray:
     return T
 
 
-def _iter_primitives(model):
-    """Yield (primitive, world_transform_row_major) for the default scene.
-    Done in Python because the binding's for_each_primitive_in_scene cannot
+def _iter_primitives(model, with_node=False):
+    """Yield (primitive, world_transform_row_major) for the default scene, or (primitive, transform, node
+    index) with ``with_node``. Done in Python because the binding's for_each_primitive_in_scene cannot
     hand the glm transform back to a Python callback."""
     nodes = list(model.nodes)
     meshes = list(model.meshes)
@@ -148,9 +151,135 @@ def _iter_primitives(model):
         mi = node.mesh if node.mesh is not None else -1
         if 0 <= mi < len(meshes):
             for prim in meshes[mi].primitives:
-                yield prim, T
+                yield (prim, T, ni) if with_node else (prim, T)
         for c in (node.children or []):
             stack.append((c, T))
+
+
+# EXT_mesh_gpu_instancing (glTF 1.1 content, and what cesium-native turns an i3dm tile into): a node draws its
+# mesh once per instance, at NodeGlobal · T · R · S of each instance.
+INSTANCE_ATTRS = ("TRANSLATION", "ROTATION", "SCALE")
+INSTANCE_FEATURE_PREFIX = "_FEATURE_ID_"
+
+
+def node_instancing(node):
+    """{attribute name: accessor index} of a node's EXT_mesh_gpu_instancing, or None."""
+    ext = getattr(node, "ext_mesh_gpu_instancing", None)
+    ext = ext() if callable(ext) else ext
+    if ext is None:
+        return None
+    try:
+        attrs = {str(k): int(v) for k, v in dict(ext.attributes).items()}
+    except Exception:                               # noqa: BLE001
+        return None
+    return attrs if any(k in attrs for k in INSTANCE_ATTRS) else None
+
+
+def instance_trs_matrices(t=None, r=None, s=None, n=None):
+    """The instances' local matrices T · R · S, (N, 4, 4) float64 row-major, from their TRANSLATION (N, 3),
+    ROTATION (N, 4 as x, y, z, w; renormalised: quantized ones are near unit) and SCALE (N, 3), each optional
+    (identity where missing). ``n``: the count when every attribute is missing. None when the counts differ."""
+    given = [a for a in (t, r, s) if a is not None]
+    if given:
+        counts = {len(a) for a in given}
+        if len(counts) != 1:
+            return None
+        n = counts.pop()
+    n = int(n or 0)
+    M = np.zeros((n, 4, 4))
+    M[:, 3, 3] = 1.0
+    if r is not None:
+        q = np.asarray(r, dtype=np.float64)[:, :4]
+        length = np.sqrt((q * q).sum(axis=1))
+        length[length == 0] = 1.0
+        x, y, z, w = (q / length[:, None]).T
+        M[:, 0, 0] = 1 - 2 * (y * y + z * z)
+        M[:, 0, 1] = 2 * (x * y - z * w)
+        M[:, 0, 2] = 2 * (x * z + y * w)
+        M[:, 1, 0] = 2 * (x * y + z * w)
+        M[:, 1, 1] = 1 - 2 * (x * x + z * z)
+        M[:, 1, 2] = 2 * (y * z - x * w)
+        M[:, 2, 0] = 2 * (x * z - y * w)
+        M[:, 2, 1] = 2 * (y * z + x * w)
+        M[:, 2, 2] = 1 - 2 * (x * x + y * y)
+    else:
+        M[:, 0, 0] = M[:, 1, 1] = M[:, 2, 2] = 1.0
+    if s is not None:
+        M[:, :3, :3] *= np.asarray(s, dtype=np.float64)[:, None, :3]      # R · diag(s): column j times s_j
+    if t is not None:
+        M[:, :3, 3] = np.asarray(t, dtype=np.float64)[:, :3]
+    return M
+
+
+def _instance_attribute(model, ai, ncomp):
+    """An instance attribute as float32 (N, ncomp): floats as stored, normalized integers to -1..1 or 0..1."""
+    arr = _raw_accessor(model, ai)
+    if arr is None or arr.ndim != 2 or arr.shape[1] != ncomp:
+        return None
+    acc = model.accessors[ai]
+    if acc.normalized and _enum_int(acc.component_type) in (5120, 5122):
+        np.maximum(arr, -1.0, out=arr)
+    return arr
+
+
+def node_instance_matrices(model, attrs):
+    """(N, 4, 4) float64 local matrices of a node's instances (``attrs`` from ``node_instancing``), or None
+    when an attribute cannot be read."""
+    got = {}
+    for name, ncomp in (("TRANSLATION", 3), ("ROTATION", 4), ("SCALE", 3)):
+        ai = attrs.get(name)
+        if ai is None:
+            continue
+        arr = _instance_attribute(model, ai, ncomp)
+        if arr is None:
+            return None
+        got[name] = arr
+    if not got:
+        return None
+    return instance_trs_matrices(got.get("TRANSLATION"), got.get("ROTATION"), got.get("SCALE"))
+
+
+def _instance_features(cs, model, node, attrs, n):
+    """(per-instance feature ids, property table index) of an instanced node, or None. The node's
+    EXT_instance_features names them when the binding hands it over. The binding (v0.1) has no getter for it, so
+    else, when the model uses EXT_instance_features and has exactly one property table: the first
+    ``_FEATURE_ID_n`` of the instances, or without one the instance index itself (the extension's implicit ids,
+    which cesium-native writes for an i3dm batch table) when the table has a row per instance."""
+    names = sorted((k for k in attrs if k.startswith(INSTANCE_FEATURE_PREFIX)),
+                   key=lambda k: int(k[len(INSTANCE_FEATURE_PREFIX):]) if k[len(INSTANCE_FEATURE_PREFIX):].isdigit()
+                   else 1 << 30)
+    ext = getattr(node, "ext_instance_features", None)
+    ext = ext() if callable(ext) else ext
+    if ext is not None:
+        for fid in ext.feature_ids:
+            if fid.property_table is None or fid.property_table < 0:
+                continue
+            if fid.attribute is None or fid.attribute < 0:
+                return np.arange(n, dtype=np.int64), int(fid.property_table)
+            name = INSTANCE_FEATURE_PREFIX + str(int(fid.attribute))
+            if name in attrs:
+                names, table = [name], int(fid.property_table)
+                break
+        else:
+            return None
+    else:
+        try:
+            used = "EXT_instance_features" in list(model.extensions_used or [])
+        except Exception:                           # noqa: BLE001
+            used = False
+        meta = getattr(model, "ext_structural_metadata", None)
+        meta = meta() if callable(meta) else meta
+        if not used or meta is None or len(meta.property_tables) != 1:
+            return None
+        table = 0
+        if not names:
+            if int(meta.property_tables[0].count) != n:
+                return None
+            return np.arange(n, dtype=np.int64), table
+    ids = _raw_accessor(model, attrs[names[0]], keep_integers=True)
+    if ids is None or len(ids) != n:
+        return None
+    return np.asarray(ids[:, 0]).astype(np.int64), table
 
 
 _CT_DTYPE = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16,
@@ -789,6 +918,58 @@ def _splat_arrays(cs, model, prim, T, n):
     return rot_wxyz, scl, sh, alpha
 
 
+_IDENTITY4 = np.eye(4)
+_YUP_TO_ZUP4 = np.eye(4)
+_YUP_TO_ZUP4[:3, :3] = _YUP_TO_ZUP3
+INSTANCES_MAX = 1_000_000      # instances a tile may draw (EXT_mesh_gpu_instancing): beyond, the GLB path
+
+
+def _instanced_tile(cs, model, prims, read_metadata):
+    """What a tile with EXT_mesh_gpu_instancing adds to its payload: ``instance_world``, (N, 4, 4) float64,
+    each instance's matrix from the mesh's own space to the tile's, in Blender's Z-up axes
+    (Yup→Zup · NodeGlobal · T · R · S · Zup→Yup), and with ``read_metadata`` the per-instance features
+    (``instance_features``, as ``feature_meta.combine`` gives them, one row per instance). None when no node of
+    the tile is instanced; False when the tile mixes instanced nodes with other nodes or with each other, which
+    this path does not draw (the GLB path does, through Blender's importer)."""
+    nodes = model.nodes
+    found = {ni for _p, _T, ni in prims if node_instancing(nodes[ni]) is not None}
+    if not found:
+        return None
+    if len(found) > 1 or any(ni not in found for _p, _T, ni in prims):
+        return False
+    ni = found.pop()
+    attrs = node_instancing(nodes[ni])
+    local = node_instance_matrices(model, attrs)
+    if local is None or not len(local) or len(local) > INSTANCES_MAX:
+        return False
+    node_T = prims[0][1]
+    world = np.matmul(_YUP_TO_ZUP4 @ node_T, local)          # float64 all the way: Earth-sized translations
+    world = np.matmul(world, _YUP_TO_ZUP4.T)
+    out = {"instance_world": world}
+    if read_metadata:
+        got = _instance_features(cs, model, nodes[ni], attrs, len(local))
+        if got is not None:
+            feats = feature_meta.combine(cs, model, [(len(local), got)], len(local))
+            if feats is not None:
+                out["instance_features"] = feats
+    return out
+
+
+def instance_offsets(world, centroid):
+    """(instance matrices in the tile object's space as float32 (N, 4, 4), the object's offset as float64 (3,))
+    for instances ``world`` (N, 4, 4 float64, mesh space to tile space) of a mesh whose vertices were centred on
+    ``centroid``: the offset is the mean of the instances' centres, so that each matrix keeps a small
+    translation, worked out in float64 before the one rounding to float32. Instance i then draws the centred
+    vertex v at offset + X_i · v = W_i · (v + centroid)."""
+    world = np.asarray(world, dtype=np.float64)
+    c = np.asarray(centroid, dtype=np.float64)
+    centres = np.einsum("nij,j->ni", world[:, :3, :3], c) + world[:, :3, 3]
+    offset = centres.mean(axis=0) if len(centres) else np.zeros(3)
+    X = world.copy()
+    X[:, :3, 3] = centres - offset
+    return X.astype(np.float32), offset
+
+
 def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures=True):
     """Flatten every primitive of ``model``'s default scene into one mesh.
     Returns None when something is unsupported (caller falls back to GLB).
@@ -796,11 +977,16 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
     ``topology=False``: the caller works out the edges and the hand-over arrays itself (``_topology``,
     ``_hand_over``): a globe or Image Plane tile, whose grid is made coarser first.
     ``textures=False``: the caller writes the texture files itself (``_write_textures``)."""
-    prims = []
-    for prim, T in _iter_primitives(model):
-        prims.append((prim, T))
+    prims = list(_iter_primitives(model, with_node=True))
     if not prims:
         return None
+    instanced = _instanced_tile(cs, model, prims, read_metadata)
+    if instanced is False:
+        return None                           # instancing this path does not draw: Blender's importer does
+    if instanced is not None:
+        prims = [(prim, _IDENTITY4) for prim, _T, _ni in prims]     # the mesh in its own space, once
+    else:
+        prims = [(prim, T) for prim, T, _ni in prims]
 
     verts, normals, faces, uvs, colors, face_mat = [], [], [], [], [], []
     overlay_uvs = {}          # texture coordinate id -> [per-primitive loop uv]
@@ -980,7 +1166,10 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
             sh_out = [_kept(splat_sh[0][i]) if len(splat_sh) == 1 else np.concatenate([s[i] for s in splat_sh])
                       for i in range(len(splat_sh[0]))]
     with_normals = bool(have_normals and normals)
+    if instanced is not None and all_points:
+        return None                           # instanced points: Blender's importer
     return finalize_payload(topology=topology, textures=textures, payload={
+        **(instanced or {}),
         "verts": V,
         "splats": splats,
         "splat_rotation": _own(splat_rot) if splats else None,
@@ -1001,7 +1190,8 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
         "points": all_points,
         "materials": materials,
         "images": images,          # image index → payload (or None)
-        "features": feature_meta.combine(cs, model, feature_parts, len(V)) if read_metadata else None,
+        "features": feature_meta.combine(cs, model, feature_parts, len(V))
+        if read_metadata and not (instanced or {}).get("instance_features") else None,
         "vertex_columns": feature_meta.vertex_columns(column_parts, len(V)) if read_metadata else None,
         "texels": texels or None,
     })
@@ -1032,6 +1222,9 @@ def finalize_payload(payload, topology=True, textures=True):
         stored = stored.astype(np.float64)
     V, offset = centred(stored)
     payload["verts"] = V
+    world = payload.pop("instance_world", None)
+    if world is not None:                   # instanced: the object sits at the instances' centre instead
+        payload["instance_matrices"], offset = instance_offsets(world, offset)
     payload["offset"] = [float(v) for v in offset]
     spacing = 0.0
     # fewer than 64 points: the area / N estimate is meaningless (a 1-point
