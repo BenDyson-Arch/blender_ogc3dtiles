@@ -788,6 +788,24 @@ class TilesetItem(PropertyGroup):
                     "among them. max_km=20 is the add-on's own: only the datasets up to 20 km wide. "
                     "Empty: the server's defaults",
         default="nest=geodetic")
+    agg_forward: BoolProperty(
+        name="Pass stream settings to members",
+        description="3dtiled aggregate: ask the server to pass the add-on's stream settings on to the member "
+                    "tilesets, as for 3dtiled's buildings: lean tiles by what the scene reads (lean=1, or "
+                    "lean=normals while Read feature metadata is on: no normals, vertices welded) and the "
+                    "Compression below (transform=meshopt). Sent as parameters of the aggregate's request: they "
+                    "only have an effect if the 3dtiled server forwards them to the members it hands out (its own "
+                    "streams, such as I3S layers; never the producers' own tilesets). A server that does not "
+                    "ignores them",
+        default=False)
+    agg_compression: EnumProperty(
+        name="Compression",
+        description="3dtiled aggregate, with Pass stream settings to members: how the server is asked to "
+                    "compress the members' tiles. Only has an effect if the server forwards it to the members",
+        items=[("ORIGINAL", "Original", "The tiles as the members serve them"),
+               ("MESHOPT", "Meshopt", "transform=meshopt: about a third of the bytes on the wire and in the "
+                "cache, for about a millisecond more of decoding a tile")],
+        default="MESHOPT")
     # folded or not, whether the box is ticked or not (a panel with a checkbox in its header, as Blender's own);
     # ticking a box opens it
     show_properties: BoolProperty(name="Properties", default=True,

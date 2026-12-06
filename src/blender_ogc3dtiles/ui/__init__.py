@@ -259,12 +259,19 @@ def item_url(item, post: bool = False) -> str:
 
 
 def stream_url(item, post: bool = False) -> str:
-    """What a stream of the entry loads: ``item_url``, and for a 3dtiled server's buildings its lean tiles,
-    without what the scene does not read (aggregate.buildings_url: no normals, and no feature ids either while
-    Read feature metadata is off). Ticking Read feature metadata changes this URL, and a running stream of the
+    """What a stream of the entry loads: ``item_url``, and for a 3dtiled server's buildings its lean meshopt
+    tiles, without what the scene does not read (aggregate.buildings_url: no normals, and no feature ids either
+    while Read feature metadata is off). A 3dtiled aggregate with Pass stream settings to members asks the same
+    of its members (aggregate.forward_url). Ticking Read feature metadata changes this URL, and a running stream of the
     buildings starts again with the feature ids (_sync_streams)."""
     url = item_url(item, post)
-    if getattr(item, "kind", "TILESET") != "TILESET" or "/buildings/" not in url:
+    kind = getattr(item, "kind", "TILESET")
+    if kind == "AGGREGATE" and getattr(item, "agg_forward", False):
+        from .. import aggregate
+        props = getattr(getattr(item, "id_data", None), "ogc3dtiles", None)
+        return aggregate.forward_url(url, bool(getattr(props, "read_metadata", False)),
+                                     getattr(item, "agg_compression", "MESHOPT") == "MESHOPT")
+    if kind != "TILESET" or "/buildings/" not in url:
         return url
     from .. import aggregate
     props = getattr(getattr(item, "id_data", None), "ogc3dtiles", None)
@@ -3290,6 +3297,10 @@ def _draw_properties(b, it, st) -> None:
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
         row.operator("ogc3dtiles.library_save", text="", icon="BOOKMARKS")
         b.prop(it, "agg_params")
+        b.prop(it, "agg_forward", text="Pass Stream Settings to Members")
+        row = b.row(align=True)
+        row.enabled = it.agg_forward
+        row.prop(it, "agg_compression", text="Compression")
         from .. import aggregate
         value = it.url.strip()
         if value and not aggregate.is_set_name(value):

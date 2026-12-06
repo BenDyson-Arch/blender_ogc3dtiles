@@ -17,7 +17,8 @@ add-on or its repository. Several files can be listed in the preferences
      ]}
 
 An entry of ``kind`` AGGREGATE is a 3dtiled aggregate set: its ``url`` is a set name (``opendata``) or the
-path of a manifest file, and ``agg_params`` more of the server's query. The public sets in BUILTIN_TILESETS
+path of a manifest file, ``agg_params`` more of the server's query, and ``agg_forward`` /
+``agg_compression`` (ORIGINAL or MESHOPT) whether the stream settings are passed on to the members. The public sets in BUILTIN_TILESETS
 are offered next to the libraries' entries.
 
 The top-level ``overlays`` are raster overlay presets, offered next to the
@@ -35,7 +36,8 @@ import tempfile
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
-               "max_sse", "use_overlays", "agg_params", "overlay_detail_px", "overlay_opacity",
+               "max_sse", "use_overlays", "agg_params", "agg_forward", "agg_compression",
+               "overlay_detail_px", "overlay_opacity",
                "plane_shape", "plane_height", "plane_west", "plane_south", "plane_east", "plane_north")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
                   "image_format", "min_level", "max_level", "enabled", "alpha", "water",
@@ -71,15 +73,26 @@ BUILTIN_TILESETS = (
     {"name": "3dtiled open data (10 city meshes)", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Public photogrammetry meshes of cities on four continents, as one tileset of tilesets"},
-    {"name": "3dtiled open data, everything (607 datasets)", "kind": "AGGREGATE", "url": "open",
+    {"name": "3dtiled open data, everything (1,449 datasets)", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets",
-     "notes": "Every open dataset the server lists: city meshes, national LiDAR point clouds, heritage scans, splats"},
-    {"name": "3dtiled open data, 3D Tiles only (50 datasets)", "kind": "AGGREGATE", "url": "open",
+     "notes": "Every open dataset the server lists: city and national photomeshes, 3D buildings, national LiDAR "
+              "point clouds, heritage scans, splats"},
+    {"name": "3dtiled open data, 3D Tiles only (224 datasets)", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets",
      "notes": "The open datasets that are 3D Tiles already: nothing is converted by the server on the way"},
     {"name": "3dtiled open data, scans up to 20 km wide", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&max_km=20", "group": "3dtiled aggregate sets",
      "notes": "The open datasets up to 20 km wide: sites, monuments and city centres, without the national LiDAR"},
+    {"name": "3dtiled city photomeshes worldwide (722 datasets)", "kind": "AGGREGATE", "url": "photomeshes-world",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "Textured reality meshes of about 400 cities in 50 countries, from ArcGIS Online, city portals and "
+              "national servers; most are I3S layers the server streams as 3D Tiles. Many are not declared open "
+              "data: check a dataset's licence before using it"},
+    {"name": "3dtiled national and city photomeshes (58 datasets)", "kind": "AGGREGATE", "url": "cities",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "
+              "Australia and New Zealand: Spain's urban cores, Brandenburg, North Rhine-Westphalia, Vienna, Helsinki, "
+              "Rotterdam, Lyon, Prague"},
 )
 BUILTIN_PATH = "Built in"
 

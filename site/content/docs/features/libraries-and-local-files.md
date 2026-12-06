@@ -46,7 +46,7 @@ A library is a JSON file listing tilesets ready to stream, with their URLs and k
 one, share a team one on the NAS: the preferences take several files, separated by `;`.
 
 - The **bookmark button** under the tileset list adds an entry from a library, through a search box.
-  It can show only meshes, point clouds, splats or voxels, or only the tilesets of tilesets (*Aggregate*).
+  It can show only meshes, point clouds, splats or voxels, or only the tilesets of tilesets (*3dtiled Aggregate*).
 - With no library file chosen yet, the bookmark button and *Save to library* open a small message
   with a button to the add-on preferences, where the file is picked or created.
 - **Save to library**, the bookmark button at the end of the entry's URL row, writes the selected entry under its name: URL, type, ion id and token, SSE, its
@@ -56,7 +56,7 @@ one, share a team one on the NAS: the preferences take several files, separated 
 
 A .blend keeps the URL of an entry once added, so it still opens if the library changes.
 
-The picker also lists a few public entries that need no library file, after yours: the open-data
+The picker also lists a few public entries that need no library file, after yours: the open-data and photomesh
 [3dtiled aggregate sets](/features/several-tilesets#a-3dtiled-aggregate-set).
 
 A library can also hold raster overlay presets, in an `overlays` list next to `tilesets`. They show

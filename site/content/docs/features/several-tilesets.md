@@ -148,11 +148,15 @@ request, from a list of datasets: 3D Tiles, and Potree or COPC point clouds it c
 entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes either:
 
 - **A set name** the server knows. `opendata` is public: ten photogrammetry meshes of cities on four
-  continents. `open` is every open dataset the server lists, 607 of them. Both are in the library picker
-  (the bookmark button), under *3dtiled aggregate sets*, with no library file needed, along with two cuts
-  of `open`: the 50 datasets that are 3D Tiles already (`format=3dtiles` in **Parameters**), and the scans
-  up to 20 km wide (`max_km=20`). A dataset whose size the server does not know is left out with the wide
-  ones: its place is not known either.
+  continents. `open` is every open dataset the server lists, 1,449 of them (6 December 2026). The library
+  picker (the bookmark button) has them under *3dtiled aggregate sets*, with no library file needed, along
+  with two cuts of `open`: the 224 datasets that are 3D Tiles already (`format=3dtiles` in **Parameters**),
+  and the scans up to 20 km wide (`max_km=20`). A dataset whose size the server does not know is left out
+  with the wide ones: its place is not known either. Two photomesh sets are there too: `photomeshes-world`,
+  722 textured meshes of about 400 cities in 50 countries (most of them I3S layers the server streams as 3D
+  Tiles; many are not declared open data, so check a dataset's licence), and `cities`, 58 meshes their
+  agencies publish. The server's sets, with their sizes, are listed at
+  [`/aggregate/demo.json`](https://3dtiled.iconem.com/aggregate/demo.json).
 - **A manifest file**: a JSON list of datasets, kept wherever the team keeps it, a NAS share for one.
 
   ```json
@@ -172,6 +176,18 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
 
 **Parameters** is more of the server's query, as in a URL: `nest=geodetic` (the default here) or
 `nest=mercator` choose how the datasets are grouped, `only=`, `exclude=` and `format=` choose among them.
+
+**Pass Stream Settings to Members** asks the server for the members' tiles as the add-on asks for 3dtiled's
+buildings: lean, by what the scene reads (`lean=1`, or `lean=normals` while *Read feature metadata* is on: no
+normals, the vertices welded), and compressed as **Compression** says (*Meshopt*, the default:
+`transform=meshopt`; *Original*: as the members serve them). They go on the aggregate's request. An aggregate
+hands out its members' URLs as they are, so they only have an effect if the 3dtiled server forwards them to the
+members it streams itself: its I3S and point cloud streams (604 of the 722 members of `photomeshes-world`, 26
+of the 58 of `cities`), never the producers' own 3D Tiles. A server that does not forward them ignores them.
+Off by default: lean photomeshes lose their normals for the smooth shading split at 50 degrees (see
+[glTF to Blender](/dev/gltf-to-blender#normals-and-shading)), and the measurements are in
+[performance](/dev/performance#lean-buildings-shaded-flat). A parameter **Parameters** already says (`lean=0`)
+is kept.
 
 The server is *3dtiled Server* in the add-on preferences, `https://3dtiled.iconem.com` by default. When it
 does not answer within 3 seconds on Start, *Fallback Server* is used instead: by default

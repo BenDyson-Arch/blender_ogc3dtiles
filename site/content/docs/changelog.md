@@ -8,6 +8,20 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **3dtiled buildings: meshopt by default.** The buildings of a 3dtiled server are now asked for with
+  `transform=meshopt` next to `lean`: views complete 3.7 s sooner from an empty cache over Paris, and the cache
+  is less than half the size (148 MB against 344), for 0.9 ms more of decoding a tile on the load thread. A
+  query that says `transform` is kept (`transform=` with nothing: uncompressed). See
+  [performance](/dev/performance#lean-buildings-shaded-flat).
+- **3dtiled aggregate: stream settings for the members.** An entry of type *3dtiled aggregate* can ask for its
+  members' tiles lean (by what the scene reads) and compressed (**Compression**: *Meshopt* or *Original*) with
+  **Pass Stream Settings to Members**, off by default. They go on the aggregate's request and only have an
+  effect if the 3dtiled server forwards them to the members it streams itself. The library filter is named
+  *3dtiled Aggregate*; saved files and libraries are unchanged. See [Several
+  tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
+- **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 1,449 datasets (224 of them
+  3D Tiles), and two photomesh sets join it: `photomeshes-world` (722 city meshes in 50 countries) and `cities`
+  (58 meshes their agencies publish).
 - **Coordinate precision.** Every way a large coordinate reaches Blender was checked, and is listed in
   [glTF to Blender](/dev/gltf-to-blender#coordinate-precision), with close-ups of the Pantheon before and after
   round 10's fix. One more path is fixed: a tile that goes to Blender's glTF importer (lines, for one) kept a

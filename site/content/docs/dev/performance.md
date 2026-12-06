@@ -2258,11 +2258,15 @@ side): 8.5 s instead of 12.4 cold (8.1 to 8.9 against 11.2 to 12.9), 1.7 s warm 
 instead of 118. That stream converts every request again (`cache=none`): meshopt adds 15 ms to its first
 byte (59 against 43 ms) and the whole answer comes sooner (82 against 182 ms, plain).
 
-So meshopt is worth making the default for the add-on's 3dtiled buildings (not done yet). An aggregate set
-cannot have it from the add-on: its tileset hands out its members' URLs as they are, and neither
+So meshopt is the default for the add-on's 3dtiled buildings since 6 December (`aggregate.buildings_url`
+asks `transform=meshopt` next to `lean`, unless the query says `transform`). An aggregate set
+cannot have it from the add-on alone: its tileset hands out its members' URLs as they are, and neither
 `transform` nor `lean` is passed on to them (checked on `opendata`, `cities` and `buildings-3d`). In `cities`
 27 of 58 members are 3dtiled `/stream` URLs that could take them; the 31 others are the producers' own
-tilesets, which 3dtiled does not touch.
+tilesets, which 3dtiled does not touch. An aggregate entry can now ask for them (*Pass Stream Settings to
+Members*, with *Compression*: `aggregate.forward_url` puts `lean` and `transform` on the aggregate's
+request); they reach the members once the server adds them to the `/stream`, `/convert` and `/buildings`
+URLs it hands out, which a 3dtiled branch does (not deployed yet).
 
 **`lean` beyond the buildings.** The `/stream` members take `lean=1` (3dtiled has it for every mesh stream
 since 4 December). What their tiles carry, plain: New York's buildings (I3S) no normals, three vertices a
