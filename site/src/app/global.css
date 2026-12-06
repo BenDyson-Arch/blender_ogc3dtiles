@@ -111,13 +111,12 @@ html {
 .clip-gallery-close { padding: 6px; }
 .clip-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px 14px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-@media (max-width: 1400px) { .clip-gallery-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .clip-gallery-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) {
   .clip-gallery { width: calc(100vw - 32px); }
@@ -177,3 +176,6 @@ html {
 .clip-gallery-caption a:hover { color: var(--color-fd-primary); }
 .clip-gallery-hint { margin: 6px 0 0; font-size: 0.8125rem; color: var(--color-fd-muted-foreground); }
 @media (hover: none) { .clip-gallery-hint { display: none; } }
+
+/* everything that opens, closes or moves: the gallery's buttons, and every fold's title */
+.clip-gallery-open, .clip-gallery-open button, .clip-gallery-btn, .clip-gallery button, summary { cursor: pointer; }

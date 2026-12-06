@@ -22,15 +22,14 @@ closes, move it to [Merged or closed](#merged-or-closed) and drop the workaround
 Needs the docs name as upstream work, with no issue or pull request of their own yet.
 
 <details open>
-<summary>7 requests</summary>
+<summary>6 requests</summary>
 
 | Request | To | Status | Our workaround |
 |---|---|---|---|
-| **Keep pnts and i3dm positions in double precision until centred**: `PntsToGltfConverter` reads `RTC_CENTER` into a `glm::vec3` (the field is a `dvec3`), and dequantizes `POSITION_QUANTIZED` in float32 with `QUANTIZED_VOLUME_OFFSET` added; `I3dmToGltfConverter` stores quantized instance positions as float32 before `repositionInstances` re-centres them. At ECEF distances each costs 0.20 m (median), up to 0.35 m. A fix: `glm::dvec3` for the RTC, and the volume offset added to the RTC centre with the points dequantized relative to it ([Coordinate precision](/dev/gltf-to-blender#coordinate-precision)) | CesiumGS/cesium-native, a new issue or pull request | Found by the coordinate precision audit on 2026-12-05. Not drafted | None: the model the add-on gets has the rounded numbers |
-| **Let an application choose the tile load order**: a comparison function, or a choice between a few built-in orders, on `TilesetOptions`. The order is fixed today: a group, then the angle to the view direction times the distance ([Which tiles load, and in which order](/dev/cesium-native#which-tiles-load-and-in-which-order)) | CesiumGS/cesium-native, a new issue | Drafted, not posted | None: the order is cesium-native's. The add-on only sets the options around it (`forbid_holes` on, `preload_siblings` off) |
-| **`CurlAssetAccessor` on `curl_multi`**: a few threads for hundreds of requests, the worker threads left to decoding. Today a request holds a worker thread for its whole round trip, so no more requests are in flight than there are cores ([Requests in flight](/dev/cesium-native#requests-in-flight)) | CesiumGS/cesium-native, a new issue | Drafted, to be posted with the one above | Ben Dyson's accessor, which runs the requests on threads of their own; ported into the add-on, off by default |
+| **Let an application choose the tile load order**: a comparison function, or a choice between a few built-in orders, on `TilesetOptions`. The order is fixed today: a group, then the angle to the view direction times the distance ([Which tiles load, and in which order](/dev/cesium-native#which-tiles-load-and-in-which-order)) | CesiumGS/cesium-native, a new issue | [Drafted](#let-applications-choose-the-tile-load-order), not posted | None: the order is cesium-native's. The add-on only sets the options around it (`forbid_holes` on, `preload_siblings` off) |
+| **`CurlAssetAccessor` on `curl_multi`**: a few threads for hundreds of requests, the worker threads left to decoding. Today a request holds a worker thread for its whole round trip, so no more requests are in flight than there are cores ([Requests in flight](/dev/cesium-native#requests-in-flight)) | CesiumGS/cesium-native, a new issue | [Drafted](#curlassetaccessor-requests-in-flight-limited-by-the-worker-threads), to be posted with the one above | Ben Dyson's accessor, which runs the requests on threads of their own; ported into the add-on, off by default |
 | **The two branches proposed on issue 2**: [`batch/bindings`](https://github.com/jo-chemla/cesium-native-python/tree/batch/bindings) (callbacks that take Python's lock safely, `CachingAssetAccessor(accessor, cache)`, a default certificate bundle on Linux, a docstring on `ViewState`, a minimal preparer example, tests) and [`ci/release-partial`](https://github.com/jo-chemla/cesium-native-python/tree/ci/release-partial) (a build and the tests on pull requests, the `macos-15` runner, a release that keeps the wheels that built when a runner is lost) | calebbuffa/cesium-native-python, one or two pull requests, proposed in [a comment on issue 2](https://github.com/calebbuffa/cesium-native-python/issues/2#issuecomment-6860018015) | Built and tested on the fork since 2026-11-13. Waiting for the maintainer to say one pull request or two | The `certifi` bundle passed to curl, a lock file next to the cache, our own preparer; wheels are released from the fork |
-| **`BoxTileExcluder`**: a tile excluder for oriented boxes in C++, next to `RasterizedPolygonsTileExcluder` | calebbuffa/cesium-native-python, a pull request; the same class is asked of cesium-native in [#1486](https://github.com/CesiumGS/cesium-native/issues/1486) | Written and built on the fork branch [`feat/box-tile-excluder`](https://github.com/jo-chemla/cesium-native-python/tree/feat/box-tile-excluder) on 2026-12-02. Not proposed | The excluder in Python, which takes Python's lock once per tile visited: over Rome a selection takes 54 to 61 ms in a *cut* mode, against 4 ms with the class ([Performance](/dev/performance#clip-boxes-tested-by-the-binding)) |
+| **`BoxTileExcluder`**: a tile excluder for oriented boxes in C++, next to `RasterizedPolygonsTileExcluder` | calebbuffa/cesium-native-python, a pull request; the same class is asked of cesium-native in [#1486](https://github.com/CesiumGS/cesium-native/issues/1486) | Written and built on the fork branch [`feat/box-tile-excluder`](https://github.com/jo-chemla/cesium-native-python/tree/feat/box-tile-excluder) on 2026-12-02. Not proposed: [the comment](#a-boxtileexcluder-in-c-and-a-ping-on-the-meta-thread) and [the numbers for #1486](#numbers-for-the-boxtileexcluder-part-of-cesium-native1486) are drafted | The excluder in Python, which takes Python's lock once per tile visited: over Rome a selection takes 54 to 61 ms in a *cut* mode, against 4 ms with the class ([Performance](/dev/performance#clip-boxes-tested-by-the-binding)) |
 | **Several finished tiles handed over in one call**: the main thread waits for Python's lock once per tile ([Roadmap](/dev/roadmap), [Performance](/dev/performance#round-10)). The ask: `Tileset.load_tiles` lets go of the lock and the `IPrepareRendererResources` trampoline takes it back for each `prepare_in_main_thread(tile, load_result)` cesium-native makes inside it; with a Python preparer, `load_tiles` would take the lock once for all the hand-overs of the call instead (an option, or the default). A batch callback with a list of tiles would need cesium-native to wait for the tile's render resources, which it takes back from each call, so the lock held once is the simpler shape | calebbuffa/cesium-native-python | Not drafted | The load threads stand aside while tiles are handed over: 1.9 ms a tile instead of 2.8 over Rome |
 | **The load threads' array work in C++**: positions, indices, UVs and images of a whole model returned in one call, without Python's lock. The ask: a function of the binding that `prepare_in_load_thread` calls on the tile's `Model`, and that returns as numpy arrays what `native_mesh.extract_mesh_payload` computes today in numpy: positions in float32, with the node transforms and Y-up to Z-up applied, centred on an offset; triangles as checked `int32` indices, degenerate ones dropped; UVs per corner with V turned over; unit normals; colours; the images. Computed in C++ with the lock let go, so that a load thread takes it only to wrap the result | calebbuffa/cesium-native-python; raised as item B3 of [issue 2](https://github.com/calebbuffa/cesium-native-python/issues/2) | Not drafted: issue 2 asks the maintainer to choose between this and a released lock | numpy in the load threads, with each tile read in fewer passes |
 
@@ -51,8 +50,10 @@ Requests and comments that are written but not posted yet, kept here ready to pa
 button). Each is removed from this page once it is posted, and its row, if it has one, moves to
 [Still open, opened by us](#still-open-opened-by-us).
 
-<details>
-<summary>Let applications choose the tile load order</summary>
+### Let applications choose the tile load order
+
+<details open>
+<summary>Draft</summary>
 
 A new issue on [CesiumGS/cesium-native](https://github.com/CesiumGS/cesium-native/issues/new). Drafted 2026-11-29, on hold since 2026-11-30.
 
@@ -77,8 +78,10 @@ Would you accept a comparison callback on `TilesetOptions`, or, simpler for bind
 
 </details>
 
-<details>
-<summary>CurlAssetAccessor: requests in flight limited by the worker threads</summary>
+### CurlAssetAccessor: requests in flight limited by the worker threads
+
+<details open>
+<summary>Draft</summary>
 
 A new issue on [CesiumGS/cesium-native](https://github.com/CesiumGS/cesium-native/issues/new), to post with the one above. Drafted 2026-12-01, checked against `main` that day; no existing issue for `curl_multi`.
 
@@ -108,8 +111,10 @@ Would you take a PR along these lines? Used through [calebbuffa/cesium-native-py
 
 </details>
 
-<details>
-<summary>A <code>BoxTileExcluder</code> in C++, and a ping on the meta thread</summary>
+### A `BoxTileExcluder` in C++, and a ping on the meta thread
+
+<details open>
+<summary>Draft</summary>
 
 A comment on [calebbuffa/cesium-native-python#2](https://github.com/calebbuffa/cesium-native-python/issues/2). Drafted 2026-12-03; it replaces an earlier draft of a separate issue for the box excluder.
 
@@ -147,8 +152,10 @@ Say how you'd like it split and I'll open the PRs. Happy to test anything on you
 
 </details>
 
-<details>
-<summary>Numbers for the <code>BoxTileExcluder</code> part of cesium-native#1486</summary>
+### Numbers for the `BoxTileExcluder` part of cesium-native#1486
+
+<details open>
+<summary>Draft</summary>
 
 A comment on [CesiumGS/cesium-native#1486](https://github.com/CesiumGS/cesium-native/issues/1486). Drafted 2026-12-02.
 
@@ -173,8 +180,10 @@ So a `BoxTileExcluder` taking a box as a 3x4 matrix (to the unit cube) and a rul
 
 </details>
 
-<details>
-<summary>Extruded 3D geometry from vector tiles (buildings from OSM or Overture, streamed)</summary>
+### Extruded 3D geometry from vector tiles (buildings from OSM or Overture, streamed)
+
+<details open>
+<summary>Draft</summary>
 
 A new issue on [CesiumGS/cesium-native](https://github.com/CesiumGS/cesium-native/issues/new), linked from [#1377](https://github.com/CesiumGS/cesium-native/issues/1377), the vector tiles epic. Drafted 2026-12-02; no issue for 3D geometry from vector features found that day.
 
@@ -203,8 +212,10 @@ Is this in scope for the MVT work, or would you take it as a separate loader? Us
 
 </details>
 
-<details>
-<summary>Depsgraph update after editing one mesh scales with the number of objects (eye-hidden ones included)</summary>
+### Depsgraph update after editing one mesh scales with the number of objects (eye-hidden ones included)
+
+<details open>
+<summary>Draft</summary>
 
 A bug report on [projects.blender.org](https://projects.blender.org/blender/blender/issues/new) (Bug report template). Drafted 2026-12-02. The repro script it names is kept with the private drafts, not in the repository: attach it when posting.
 
@@ -256,8 +267,10 @@ operations and their dependents would make it proportional to the change.
 
 </details>
 
-<details>
-<summary>Setting a node input or an Image Texture's image in one material scales with the number of materials</summary>
+### Setting a node input or an Image Texture's image in one material scales with the number of materials
+
+<details open>
+<summary>Draft</summary>
 
 A bug report on [projects.blender.org](https://projects.blender.org/blender/blender/issues/new) (Bug report template). Drafted 2026-12-02. The repro script it names is kept with the private drafts, not in the repository: attach it when posting.
 

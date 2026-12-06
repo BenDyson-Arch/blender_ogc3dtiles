@@ -2231,9 +2231,11 @@ thread's CPU time per tile drops from 4.6 to 3.1 ms over Paris cold. The stills 
 pixel. The measurements, the rule for textured tiles, and whether to copy normals a tile gives: [glTF to
 Blender, "Normals and shading"](/dev/gltf-to-blender#normals-and-shading).
 
-So the edge step did not cost more because of the welded vertices. The edges alone take the same time (the
-sort is over the 4.12 M face corners either way); the sharp-edge pass, run because the normals were gone, was
-the difference.
+So the edge step did not cost more because of the welded vertices. Finding the edges takes about 106 ms
+either way (the sort is over the 4.12 M face corners, welded or not). The extra 86 ms was the sharp-edge pass,
+which ran only because the normals were gone: face normals for every triangle (55 ms), the angle at each edge
+two faces share (20 ms), counting faces per edge (8 ms). Shaded flat, the pass does not run. Blender does not
+split the welded vertices again either way: the sharp marks, or the flat faces, do that job.
 
 **Welding, with flat shading.** It is still worth it. Against the plain tiles: 1.46 M vertices instead of
 2.48 M, a tile built in 0.74 ms instead of 0.96 over Paris (0.78 against 1.03 over Manhattan), 3.1 ms of load
