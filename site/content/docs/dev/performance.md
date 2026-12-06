@@ -2262,7 +2262,7 @@ So meshopt is the default for the add-on's 3dtiled buildings since 6 December (`
 asks `transform=meshopt` next to `lean`, unless the query says `transform`). An aggregate set
 cannot have it from the add-on alone: its tileset hands out its members' URLs as they are, and neither
 `transform` nor `lean` is passed on to them (checked on `opendata`, `cities` and `buildings-3d`). In `cities`
-27 of 58 members are 3dtiled `/stream` URLs that could take them; the 31 others are the producers' own
+26 of 58 members are 3dtiled `/stream` URLs that could take them (a 27th goes through `/proxy`, which gets nothing); the 31 others are the producers' own
 tilesets, which 3dtiled does not touch. An aggregate entry can now ask for them (*Pass Stream Settings to
 Members*, with *Compression*: `aggregate.forward_url` puts `lean` and `transform` on the aggregate's
 request); they reach the members once the server adds them to the `/stream`, `/convert` and `/buildings`
