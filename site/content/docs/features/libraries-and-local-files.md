@@ -79,14 +79,18 @@ YOUR_API_KEY in the URL with your Map Tiles API key* and sends no request.
 | 3D BAG buildings LoD2.2 | 3D buildings, untextured, with attributes | 3D geoinformation (TU Delft), 3DGI | [CC BY 4.0](https://docs.3dbag.nl/en/copyright/) |
 | Dublin city LiDAR 2015 | Aerial LiDAR, COPC streamed by 3dtiled (implicit octree) | NYU | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Tokyo Chiyoda colour point cloud | Aerial LiDAR in colour (pnts, Draco), through 3dtiled's proxy | Tokyo Metropolitan Government | [CC BY 4.0](https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024) |
+| Temple of Bel, Palmyra (local frame) | Heritage scan, Potree streamed by 3dtiled, not georeferenced | Open Heritage 3D | [CC BY 4.0](https://doi.org/10.26301/zjnn-wx58) |
 | Tower Gaussian splats | Gaussian splats (KHR_gaussian_splatting, SPZ) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
 | Instanced boxes, i3dm | Instanced tileset (i3dm) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
 | GeoTOP Amsterdam voxels | Voxels (implicit octree) | Bedrock, from TNO's GeoTOP | [CC0 1.0](https://data.overheid.nl/dataset/36979-bro-geotop--gtm-) |
 | Google Photorealistic 3D Tiles | Photorealistic mesh of the world, your key | Google | [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies) |
 
 Dublin's COPC file carries no CRS of its own (no WKT): it is in the Irish Grid, and `&crs=EPSG:29902` in its URL
-tells 3dtiled (as its own Flai set does). Heritage scans in a local frame, such as Open Heritage 3D's, are left
-out: placed by a longitude and latitude only, they would sit at the site but turned and at the wrong height.
+tells 3dtiled (as its own Flai set does). Heritage scans in a local frame, such as Open Heritage 3D's, are not
+georeferenced: Palmyra's entry, and the *3dtiled Open Heritage 3D scans (local frames)* set, put each scan near
+its site by a longitude and latitude, at height 0 and possibly turned, so it doesn't line up with imagery,
+terrain or other tilesets. Their names say *local frame* and their notes (the row's tooltip) start with *Not
+georeferenced*: use each scan on its own.
 
 The b3dm of Lyon 2023, Luxembourg 2020 and Lille 2016 hold glTF 1.0, which cesium-native does not read. Their
 entries go through 3dtiled's upgrade route,
