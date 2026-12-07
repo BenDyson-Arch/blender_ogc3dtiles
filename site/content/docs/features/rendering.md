@@ -41,12 +41,19 @@ waits for the tiles of each frame, then renders it.
 Frames go to the scene's Output path, one file per frame, with the scene's output settings. ESC
 cancels. The sidebar shows the frame, the queue length and how long the scene has been quiet.
 
+A frame that reaches *Max wait* is rendered as it is, and listed: the Render panel then shows, in red,
+`Max wait reached on 2 frames` and `1 (14 tiles), 3 (settling)`, the tiles still loading when each was
+rendered (*settling*: every tile was in, but the view had not yet been quiet for *Settle*). The operator
+ends on the same list as a warning in the status bar. The list stays until the next render starts.
+Render those frames again with a longer *Max wait*, or a higher Max SSE.
+
 ### F12, Ctrl+F12 and the command line
 
 Blender's own renders wait for the tiles too. Before each frame renders, the add-on streams for the
 scene camera as that frame has it, and waits with the same Settle and Max wait. Each frame prints how
-long it took, or how many tiles were still loading when Max wait was reached. *Wait for tiles in
-Blender renders* in the Render panel turns it off.
+long it took, or how many tiles were still loading when Max wait was reached; those frames are listed
+in the Render panel as above, and printed once more when the render ends (the last lines of a
+command-line render). *Wait for tiles in Blender renders* in the Render panel turns it off.
 
 - **F12 and Ctrl+F12** need a stream that is running. While the render lasts the tiles follow the frame
   being rendered; the viewport's view comes back when it ends.

@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Frames rendered before their tiles had loaded are listed.** A frame that reaches *Max wait* was only
+  named in the system console. The Render panel now lists them in red (`Max wait reached on 2 frames`,
+  `1 (14 tiles), 3 (settling)`) for F12, Ctrl+F12, the command line and *Render converged animation*,
+  which also ends on a warning instead of "Rendered n frames", and whose console line was missing. A
+  command-line render prints the list once more after its last frame. The list is cleared when the next
+  render starts. See [Rendering](/features/rendering#animations-that-wait-for-their-tiles).
 - **Dataset footprints.** A tileset of tilesets that gives each dataset's extent on the ground
   (`extras.footprint`, a GeoJSON polygon in degrees, with `extras.heights` when known, as 3dtiled's aggregates
   now do) gets an amber outline per dataset next to its dot: a few pixels wide at any distance, on the

@@ -618,6 +618,12 @@ def _clip_frame_change(scene, depsgraph):
 _clip_frame_change._bpy_persistent = True          # = @bpy.app.handlers.persistent
 
 
+def _max_wait_text(frame, props) -> str:
+    n = _state.get("pending_total", "?")
+    what = "before the view had settled" if n == 0 else f"with {n} tiles still loading"
+    return f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) reached {what}, rendered as is"
+
+
 def _render_converged(props, t0, min_wait, frame):
     """One check of a render's wait: True when the frame's tiles have loaded, or Max wait has passed."""
     now = time.monotonic()
@@ -629,8 +635,9 @@ def _render_converged(props, t0, min_wait, frame):
         print(f"[3DTiles] frame {frame}: tiles loaded in {now - t0:.1f} s")
         return True
     if now - t0 >= props.render_max_wait_s:
-        print(f"[3DTiles] frame {frame}: Max wait ({props.render_max_wait_s:.0f} s) "
-              f"reached with {_state.get('pending_total', '?')} tiles still loading, rendered as is")
+        from .. import render_report
+        render_report.note(frame, _state.get("pending_total"))
+        print(_max_wait_text(frame, props))
         return True
     return False
 
@@ -747,9 +754,25 @@ def _render_handoff_tick():
 
 def _render_release(*_args):
     _state["render_release"] = True
+    if not _state.get("render_op"):                 # the operator reports its own frames when it ends
+        from .. import render_report
+        text = render_report.summary()
+        if text:
+            print(f"[3DTiles] render: {text}; those frames were rendered as is")
 
 
 _render_release._bpy_persistent = True
+
+
+def _render_begin(*_args):
+    """A render starts: the Render panel's list of frames that reached Max wait is for this one. Render
+    converged animation renders frame by frame, each a render of its own, and keeps its list."""
+    if not _state.get("render_op"):
+        from .. import render_report
+        render_report.reset()
+
+
+_render_begin._bpy_persistent = True
 
 
 _render_converge._bpy_persistent = True             # = @bpy.app.handlers.persistent
@@ -4001,6 +4024,13 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
         prog = _state.get("render_progress")
         if prog:
             layout.label(text=prog, icon="INFO")
+        from .. import render_report
+        capped = render_report.lines()
+        if capped:                                   # frames rendered before their tiles had loaded
+            col = layout.column(align=True)
+            col.alert = True
+            col.label(text=capped[0], icon="ERROR")
+            col.label(text=capped[1], icon="BLANK1")
         layout.label(text="Output: scene Output path, per frame", icon="FILE_FOLDER")
 
 
@@ -4032,6 +4062,9 @@ class OGC3D_OT_RenderConverged(Operator):
         self._frames = list(range(scene.frame_start, scene.frame_end + 1, max(scene.frame_step, 1)))
         self._i = 0
         self._done = 0
+        from .. import render_report
+        render_report.reset()
+        _state["render_op"] = True                   # its per-frame renders keep the list (_render_begin)
         self._goto(scene, self._frames[0])
         self._timer = context.window_manager.event_timer_add(0.1, window=context.window)
         context.window_manager.modal_handler_add(self)
@@ -4069,6 +4102,10 @@ class OGC3D_OT_RenderConverged(Operator):
                                          f"{_state.get('pending_total', '?')}, quiet {quiet:.1f} s")
             return {"PASS_THROUGH"}
         frame = self._frames[self._i]
+        if not converged:                            # Max wait: rendered as is, and said so
+            from .. import render_report
+            render_report.note(frame, _state.get("pending_total"))
+            print(_max_wait_text(frame, props))
         path = scene.render.frame_path(frame=frame)
         scene.render.filepath = path
         _state["render_progress"] = f"frame {frame}: rendering"
@@ -4087,7 +4124,12 @@ class OGC3D_OT_RenderConverged(Operator):
         self._i += 1
         if self._i >= len(self._frames):
             self._finish(context, cancelled=False)
-            self.report({"INFO"}, f"Rendered {self._done} frames")
+            from .. import render_report
+            capped = render_report.summary()
+            if capped:
+                self.report({"WARNING"}, f"Rendered {self._done} frames. {capped}")
+            else:
+                self.report({"INFO"}, f"Rendered {self._done} frames")
             return {"FINISHED"}
         self._goto(scene, self._frames[self._i])
         return {"PASS_THROUGH"}
@@ -4098,6 +4140,7 @@ class OGC3D_OT_RenderConverged(Operator):
         if self._timer is not None:
             context.window_manager.event_timer_remove(self._timer)
             self._timer = None
+        _state["render_op"] = False
         props.view_source = self._prev_source
         scene.render.filepath = self._prev_filepath
         scene.frame_set(self._prev_frame)
@@ -4436,6 +4479,8 @@ def register():
     for h in (bpy.app.handlers.render_complete, bpy.app.handlers.render_cancel):
         if _render_release not in h:
             h.append(_render_release)
+    if _render_begin not in bpy.app.handlers.render_init:
+        bpy.app.handlers.render_init.append(_render_begin)
     for h in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         if _undo_post not in h:
             h.append(_undo_post)
@@ -4457,6 +4502,8 @@ def unregister():
     for h in (bpy.app.handlers.render_complete, bpy.app.handlers.render_cancel):
         if _render_release in h:
             h.remove(_render_release)
+    if _render_begin in bpy.app.handlers.render_init:
+        bpy.app.handlers.render_init.remove(_render_begin)
     for h in (bpy.app.handlers.undo_post, bpy.app.handlers.redo_post):
         if _undo_post in h:
             h.remove(_undo_post)
