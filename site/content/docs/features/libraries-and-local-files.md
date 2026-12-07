@@ -94,8 +94,9 @@ use each scan on its own.
 The b3dm of Lyon 2023, Luxembourg 2020 and Lille 2016 hold glTF 1.0, which cesium-native does not read. Their
 entries go through 3dtiled's upgrade route,
 `https://3dtiled.iconem.com/3dtiles-tools/tileset.json?tool=upgrade&url=<the tileset.json, URL-encoded>`, which
-rewrites each tile as glTF 2.0 on the way. Nothing is cached on the server, so every view waits for the
-conversion: 6 to 13 s for a city view from an empty cache (against 2 s for Lille 2020, read directly), then
+rewrites each tile as glTF 2.0 on the way, keeping b3dm batch tables as glTF metadata (`EXT_structural_metadata`).
+The server keeps each rewritten `tileset.json` for an hour, as for the clouds it streams, but not the tiles, so
+every view waits for the conversion: 6 to 13 s for a city view from an empty cache (against 2 s for Lille 2020, read directly), then
 the add-on's disk cache serves the tiles. Lille's 2020
 mesh is glTF 2.0 already and is read directly. The Tokyo bucket answers
 only the Tokyo viewer, so the entry reads it through 3dtiled's `/proxy`. The Cesium samples are read from a

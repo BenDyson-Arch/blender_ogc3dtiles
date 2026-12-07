@@ -88,8 +88,9 @@ Each dataset also gets:
   do. The outline lies on the ellipsoid at the dataset's lowest height when that is a ground height (-500 to 9,000 m; root volumes are often padded by kilometres), else at 0, and its long edges are cut
   every 0.05° (about 5 km) so they follow the curve of the Earth. Like the dot, it is gone behind the globe,
   faint where a tile is in front of it, and only drawn for a visible dataset; it moves with the dataset's
-  Empty. A dataset without a footprint keeps its dot alone, and a dataset with one keeps its dot too. Not in
-  renders.
+  Empty. A dataset without a footprint keeps its dot alone, and a dataset with one keeps its dot too. In a
+  nested aggregate (`nest=geodetic`), a dataset gets its dot and outline once the group tile that lists it has
+  loaded. Not in renders.
 
 The box **Markers - datasets locations** of the main panel, shown for a tileset of tilesets under *Color correction*, works like the boxes
 around it: its checkbox turns the Empties and the dots on, and the arrow beside it folds the box. Its

@@ -34,7 +34,8 @@ main branch and not in a release zip yet.
   (through 3dtiled's proxy; it replaces Yamanashi's, a minute to load), Cesium's splat and i3dm samples, and the
   GeoTOP voxels of Amsterdam. The b3dm of Lyon, Luxembourg and Lille 2016 hold glTF 1.0, which cesium-native
   does not read: their entries go through 3dtiled's `3dtiles-tools` upgrade route, which rewrites each tile as
-  glTF 2.0 on the fly (not cached on the server, so a first view takes longer). Heritage scans in a local frame
+  glTF 2.0 on the fly (the server keeps each rewritten `tileset.json` for an hour, as for its streamed clouds, but
+  not the tiles, so a first view takes longer). Heritage scans in a local frame
   are not among them; the 3dtiled Open Heritage 3D set (441 scans, *local frames* in its name) is a built-in
   aggregate entry, and its notes, the row's tooltip, start with *Not georeferenced*. One more, Google Photorealistic 3D Tiles,
   holds `key=YOUR_API_KEY` in its URL: Start refuses it with a message in the panel, and sends no request, until
