@@ -63,7 +63,9 @@ and the open-data and photomesh [3dtiled aggregate sets](/features/several-tiles
 
 One public tileset of each kind the add-on streams, under *Demo samples* in the picker. None needs a key or
 a token, and each is published under a licence that allows reuse with attribution: the credit to give is in
-the entry's notes, with a link to the licence.
+the entry's notes, with a link to the licence. The one exception is Google's, last in the list: its URL ends
+in `key=YOUR_API_KEY`, to replace with your own Map Tiles API key. Until you do, Start stops with *Replace
+YOUR_API_KEY in the URL with your Map Tiles API key* and sends no request.
 
 | Name | Type | Publisher | Licence |
 | --- | --- | --- | --- |
@@ -73,22 +75,30 @@ the entry's notes, with a link to the licence.
 | 3D BAG buildings LoD2.2 | 3D buildings, untextured, with attributes | 3D geoinformation (TU Delft), 3DGI | [CC BY 4.0](https://docs.3dbag.nl/en/copyright/) |
 | Temple of Bel, Palmyra | Heritage scan, Potree 2 point cloud streamed by 3dtiled | Open Heritage 3D | [CC BY 4.0](https://openheritage3d.org) |
 | Dublin city LiDAR 2015 | Aerial LiDAR, COPC streamed by 3dtiled (implicit octree) | NYU | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Yamanashi Kyonan colour point cloud | Point cloud (pnts, Draco) | Yamanashi Prefecture, G-spatial | [CC BY 4.0](https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024) |
+| Tokyo Chiyoda colour point cloud | Aerial LiDAR in colour (pnts, Draco), through 3dtiled's proxy | Tokyo Metropolitan Government | [CC BY 4.0](https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024) |
 | Tower Gaussian splats | Gaussian splats (KHR_gaussian_splatting, SPZ) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
 | Instanced boxes, i3dm | Instanced tileset (i3dm) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
 | GeoTOP Amsterdam voxels | Voxels (implicit octree) | Bedrock, from TNO's GeoTOP | [CC0 1.0](https://data.overheid.nl/dataset/36979-bro-geotop--gtm-) |
+| Google Photorealistic 3D Tiles | Photorealistic mesh of the world, your key | Google | [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies) |
 
-The two point clouds 3dtiled converts (Palmyra and Dublin) carry no place on the globe: they stream around
-the scene origin. The Cesium samples are read from a tagged CesiumJS release on GitHub, so they do not change.
+The two clouds 3dtiled converts carry no CRS of their own, so their URLs say where they are. Dublin's COPC file
+has no WKT: it is in the Irish Grid, and `&crs=EPSG:29902` tells 3dtiled (as its own Flai set does). The Palmyra
+scan is a Potree octree in a local frame (an empty `projection`): `&lon=&lat=` puts it at the temple, as
+3dtiled's Open Heritage set does, but not turned to match imagery, and at height 0. The Tokyo bucket answers
+only the Tokyo viewer, so the entry reads it through 3dtiled's `/proxy`. The Cesium samples are read from a
+tagged CesiumJS release on GitHub, so they do not change.
 
-All ten load in Blender 5.3; a view of one completes in 0.3 s to 10 s, except the Yamanashi cloud seen whole
-(about 3,200 point tiles, a minute).
+Brandenburg and Spain show nothing from far away, since their root tiles are empty parents: set the scene
+origin on a town first (Search, or a Custom origin), for example Blankenfelde-Mahlow (52.3334, 13.4271) or
+Almería (36.8388, -2.4611). An entry cannot carry a starting view.
+
+The ten that need no key load in Blender 5.3; a view of one completes in 0.3 s to 10 s.
 
 <details>
 <summary>Load timings</summary>
 
 Headless Blender 5.3.0 (`blender -b`, the camera as the view, default Max SSE), cesium-native backend, an empty
-disk cache for each run, 7 December 2026. Three runs each: median, then the range. *View complete*: until
+disk cache for each run, 7 December 2026 (Palmyra, Dublin and Tokyo measured again with their new URLs the same day). Three runs each: median, then the range. *View complete*: until
 nothing is left to load for the view, redraw not included. The camera frames what the first tiles cover (up to
 50 km away); for Brandenburg and Spain it is 400 m from one town (Blankenfelde-Mahlow, Almería), since from far
 away only empty parent tiles show.
@@ -99,12 +109,15 @@ away only empty parent tiles show.
 | Helsinki photomesh 2024 | 1.1 s | 7.7 s (7.5 to 8.1) | 254 |
 | Spain urban cores, PNOA 3D | 1.1 s | 5.1 s (2.6 to 5.1) | 162 |
 | 3D BAG buildings LoD2.2 | 1.0 s | 9.8 s (9.1 to 12.3) | 194 |
-| Temple of Bel, Palmyra | 1.5 s | 1.5 s (1.5 to 1.5) | 5 |
-| Dublin city LiDAR 2015 | 0.7 s | 1.2 s (1.0 to 1.4) | 21 |
-| Yamanashi Kyonan colour point cloud | 0.6 s | 62 s (19 to over 240) | 3,179 |
+| Temple of Bel, Palmyra | 2.6 s | 2.8 s (2.4 to 2.9) | 5 |
+| Dublin city LiDAR 2015 | 0.8 s | 2.0 s (2.0 to 2.3) | 25 |
+| Tokyo Chiyoda colour point cloud | 4.5 s | 9.2 s (9.0 to 11.5) | 87 |
 | Tower Gaussian splats | 0.8 s | 0.8 s (0.8 to 1.0) | 1 |
 | Instanced boxes, i3dm | 0.3 s | 0.3 s (0.3 to 1.0) | 1 |
 | GeoTOP Amsterdam voxels | 1.0 s | 3.1 s (3.0 to 5.9) | 73 |
+
+The Yamanashi cloud this list had first (pnts, 34 x 54 km) took 62 s (19 to over 240) for about 3,200 tiles
+seen whole; Tokyo's Chiyoda ward replaced it. Google's entry is not timed: it needs a key.
 
 </details>
 

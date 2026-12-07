@@ -70,6 +70,7 @@ BUILTIN_OVERLAYS = (
 )
 
 _DEMO = "Demo samples"
+API_KEY_PLACEHOLDER = "YOUR_API_KEY"   # in an entry's URL: the user puts their own key there before Start
 _STREAM = "https://3dtiled.iconem.com/stream/tileset.json"   # 3dtiled: a Potree or COPC cloud as 3D Tiles
 _CESIUM = "https://raw.githubusercontent.com/CesiumGS/cesium/1.136/"    # a tag, so the samples cannot move
 
@@ -79,6 +80,8 @@ BUILTIN_TILESETS = (
      "url": "https://isk.geobasis-bb.de/geodienste/lgb/3d_sentinel/3dmeshes/tileset.json", "group": _DEMO,
      "content": "MESH",
      "notes": "City photomeshes, textured, of 25 towns of Brandenburg, Germany, as one tileset of tilesets. "
+              "From far away nothing shows (the root tiles are empty parents): set the origin on a town, e.g. "
+              "Blankenfelde-Mahlow (Search, or Custom 52.3334, 13.4271). "
               "Datenlizenz Deutschland, Namensnennung 2.0, credit: GeoBasis-DE/LGB, dl-de/by-2-0. "
               "https://www.govdata.de/dl-de/by-2-0"},
     {"name": "Helsinki photomesh 2024", "kind": "TILESET",
@@ -86,7 +89,9 @@ BUILTIN_TILESETS = (
      "notes": "City photomesh, textured. CC BY 4.0, credit: City of Helsinki. https://hel.fi/3d"},
     {"name": "Spain urban cores, PNOA 3D (IGN)", "kind": "TILESET",
      "url": "https://servicios3d.idee.es/pnoa-ma/json/tileset.json", "group": _DEMO, "content": "MESH",
-     "notes": "Large-area textured mesh: the true orthophoto in 3D of Spain's urban cores. CC BY 4.0, "
+     "notes": "Large-area textured mesh: the true orthophoto in 3D of Spain's urban cores. From far away nothing "
+              "shows (the root tiles are empty parents): set the origin on a town, e.g. Almería (Search, or Custom "
+              "36.8388, -2.4611). CC BY 4.0, "
               "credit: CC-BY 4.0 ign.es. https://www.ign.es/web/politica-datos"},
     {"name": "3D BAG buildings LoD2.2, Netherlands", "kind": "TILESET",
      "url": "https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json", "group": _DEMO, "content": "MESH",
@@ -94,26 +99,29 @@ BUILTIN_TILESETS = (
               "country. CC BY 4.0, credit: 3DBAG by the 3D geoinformation research group (TU Delft) and "
               "3DGI. https://docs.3dbag.nl/en/copyright/"},
     {"name": "Temple of Bel, Palmyra (heritage scan)", "kind": "TILESET",
-     "url": _STREAM + "?format=potree&url=https%3A%2F%2Fpointcloud.ucsd.edu%2Farchive_temp%2Foh3d_store%2Foh3d-vis"
-                      "%2Fdatasets%2Fzjnn-wx58%2Fpotree%2Fzjnn-wx58_photogrammetry_terrestrial_2%2Fmetadata.json",
+     "url": _STREAM + "?format=potree&lon=38.273997&lat=34.54689&url=https%3A%2F%2Fpointcloud.ucsd.edu%2Farchive_temp"
+                      "%2Foh3d_store%2Foh3d-vis%2Fdatasets%2Fzjnn-wx58%2Fpotree%2Fzjnn-wx58_photogrammetry_terrestrial_2"
+                      "%2Fmetadata.json",
      "group": _DEMO, "content": "POINTS",
      "notes": "Heritage scan, colour point cloud rebuilt from tourist photos of the temple destroyed in 2015: a Potree "
-              "2 octree streamed as 3D Tiles (implicit octree) by 3dtiled, in local coordinates. CC BY 4.0, Open "
-              "Heritage 3D, doi:10.26301/zjnn-wx58. https://openheritage3d.org"},
+              "2 octree streamed as 3D Tiles (implicit octree) by 3dtiled. The scan is in a local frame (no projection): "
+              "&lon=&lat= puts it at the site, as 3dtiled's Open Heritage set does, not aligned to imagery and at "
+              "height 0. CC BY 4.0, Open Heritage 3D, doi:10.26301/zjnn-wx58. https://openheritage3d.org"},
     {"name": "Dublin city LiDAR 2015 (COPC)", "kind": "TILESET",
-     "url": _STREAM + "?format=copc&url=https%3A%2F%2Fopen-lidar-data.s3.eu-central-1.amazonaws.com%2Fdata%2FIE"
-                      "%2FNYU_EDU%2FDublin_City_2015%2Foverview%2Foverview.copc.laz",
+     "url": _STREAM + "?format=copc&crs=EPSG:29902&url=https%3A%2F%2Fopen-lidar-data.s3.eu-central-1.amazonaws.com"
+                      "%2Fdata%2FIE%2FNYU_EDU%2FDublin_City_2015%2Foverview%2Foverview.copc.laz",
      "group": _DEMO, "content": "POINTS",
-     "notes": "Aerial LiDAR point cloud: a COPC file streamed as 3D Tiles (implicit octree) by 3dtiled, in local "
-              "coordinates. CC BY 4.0, credit: NYU, Dublin City 2015 (Laefer et al.). "
-              "https://creativecommons.org/licenses/by/4.0/"},
-    {"name": "Yamanashi Kyonan colour point cloud", "kind": "TILESET",
-     "url": "https://yamanashi-tile.geospatial.jp/tile/2024/06_kyonan/tileset.json", "group": _DEMO,
-     "content": "POINTS",
-     "notes": "Colour aerial point cloud, pnts with Draco, 34 x 54 km of southern Yamanashi, Japan: seen whole, "
-              "about 3,000 tiles. CC BY 4.0, "
-              "credit: Yamanashi Prefecture, G-spatial Information Center (yamanashi-pointcloud-2024). "
-              "https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024"},
+     "notes": "Aerial LiDAR point cloud: a COPC file streamed as 3D Tiles (implicit octree) by 3dtiled. The file "
+              "carries no CRS; it is in the Irish Grid, which &crs=EPSG:29902 tells the server. CC BY 4.0, credit: "
+              "NYU, Dublin City 2015 (Laefer et al.). https://creativecommons.org/licenses/by/4.0/"},
+    {"name": "Tokyo Chiyoda colour point cloud", "kind": "TILESET",
+     "url": "https://3dtiled.iconem.com/proxy?url=https%3A%2F%2Ftokyodt-open-catalog-bucket.s3.ap-northeast-1."
+            "amazonaws.com%2Fpoint-cloud%2Fpoint-cloud-dsm-2024%2F13101_chiyoda-ku%2Ftileset.json",
+     "group": _DEMO, "content": "POINTS",
+     "notes": "Colour aerial LiDAR point cloud of Chiyoda ward, central Tokyo (the Imperial Palace, Tokyo Station), "
+              "pnts with Draco. The bucket answers only the Tokyo viewer, so it goes through 3dtiled's /proxy. "
+              "CC BY 4.0, credit: Tokyo Metropolitan Government (Tokyo Digital Twin, ward point clouds 2024). "
+              "https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024"},
     {"name": "Tower Gaussian splats (Cesium sample)", "kind": "TILESET",
      "url": _CESIUM + "Specs/Data/Cesium3DTiles/GaussianSplats/tower/tileset.json", "group": _DEMO,
      "content": "SPLATS",
@@ -130,6 +138,12 @@ BUILTIN_TILESETS = (
      "notes": "Voxel tileset (3DTILES_content_voxels, implicit octree): lithology classes of the Dutch geological "
               "model under Amsterdam, built by Bedrock. GeoTOP is CC0 1.0 (BRO, TNO Geological Survey of the "
               "Netherlands). https://data.overheid.nl/dataset/36979-bro-geotop--gtm-"},
+    {"name": "Google Photorealistic 3D Tiles (your key)", "kind": "TILESET",
+     "url": "https://tile.googleapis.com/v1/3dtiles/root.json?key=" + API_KEY_PLACEHOLDER, "group": _DEMO,
+     "content": "MESH",
+     "notes": "Google's photorealistic mesh of the world. Needs your own Map Tiles API key: replace YOUR_API_KEY in "
+              "the URL with it (Google Cloud console, Map Tiles API enabled). Not open data: Google's terms apply, "
+              "including the on-screen attribution. https://developers.google.com/maps/documentation/tile/policies"},
     {"name": "3dtiled open data (10 city meshes)", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Public photogrammetry meshes of cities on four continents, as one tileset of tilesets"},
@@ -296,6 +310,13 @@ def entry_from_item(item) -> dict:
                                      for c in o.scatter_classes]
         e["overlays"].append(oe)
     return e
+
+
+def placeholder_error(url: str) -> str:
+    """The message Start reports for a URL that still holds the API key placeholder, else ""."""
+    if API_KEY_PLACEHOLDER in (url or ""):
+        return f"Replace {API_KEY_PLACEHOLDER} in the URL with your Map Tiles API key"
+    return ""
 
 
 def apply_entry(item, entry: dict, add_overlay=None) -> None:

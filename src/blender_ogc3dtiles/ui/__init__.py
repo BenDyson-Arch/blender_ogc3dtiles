@@ -1085,11 +1085,12 @@ class OGC3D_OT_StartStream(Operator):
 def _start_item(scene, props, item) -> dict:
     """Create and start the stream for one list entry; registers it in
     ``_state`` (with ``error`` set when the start failed)."""
-    failed = ""
+    from ..library import placeholder_error
+    failed = placeholder_error(item.url)             # a demo URL still waiting for the user's key: no request
     try:
         url = stream_url(item, post=True)
     except Exception as e:                           # noqa: BLE001
-        url, failed = stream_url(item), str(e)
+        url, failed = stream_url(item), failed or str(e)
     default_name = ("WGS84 globe" if url == GLOBE_URL else "Image Plane" if item.kind == "PLANE" else
                     f"ion {url[6:]}" if url.startswith("ion://") else
                     os.path.splitext(os.path.basename(item.url.strip().replace("\\", "/")))[0][:40] or "aggregate"

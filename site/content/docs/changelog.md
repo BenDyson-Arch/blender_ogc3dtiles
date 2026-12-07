@@ -10,8 +10,11 @@ main branch and not in a release zip yet.
 
 - **Demo samples in the library picker.** Ten public tilesets, one of each kind, need no library file, key or
   token: photomeshes of Brandenburg's towns and Helsinki, Spain's urban cores (IGN), the 3D BAG buildings, a heritage scan of
-  the Temple of Bel in Palmyra and Dublin's LiDAR (Potree and COPC streamed by 3dtiled), a colour point cloud of
-  Yamanashi, Cesium's splat and i3dm samples, and the GeoTOP voxels of Amsterdam. Each is under a licence that
+  the Temple of Bel in Palmyra and Dublin's LiDAR (Potree and COPC streamed by 3dtiled, placed on the globe with
+  `&lon=&lat=` and `&crs=EPSG:29902` since neither carries a CRS), a colour point cloud of Tokyo's Chiyoda ward
+  (through 3dtiled's proxy; it replaces Yamanashi's, a minute to load), Cesium's splat and i3dm samples, and the
+  GeoTOP voxels of Amsterdam. An eleventh, Google Photorealistic 3D Tiles, holds `key=YOUR_API_KEY` in its URL:
+  Start refuses it with a message in the panel, and sends no request, until the placeholder is replaced by a key. Each is under a licence that
   allows reuse with attribution (CC BY 4.0, dl-de/by-2-0, CC0, Apache-2.0); the credit is in its notes. See
   [Demo samples](/features/libraries-and-local-files#demo-samples).
 - **Per-instance feature ids read from the tile.** An instanced tile's feature ids and table are those its

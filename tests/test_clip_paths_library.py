@@ -517,11 +517,25 @@ def test_demo_samples_are_public_and_credited():
     demos = [e for e in library.BUILTIN_TILESETS if e.get("group") == "Demo samples"]
     assert len(demos) >= 8
     assert {library.content_type(e) for e in demos} == {"MESH", "POINTS", "SPLATS", "VOXELS"}
+    keyed = []
     for e in demos:
         assert e["kind"] == "TILESET" and e["url"].startswith("https://")
         assert not e.get("ion_token") and not e.get("ion_asset_id")
-        assert not any(k in e["url"].lower() for k in ("key=", "token=", "access_token"))
+        url = e["url"].lower()
+        assert "token=" not in url and "access_token" not in url
+        assert "AIza" not in e["url"] and "AIza" not in e["notes"]          # never a real Google key
+        if "key=" in url:                       # only ever the placeholder, which Start refuses with a message
+            assert e["url"].endswith("key=" + library.API_KEY_PLACEHOLDER), e["name"]
+            assert library.placeholder_error(e["url"]), e["name"]
+            keyed.append(e)
+        else:
+            assert not library.placeholder_error(e["url"]), e["name"]
         assert set(e) <= set(library.ITEM_FIELDS) | {"group", "notes", "content"}
         notes = e["notes"]
-        assert any(lic in notes for lic in ("CC BY", "CC0", "Licence Ouverte", "dl-de/by-2-0", "Apache-2.0")), e["name"]
-        assert "https://" in notes, e["name"]                  # the licence page
+        if e not in keyed:
+            assert any(lic in notes for lic in ("CC BY", "CC0", "Licence Ouverte", "dl-de/by-2-0",
+                                                "Apache-2.0")), e["name"]
+        assert "https://" in notes, e["name"]                  # the licence or terms page
+    assert [e["name"] for e in keyed] == ["Google Photorealistic 3D Tiles (your key)"]
+    assert library.placeholder_error("https://tile.googleapis.com/v1/3dtiles/root.json?key=AIzaFAKEGOOGLEKEY123") == ""
+    assert len(library.placeholder_error("https://x/?key=YOUR_API_KEY")) <= 60   # the panel shows 60 characters
