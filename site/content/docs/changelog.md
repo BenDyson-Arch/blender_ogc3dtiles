@@ -25,6 +25,15 @@ main branch and not in a release zip yet.
   `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets), `japan-pointclouds` (109 colour
   point clouds, CC BY 4.0) and `vendor-meshes` (320 vendor demo meshes), and `pointclouds-world` (401 point
   clouds, a cut of `open`). The 3D Tiles cut of `open` has 584 datasets.
+  `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets) and `japan-pointclouds` (109 colour
+  point clouds, CC BY 4.0).
+- **Composites of instanced tiles on the fast path.** A tile with several instanced nodes, or instanced
+  nodes beside plain ones (a cmpt of an i3dm and a b3dm, or of two i3dm), went to Blender's importer: one
+  object per instance. It is now one mesh drawn by Geometry Nodes, a part per instanced node and one for the
+  plain nodes: 7.8 ms on the main thread for Cesium's `Composite` sample where the importer took 39 ms, the
+  b3dm placed exactly. An instanced tile may now hold 4 million instances, up from a million (measured: 0.27 s
+  of build, 1.6 GB at the peak). Found on the way, in cesium-native: a composite's b3dm `RTC_CENTER` also
+  moves its i3dm instances, on both paths. See [glTF to Blender](/dev/gltf-to-blender#instancing).
 - **Instanced tiles draw every instance.** i3dm tiles (3D Tiles 1.0) and glTF content with
   `EXT_mesh_gpu_instancing` (1.1) showed their first instance only on the fast path: one box of 25 on
   Cesium's samples. Each instance is now placed in double precision and drawn with Geometry Nodes, one mesh

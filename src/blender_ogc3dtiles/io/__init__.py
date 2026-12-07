@@ -3151,6 +3151,8 @@ INSTANCES_GROUP = "OGC3D Instances"
 INSTANCES_MOD = "Instances"
 INSTANCES_PROP = "ogc3d_instances"       # on an instanced tile: the name of its points object
 INSTANCE_MATRIX_ATTR = "ogc3d_instance"   # 4 x 4 matrix per point of that object
+INSTANCES_PARTS_GROUP = "OGC3D Instances (parts)"
+INSTANCE_PART_ATTR = "ogc3d_part"        # a tile of several parts: each vertex's part, and each instance's
 
 
 def instances_nodegroup():
@@ -3191,6 +3193,54 @@ def instances_nodegroup():
     return ng
 
 
+def instances_parts_nodegroup():
+    """``instances_nodegroup`` for a tile of several parts (several instanced nodes, or instanced and plain
+    ones: native_mesh ``instance_parts``): Split to Instances cuts the tile's mesh into its parts by the
+    vertices' part, and Instance on Points picks for each point the part its own part attribute names."""
+    ng = bpy.data.node_groups.get(INSTANCES_PARTS_GROUP)
+    if ng is not None:
+        return ng
+    ng = bpy.data.node_groups.new(INSTANCES_PARTS_GROUP, "GeometryNodeTree")
+    ng.is_modifier = True
+    ng.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    ng.interface.new_socket("Points", in_out="INPUT", socket_type="NodeSocketObject")
+    ng.interface.new_socket("Realize", in_out="INPUT", socket_type="NodeSocketBool")
+    ng.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    N, L = ng.nodes.new, ng.links.new
+    gi, go = N("NodeGroupInput"), N("NodeGroupOutput")
+    info = N("GeometryNodeObjectInfo")
+    info.transform_space = "ORIGINAL"
+    part_v = N("GeometryNodeInputNamedAttribute")
+    part_v.data_type = "INT"
+    part_v.inputs["Name"].default_value = INSTANCE_PART_ATTR
+    split = N("GeometryNodeSplitToInstances")
+    split.domain = "POINT"
+    part_p = N("GeometryNodeInputNamedAttribute")
+    part_p.data_type = "INT"
+    part_p.inputs["Name"].default_value = INSTANCE_PART_ATTR
+    iop = N("GeometryNodeInstanceOnPoints")
+    iop.inputs["Pick Instance"].default_value = True
+    put = N("GeometryNodeSetInstanceTransform")
+    mat = N("GeometryNodeInputNamedAttribute")
+    mat.data_type = "FLOAT4X4"
+    mat.inputs["Name"].default_value = INSTANCE_MATRIX_ATTR
+    real = N("GeometryNodeRealizeInstances")
+    L(gi.outputs["Points"], info.inputs["Object"])
+    L(gi.outputs["Geometry"], split.inputs["Geometry"])
+    L(part_v.outputs["Attribute"], split.inputs["Group ID"])
+    L(info.outputs["Geometry"], iop.inputs["Points"])
+    L(split.outputs["Instances"], iop.inputs["Instance"])
+    L(part_p.outputs["Attribute"], iop.inputs["Instance Index"])
+    L(iop.outputs["Instances"], put.inputs["Instances"])
+    L(mat.outputs["Attribute"], put.inputs["Transform"])
+    L(put.outputs["Instances"], real.inputs["Geometry"])
+    L(gi.outputs["Realize"], real.inputs["Selection"])
+    L(real.outputs["Geometry"], go.inputs["Geometry"])
+    for i, n in enumerate((gi, part_v, split, info, part_p, iop, mat, put, real, go)):
+        n.location = (200.0 * i - 900.0, 0.0)
+    return ng
+
+
 def add_instances(obj, payload, key, scene) -> list:
     """Draw an instanced tile's mesh once per instance: a points object (a mesh of loose vertices, in no
     collection, like the add-on's demo objects) holds each instance's matrix, in the tile object's space, and
@@ -3209,10 +3259,16 @@ def add_instances(obj, payload, key, scene) -> list:
     feats = payload.get("instance_features")
     if feats:
         _add_feature_attributes(me, feats, scene)
+    parts = payload.get("instance_part")
+    if parts is not None:                             # several parts: which one each instance draws
+        me.attributes.new(INSTANCE_PART_ATTR, "INT", "POINT").data.foreach_set(
+            "value", np.ascontiguousarray(parts, dtype=np.int32))
+        obj.data.attributes.new(INSTANCE_PART_ATTR, "INT", "POINT").data.foreach_set(
+            "value", np.ascontiguousarray(payload["vertex_part"], dtype=np.int32))
     pts = bpy.data.objects.new(me.name, me)
     obj[INSTANCES_PROP] = pts.name
     try:
-        ng = instances_nodegroup()
+        ng = instances_nodegroup() if parts is None else instances_parts_nodegroup()
         mod = obj.modifiers.new(INSTANCES_MOD, "NODES")
         mod.node_group = ng
         if len(obj.modifiers) > 1:                    # first: what comes after works on every instance

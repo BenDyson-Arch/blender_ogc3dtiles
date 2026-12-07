@@ -245,10 +245,36 @@ the ids are the first `_FEATURE_ID_n` of the instances, or the instance index wh
 cesium-native writes for an i3dm batch table), when the model uses the extension and has one property table.
 A `Node.ext_instance_features` getter in the binding would remove the guess; not requested yet.
 
-**Not on the fast path**, sent to the GLB path instead: a tile that mixes instanced nodes with plain ones or
-with each other, instanced points, more than a million instances. The pure Python backend's reader sends
-every instanced tile there too. Freeze realizes the instances while it copies the tiles (a mesh has no
-instances), then puts the modifier back as it was.
+**Tiles of several parts.** A 3D Tiles 1.0 composite (cmpt) of an i3dm and a b3dm, or of two i3dm, comes
+out of cesium-native as one model with several instanced nodes, or instanced nodes beside plain ones. Since
+December 2026 the fast path draws these too: each instanced node is a part, its mesh read once in its own
+space, and the plain nodes together are one more part, read in the tile's space and drawn once by an
+identity instance. The tile is still one mesh, with each vertex's part in an `ogc3d_part` attribute; each
+point of the points object holds its part as well, and the `OGC3D Instances (parts)` group cuts the mesh
+with Split to Instances and has Instance on Points pick the part each point names. Each part is centred on
+its own centroid. With a plain part the object sits at that part's centre, so the b3dm draws exactly as a
+plain tile would. Checked against Blender's importer on Cesium's `Composite`, `CompositeOfComposite` and
+`CompositeOfInstanced` samples: the two i3dm of `CompositeOfInstanced` within 0.007 mm, the b3dm of
+`Composite` 0 mm from the b3dm loaded alone (the importer 0.033 mm). Main-thread build 7.8 ms (7.4 to
+8.9) and 8.4 ms (7.2 to 15.9), where the importer took 39 ms (36 to 47) and 42 ms (37 to 44) for its 26
+and 50 objects; load thread 1.7 and 1.6 ms (medians of 7, smallest and largest). Per-instance metadata
+works as above when the model has one property table. A composite has one per inner tile, so its
+instances get no ids (a b3dm part keeps its per-vertex ones).
+
+Found in cesium-native, both paths alike: `CmptToGltfConverter` merges the inner tiles with `Model::merge`,
+and the b3dm's `RTC_CENTER`, which becomes the model's `CESIUM_RTC`, then moves the i3dm's instances too.
+On Cesium's `Composite` sample the boxes stand 6,369 km above the buildings. Not reported yet.
+
+**Not on the fast path**, sent to the GLB path instead: instanced points (no sample found: Cesium's
+samples, 3d-tiles-samples, glTF-Sample-Assets, the 3d-tiles-tools and validator test data and bertt's
+cesium_3dtiles_samples instance meshes only), and more than 4 million instances in a tile. The cap was a
+million. It is now set by measurement (one tile, a 24-vertex box, headless, medians of 5, and one run at
+4 million): per million instances 0.47 s on the load thread, 52 ms of build and 71 ms of first evaluation
+on the main thread, 400 MB at the peak, linear up to 4 million (2.2 s, 0.27 s, 0.37 s, 1.6 GB). The GLB
+path makes one object per instance, about half an hour for a million at its 17 s per 10,000, so the cap
+only stops a runaway count. The pure Python backend's reader sends every instanced tile there too. Freeze
+realizes the instances while it copies the tiles (a mesh has no instances), then puts the modifier back as
+it was.
 
 **What it costs** (Blender 5.3.0 headless, one tile, a 24-vertex box, medians of 7 runs with the smallest
 and largest):

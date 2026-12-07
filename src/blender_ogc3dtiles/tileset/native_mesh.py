@@ -22,6 +22,9 @@ Payload layout
   "images": [ {name, kind: 'file'|'rgba', data: bytes, width, height} ]
   "instance_matrices": (I,4,4) float32 or absent — EXT_mesh_gpu_instancing: the mesh is drawn once per
                        instance, at offset + matrix · vertex (``io`` builds it with Geometry Nodes)
+  "instance_part":     (I,) int32 or absent — a tile of several parts (instanced nodes beside each other or
+                       beside plain ones): the part each instance draws
+  "vertex_part":       (V,) int32 or absent — and the part of each vertex (``io`` splits the mesh by it)
   "instance_features": per-instance features (as "features", one row per instance) or absent
 }
 """
@@ -921,37 +924,63 @@ def _splat_arrays(cs, model, prim, T, n):
 _IDENTITY4 = np.eye(4)
 _YUP_TO_ZUP4 = np.eye(4)
 _YUP_TO_ZUP4[:3, :3] = _YUP_TO_ZUP3
-INSTANCES_MAX = 1_000_000      # instances a tile may draw (EXT_mesh_gpu_instancing): beyond, the GLB path
+# Instances a tile may draw (EXT_mesh_gpu_instancing, every part counted): beyond, the GLB path. Measured in
+# Blender 5.3.0 (December 2026), linear: per million instances 0.47 s in the load thread, 52 ms of build and
+# 71 ms of first evaluation on the main thread, 400 MB at the peak; 4 million: 2.2 s, 0.27 s, 0.37 s, 1.6 GB.
+# The GLB path makes an object per instance (17 s for 10,000), so the cap only stops a runaway count.
+INSTANCES_MAX = 4_000_000
 
 
 def _instanced_tile(cs, model, prims, read_metadata):
-    """What a tile with EXT_mesh_gpu_instancing adds to its payload: ``instance_world``, (N, 4, 4) float64,
-    each instance's matrix from the mesh's own space to the tile's, in Blender's Z-up axes
-    (Yup→Zup · NodeGlobal · T · R · S · Zup→Yup), and with ``read_metadata`` the per-instance features
-    (``instance_features``, as ``feature_meta.combine`` gives them, one row per instance). None when no node of
-    the tile is instanced; False when the tile mixes instanced nodes with other nodes or with each other, which
-    this path does not draw (the GLB path does, through Blender's importer)."""
+    """What a tile with EXT_mesh_gpu_instancing adds to its payload, or None when no node of the tile is
+    instanced, False when this path does not draw it (an instance count beyond ``INSTANCES_MAX``, matrices that
+    cannot be read: the GLB path, Blender's importer, does).
+
+    One instanced node and nothing else: ``instance_world``, (N, 4, 4) float64, each instance's matrix from the
+    mesh's own space to the tile's, in Blender's Z-up axes (Yup→Zup · NodeGlobal · T · R · S · Zup→Yup).
+    Several instanced nodes, or instanced nodes beside plain ones (a composite of an i3dm and a b3dm, of two
+    i3dm, which cesium-native merges into one model): ``instance_parts``, one such array per part, and
+    ``prim_part``, each primitive's part. A part is an instanced node, its mesh read in its own space, or all
+    the plain nodes together, read in the tile's space as any tile's and drawn once, by an identity instance.
+    With ``read_metadata``, the per-instance features (``instance_features``, as ``feature_meta.combine``
+    gives them, one row per instance, in the parts' order; a plain part's instance has none)."""
     nodes = model.nodes
-    found = {ni for _p, _T, ni in prims if node_instancing(nodes[ni]) is not None}
+    inst = {}                                   # node index -> its instancing attributes
+    for _p, _T, ni in prims:
+        if ni not in inst:
+            inst[ni] = node_instancing(nodes[ni])
+    found = [ni for ni, a in inst.items() if a is not None]
     if not found:
         return None
-    if len(found) > 1 or any(ni not in found for _p, _T, ni in prims):
-        return False
-    ni = found.pop()
-    attrs = node_instancing(nodes[ni])
-    local = node_instance_matrices(model, attrs)
-    if local is None or not len(local) or len(local) > INSTANCES_MAX:
-        return False
-    node_T = prims[0][1]
-    world = np.matmul(_YUP_TO_ZUP4 @ node_T, local)          # float64 all the way: Earth-sized translations
-    world = np.matmul(world, _YUP_TO_ZUP4.T)
-    out = {"instance_world": world}
+    node_T = {ni: T for _p, T, ni in prims}
+    worlds, feats_parts, total = {}, [], 0
+    for ni in found:
+        local = node_instance_matrices(model, inst[ni])
+        if local is None or not len(local):
+            return False
+        total += len(local)
+        if total > INSTANCES_MAX:
+            return False
+        world = np.matmul(_YUP_TO_ZUP4 @ node_T[ni], local)      # float64 all the way: Earth-sized translations
+        worlds[ni] = np.matmul(world, _YUP_TO_ZUP4.T)
+        if read_metadata:
+            feats_parts.append((len(local), _instance_features(cs, model, nodes[ni], inst[ni], len(local))))
+    plain = any(inst[ni] is None for _p, _T, ni in prims)
+    if len(found) == 1 and not plain:
+        out = {"instance_world": worlds[found[0]]}
+    else:
+        part_of = {ni: k for k, ni in enumerate(found)}
+        parts = [worlds[ni] for ni in found]
+        if plain:                                   # the plain nodes: one more part, drawn once where it is
+            parts.append(np.eye(4)[None])
+            feats_parts.append((1, None))
+        out = {"instance_parts": parts, "plain_part": len(found) if plain else None,
+               "prim_part": [part_of.get(ni, len(found)) for _p, _T, ni in prims]}
     if read_metadata:
-        got = _instance_features(cs, model, nodes[ni], attrs, len(local))
-        if got is not None:
-            feats = feature_meta.combine(cs, model, [(len(local), got)], len(local))
-            if feats is not None:
-                out["instance_features"] = feats
+        n = sum(c for c, _f in feats_parts)
+        feats = feature_meta.combine(cs, model, feats_parts, n)
+        if feats is not None:
+            out["instance_features"] = feats
     return out
 
 
@@ -970,6 +999,45 @@ def instance_offsets(world, centroid):
     return X.astype(np.float32), offset
 
 
+def instance_parts_offsets(stored, vertex_part, parts, plain_part=None):
+    """``instance_offsets`` for a tile of several parts (``_instanced_tile``'s ``instance_parts``): each part's
+    vertices (``stored``, float64-able (V, 3), in its own space; ``vertex_part``, (V,) int) centred on their
+    own centroid, every instance's centre worked out in float64, and the object's offset the mean of them all,
+    or with a ``plain_part`` (the plain nodes, drawn once) its centre: that part is then as exact as a plain
+    tile, whatever the spread of the instances (a composite whose b3dm RTC_CENTER cesium-native applied to the
+    i3dm instances too put them 6,370 km away, and the mean with them: the b3dm drew 0.36 m off).
+    Returns {"verts": float32 (V, 3), "matrices": float32 (I, 4, 4), "instance_part": int32 (I,), "offset":
+    float64 (3,), "vertex_part": int32 (V,), "kept": bool, one per instance of ``parts``}. Parts without a
+    vertex are dropped with their instances and the others numbered on (Split to Instances numbers the groups
+    it finds in order, and Pick Instance takes that number)."""
+    vertex_part = np.asarray(vertex_part)
+    V = np.empty((len(stored), 3), np.float32)
+    worlds, ids, kept, k = [], [], [], 0
+    renum = np.full(len(parts), -1, np.int32)
+    for p, world in enumerate(parts):
+        sel = vertex_part == p
+        kept.append(np.full(len(world), bool(sel.any())))
+        if not kept[-1].any():
+            continue
+        V[sel], c = centred(np.asarray(stored)[sel])
+        world = np.array(world, dtype=np.float64)
+        world[:, :3, 3] += np.einsum("nij,j->ni", world[:, :3, :3], c)    # centred vertex v draws at W(v + c)
+        worlds.append(world)
+        ids.append(np.full(len(world), k, np.int32))
+        renum[p] = k
+        k += 1
+    world = np.concatenate(worlds) if worlds else np.zeros((0, 4, 4))
+    if plain_part is not None and renum[plain_part] >= 0:
+        offset = worlds[renum[plain_part]][0, :3, 3].copy()
+    else:
+        offset = world[:, :3, 3].mean(axis=0) if len(world) else np.zeros(3)
+    world[:, :3, 3] -= offset
+    return {"verts": V, "matrices": world.astype(np.float32), "offset": offset,
+            "instance_part": np.concatenate(ids) if ids else np.zeros(0, np.int32),
+            "vertex_part": renum[vertex_part] if len(vertex_part) else np.zeros(0, np.int32),
+            "kept": np.concatenate(kept) if kept else np.zeros(0, bool)}
+
+
 def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures=True):
     """Flatten every primitive of ``model``'s default scene into one mesh.
     Returns None when something is unsupported (caller falls back to GLB).
@@ -983,10 +1051,15 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
     instanced = _instanced_tile(cs, model, prims, read_metadata)
     if instanced is False:
         return None                           # instancing this path does not draw: Blender's importer does
-    if instanced is not None:
-        prims = [(prim, _IDENTITY4) for prim, _T, _ni in prims]     # the mesh in its own space, once
+    prim_part = (instanced or {}).pop("prim_part", None)
+    if prim_part is not None:                 # several parts: an instanced node's mesh in its own space, once,
+        plain = instanced.get("plain_part")           # the plain nodes' in the tile's
+        prims = [(prim, T if part == plain else _IDENTITY4, part) for (prim, T, _ni), part in zip(prims, prim_part)]
+    elif instanced is not None:
+        prims = [(prim, _IDENTITY4, 0) for prim, _T, _ni in prims]     # the mesh in its own space, once
     else:
-        prims = [(prim, T) for prim, T, _ni in prims]
+        prims = [(prim, T, 0) for prim, T, _ni in prims]
+    vertex_part = []          # (vertex count, part) per primitive read, with several parts
 
     verts, normals, faces, uvs, colors, face_mat = [], [], [], [], [], []
     overlay_uvs = {}          # texture coordinate id -> [per-primitive loop uv]
@@ -1005,7 +1078,7 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
     feature_parts = []        # (vertex count, feature ids or None) per primitive
     column_parts = []         # (vertex count, per-vertex columns) per primitive
     texels = {}               # material slot -> what the primitive's textures hold
-    for prim, T in prims:
+    for prim, T, part in prims:
         mode = prim.mode if prim.mode is not None else _MODE_TRIANGLES
         pos = _as_array(cs.gltf.get_position_accessor_view(model, prim))
         stored = False
@@ -1020,6 +1093,8 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
         n = len(pos)
         # node transform (glTF space) then Y-up → Z-up
         verts.append(zup_positions(pos, T))
+        if prim_part is not None:
+            vertex_part.append(np.full(n, part, np.int32))
         if read_metadata:
             feature_parts.append((n, feature_meta.primitive_features(cs, model, prim, n)))
             column_parts.append((n, feature_meta.point_columns(model, prim, n, _raw_accessor)))
@@ -1170,6 +1245,7 @@ def extract_mesh_payload(cs, model, read_metadata=False, topology=True, textures
         return None                           # instanced points: Blender's importer
     return finalize_payload(topology=topology, textures=textures, payload={
         **(instanced or {}),
+        **({"vertex_part": np.concatenate(vertex_part)} if prim_part is not None else {}),
         "verts": V,
         "splats": splats,
         "splat_rotation": _own(splat_rot) if splats else None,
@@ -1223,8 +1299,19 @@ def finalize_payload(payload, topology=True, textures=True):
     V, offset = centred(stored)
     payload["verts"] = V
     world = payload.pop("instance_world", None)
+    parts = payload.pop("instance_parts", None)
     if world is not None:                   # instanced: the object sits at the instances' centre instead
         payload["instance_matrices"], offset = instance_offsets(world, offset)
+    elif parts is not None:                 # several parts: each centred on its own, the object as above
+        got = instance_parts_offsets(stored, payload["vertex_part"], parts, payload.pop("plain_part", None))
+        V = payload["verts"] = got["verts"]
+        offset = got["offset"]
+        payload["instance_matrices"] = got["matrices"]
+        payload["instance_part"] = got["instance_part"]
+        payload["vertex_part"] = got["vertex_part"]
+        feats = payload.get("instance_features")
+        if feats is not None and not got["kept"].all():
+            feats["feature_id"] = np.ascontiguousarray(feats["feature_id"][got["kept"]])
     payload["offset"] = [float(v) for v in offset]
     spacing = 0.0
     # fewer than 64 points: the area / N estimate is meaningless (a 1-point

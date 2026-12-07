@@ -119,15 +119,104 @@ def test_instanced_tile_in_blender_axes_with_the_node_matrix():
         assert np.allclose(got["instance_world"][i], YUP4 @ node_T @ local @ YUP4.T, rtol=0, atol=1e-6)
 
 
-def test_instanced_tile_mixed_with_plain_nodes_goes_to_the_glb_path():
+def _two_part_tile(m, plain=True):
+    """Two instanced nodes (4 and 3 instances) under an Earth-sized root, and with ``plain`` a plain node (a
+    b3dm beside two i3dm in a composite, which cesium-native merges into one model)."""
+    rng = np.random.default_rng(5)
+    nodes = [_node(None, mesh=None, children=[1, 2] + ([3] if plain else []), t=list(EARTH_T))]
+    for n, mesh in ((4, 0), (3, 1)):
+        t = (rng.standard_normal((n, 3)) * 50).astype(np.float32)
+        q = np.array([_quat(_rot(20 + i)) for i in range(n)], np.float32)
+        nodes.append(_node({"TRANSLATION": m.add(t, 5126, "VEC3"), "ROTATION": m.add(q, 5126, "VEC4")}, mesh=mesh))
+    if plain:
+        nodes.append(_node(None, mesh=2, t=[10.0, 0.0, -5.0]))
+    m.nodes = nodes
+    m.meshes = [NS(primitives=["box"]), NS(primitives=["cone"]), NS(primitives=["house", "roof"])]
+    m.scenes = [NS(nodes=[0])]
+
+
+def test_instanced_tile_of_several_parts():
+    """Instanced nodes beside plain ones, or several instanced nodes: a part per instanced node, and the plain
+    nodes one more part, drawn once by an identity instance. Nothing is instanced: None."""
     m = _Model()
-    _tile(m, {})
-    m.nodes[0].mesh = 0                                             # the parent draws the mesh too, not instanced
+    _two_part_tile(m)
     prims = list(nm._iter_primitives(m, with_node=True))
-    assert nm._instanced_tile(None, m, prims, read_metadata=False) is False
-    m.nodes[0].mesh = None
-    m.nodes[1].ext_mesh_gpu_instancing = None
+    got = nm._instanced_tile(None, m, prims, read_metadata=False)
+    assert "instance_world" not in got
+    by_prim = dict(zip((p for p, _T, _ni in prims), got["prim_part"]))
+    box, cone = by_prim["box"], by_prim["cone"]
+    assert by_prim["house"] == by_prim["roof"] == got["plain_part"] == 2 and {box, cone} == {0, 1}
+    assert len(got["instance_parts"][box]) == 4 and len(got["instance_parts"][cone]) == 3
+    assert np.array_equal(got["instance_parts"][2], np.eye(4)[None])
+    root = _trs(EARTH_T, np.eye(3), (1, 1, 1))
+    assert np.allclose(got["instance_parts"][box][:, :3, 3],
+                       (YUP4 @ root @ nm.node_instance_matrices(m, m.nodes[1].ext_mesh_gpu_instancing.attributes)
+                        @ YUP4.T)[:, :3, 3], rtol=0, atol=1e-6)
+    m2 = _Model()
+    _two_part_tile(m2, plain=False)
+    got = nm._instanced_tile(None, m2, list(nm._iter_primitives(m2, with_node=True)), False)
+    assert sorted(len(w) for w in got["instance_parts"]) == [3, 4] and got["plain_part"] is None
+    m.nodes[1].ext_mesh_gpu_instancing = m.nodes[2].ext_mesh_gpu_instancing = None
     assert nm._instanced_tile(None, m, list(nm._iter_primitives(m, with_node=True)), False) is None
+
+
+def test_instance_cap_counts_every_part(monkeypatch):
+    m = _Model()
+    _two_part_tile(m)
+    prims = list(nm._iter_primitives(m, with_node=True))
+    monkeypatch.setattr(nm, "INSTANCES_MAX", 6)
+    assert nm._instanced_tile(None, m, prims, False) is False         # 4 + 3 instances
+    monkeypatch.setattr(nm, "INSTANCES_MAX", 7)
+    assert nm._instanced_tile(None, m, prims, False) is not None
+
+
+def test_parts_far_from_the_origin_keep_their_place():
+    """A tile of three parts 4,600 km from the Earth's centre, each part's vertices off its own origin: each part
+    is centred on its own centroid, the object sits at the plain part's centre (that part draws exactly as a
+    plain tile would), and every vertex of every instance lands within a hundredth of a millimetre of float64."""
+    m = _Model()
+    _two_part_tile(m)
+    prims = list(nm._iter_primitives(m, with_node=True))
+    got = nm._instanced_tile(None, m, prims, read_metadata=False)
+    rng = np.random.default_rng(3)
+    counts = [len(w) for w in got["instance_parts"]]
+    first = np.cumsum([0] + counts)
+    sizes, parts_v = (30, 20, 50), []
+    for k, n in enumerate(sizes):
+        pv = (rng.random((n, 3)) - 0.5) * 8 + (3.0 * k, 40.0, -2.0)
+        if k == 2:                                                    # the plain part: already in tile space
+            pv = pv + np.array(EARTH_T)[[0, 2, 1]] * (1, -1, 1)
+        parts_v.append(pv)
+    verts = np.concatenate(parts_v)
+    vpart = np.repeat(np.arange(3, dtype=np.int32), sizes)
+    p = nm.finalize_payload({"verts": verts, "faces": np.zeros((0, 3), np.int32), "points": False,
+                             "materials": [], "instance_parts": got["instance_parts"],
+                             "plain_part": got["plain_part"], "vertex_part": vpart}, topology=False, textures=False)
+    X, ip, V = p["instance_matrices"], p["instance_part"], p["verts"].astype(np.float64)
+    assert X.dtype == np.float32 and X.shape == (8, 4, 4)
+    assert list(ip) == [k for k, c in enumerate(counts) for _ in range(c)]
+    assert np.array_equal(p["vertex_part"], vpart)
+    assert np.abs(X[:, :3, 3]).max() < 1e4
+    assert np.array_equal(X[7], np.eye(4, dtype=np.float32))          # the plain part: exact, as a plain tile
+    for i in range(8):
+        k = ip[i]
+        sel = vpart == k
+        drawn = (np.c_[V[sel], np.ones(sel.sum())] @ X[i].astype(np.float64).T)[:, :3] + p["offset"]
+        W = got["instance_parts"][k][i - first[k]]
+        exact = (np.c_[parts_v[k], np.ones(sel.sum())] @ W.T)[:, :3]
+        assert np.abs(drawn - exact).max() < 2e-5
+
+
+def test_parts_without_vertices_are_dropped():
+    """A part whose primitives gave no vertex goes with its instances, and the parts after it are numbered on
+    (Split to Instances numbers only the groups it finds)."""
+    parts = [np.tile(np.eye(4), (2, 1, 1)), np.tile(np.eye(4), (3, 1, 1)), np.eye(4)[None]]
+    verts = np.random.default_rng(1).random((10, 3))
+    vpart = np.array([0] * 4 + [2] * 6, np.int32)
+    got = nm.instance_parts_offsets(verts, vpart, parts)
+    assert list(got["instance_part"]) == [0, 0, 1]
+    assert list(got["vertex_part"]) == [0] * 4 + [1] * 6
+    assert list(got["kept"]) == [True, True, False, False, False, True]
 
 
 def test_instances_far_from_the_origin_keep_their_place():
