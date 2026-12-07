@@ -264,9 +264,14 @@ and 50 objects; load thread 1.7 and 1.6 ms (medians of 7, smallest and largest).
 works as above when the model has one property table. A composite has one per inner tile, so its
 instances get no ids (a b3dm part keeps its per-vertex ones).
 
-Found in cesium-native, both paths alike: `CmptToGltfConverter` merges the inner tiles with `Model::merge`,
-and the b3dm's `RTC_CENTER`, which becomes the model's `CESIUM_RTC`, then moves the i3dm's instances too.
-On Cesium's `Composite` sample the boxes stand 6,369 km above the buildings. Not reported yet.
+Found in cesium-native, both paths alike, and checked in its source at v0.67.0: the b3dm converter writes
+`RTC_CENTER` as a model-wide `CESIUM_RTC`, the i3dm converter bakes its own into the root nodes, and
+`CmptToGltfConverter` merges the inner tiles with `Model::merge`, which keeps only the first model's
+extensions. A b3dm first so moves every later inner tile by its centre, and a b3dm after the first loses its
+centre. On Cesium's `Composite` sample (the b3dm's `RTC_CENTER` is 6,369 km from the Earth's centre, the
+i3dm's positions are absolute) the boxes stand 6,369 km above the buildings. A bug, not a convention: the
+3D Tiles composite keeps each inner tile's feature table, and CesiumJS draws each inner tile on its own. No
+issue found on cesium-native; a minor item at the end of the [load order draft](/dev/upstream#let-applications-choose-the-tile-load-order).
 
 **Not on the fast path**, sent to the GLB path instead: instanced points (no sample found: Cesium's
 samples, 3d-tiles-samples, glTF-Sample-Assets, the 3d-tiles-tools and validator test data and bertt's

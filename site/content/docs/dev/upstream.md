@@ -73,6 +73,12 @@ Other uses want another order:
 
 Would you accept a comparison callback on `TilesetOptions`, or, simpler for bindings, an enum of built-in orders (current, breadth first, depth first, by screen-space error)? Which tiles load wouldn't change, only the order. Used through [calebbuffa/cesium-native-python](https://github.com/calebbuffa/cesium-native-python) in [iconem/blender_ogc3dtiles](https://github.com/iconem/blender_ogc3dtiles); I can test a branch!
 
+**Also, minor: a composite's `RTC_CENTER` moves its other inner tiles**
+- `B3dmToGltfConverter` writes the b3dm's `RTC_CENTER` as a model-wide `CESIUM_RTC` ([B3dmToGltfConverter.cpp#L168-L183](https://github.com/CesiumGS/cesium-native/blob/v0.67.0/CesiumGltfConverters/src/B3dmToGltfConverter.cpp#L168-L183)); `I3dmToGltfConverter` bakes its own into the root nodes ([I3dmToGltfConverter.cpp#L1001-L1003](https://github.com/CesiumGS/cesium-native/blob/v0.67.0/CesiumGltfConverters/src/I3dmToGltfConverter.cpp#L1001-L1003)).
+- `CmptToGltfConverter` then joins the inner models with `Model::merge` ([CmptToGltfConverter.cpp#L110-L119](https://github.com/CesiumGS/cesium-native/blob/v0.67.0/CesiumGltfConverters/src/CmptToGltfConverter.cpp#L110-L119)), which keeps the first model's extensions and drops the others' (only `EXT_structural_metadata` is merged, [Model.cpp#L138](https://github.com/CesiumGS/cesium-native/blob/v0.67.0/CesiumGltf/src/Model.cpp#L138)).
+- So a b3dm first shifts every later inner tile by its centre, and a b3dm after the first loses its centre. On CesiumJS's [`Composite` sample](https://github.com/CesiumGS/cesium/tree/1.148.1/Specs/Data/Cesium3DTiles/Composite/Composite) (a b3dm with `RTC_CENTER`, then an i3dm with absolute positions) the boxes stand 6,369 km above the buildings. CesiumJS draws each inner tile on its own, as the [composite spec](https://github.com/CesiumGS/3d-tiles/tree/main/specification/TileFormats/Composite) expects.
+- A possible fix: before merging, bake each inner model's `CESIUM_RTC` into its root nodes with `applyRtcToNodes`, as the i3dm path already does.
+
 *Drafted with the help of Claude.*
 ````
 
