@@ -124,3 +124,13 @@ def test_quad_arrays():
     # the same side of the line keeps its sign at both ends: the quad is no bow tie
     assert side[:4].tolist() == [[-1, 0], [1, 0], [1, 1], [-1, 1]] and idx.max() == 7
     assert idx[0].tolist() == [0, 1, 2] and idx[1].tolist() == [0, 2, 3]
+
+
+def test_drape_height_ignores_padded_heights():
+    import sys
+    import types
+    sys.modules.setdefault("bpy", types.ModuleType("bpy"))
+    from blender_ogc3dtiles import dataset_footprints as fp
+    assert fp.drape_height((152.0, 600.0)) == 152.0
+    assert fp.drape_height((-20961.7, 22437.4)) == 0.0     # Lyon 2023's root region
+    assert fp.drape_height(None) == 0.0

@@ -85,7 +85,7 @@ Each dataset also gets:
 - **Its footprint**, an amber outline a few pixels wide at any distance, when the tileset of tilesets gives
   the dataset's extent on the ground: a GeoJSON polygon in degrees in `extras.footprint` of the tile that
   points to the dataset, with `extras.heights` (`[min, max]` in metres) when known, as 3dtiled's aggregates
-  do. The outline lies on the ellipsoid at the dataset's lowest height, else at 0, and its long edges are cut
+  do. The outline lies on the ellipsoid at the dataset's lowest height when that is a ground height (-500 to 9,000 m; root volumes are often padded by kilometres), else at 0, and its long edges are cut
   every 0.05° (about 5 km) so they follow the curve of the Earth. Like the dot, it is gone behind the globe,
   faint where a tile is in front of it, and only drawn for a visible dataset; it moves with the dataset's
   Empty. A dataset without a footprint keeps its dot alone, and a dataset with one keeps its dot too. Not in

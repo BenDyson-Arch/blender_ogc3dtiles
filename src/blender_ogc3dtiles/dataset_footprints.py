@@ -5,7 +5,8 @@ in degrees, with ``extras.heights`` ([min, max] metres) when known (feature_meta
 *Footprints* on in *Markers - datasets locations*, this draws each dataset's footprint as a line a few pixels wide
 in every 3D viewport, next to its dot (dataset_dots), never instead of it.
 
-- The outline lies on the ellipsoid at the dataset's lowest height, else 0. Its edges are cut every
+- The outline lies on the ellipsoid at the dataset's lowest height when that is a ground height (-500 to
+  9,000 m), else 0. Its edges are cut every
   MAX_STEP_DEG, so a long edge follows the curve of the Earth instead of going through it.
 - It hangs from the dataset's Empty, as its tiles do: it moves with the Globe, the scene origin, and with the
   Empty when the user moves it (world = Empty · E_c · ECEF, E_c the east-north-up frame at the Empty's centre).
@@ -42,6 +43,20 @@ _state = {"handle": None, "t": 0.0, "sig": None, "groups": [], "enu": {}, "ecef"
 
 
 # --- no bpy: what the tests check ---------------------------------------------------------------------------
+
+HEIGHT_RANGE = (-500.0, 9000.0)       # ground heights a dataset's lowest point can have, metres on the ellipsoid
+
+
+def drape_height(heights) -> float:
+    """The ellipsoidal height an outline lies at: the dataset's lowest height when it is a ground height, else 0.
+    Root bounding volumes often pad their heights by tens of kilometres (Lyon 2023's region goes from -21 km to
+    +22 km): an outline drawn there sits far under the ground and, seen tilted, shifts away from its dataset."""
+    try:
+        h = float(heights[0])
+    except (TypeError, ValueError, IndexError):
+        return 0.0
+    return h if HEIGHT_RANGE[0] <= h <= HEIGHT_RANGE[1] else 0.0
+
 
 def lonlat_to_ecef(lonlat, height=0.0):
     """(N, 3) ECEF metres of (lon, lat) degrees on WGS84 at an ellipsoidal height (one, or one per point).
@@ -112,7 +127,7 @@ def footprints_ecef(footprints, max_step_deg=MAX_STEP_DEG):
     for k, (rs, heights) in enumerate(footprints):
         for r in rs or ():
             rings.append(r)
-            h.append(float(heights[0]) if heights else 0.0)
+            h.append(drape_height(heights))
             owner.append(k)
     segs, per_ring = densify_segments(rings, max_step_deg)
     hs = np.repeat(np.asarray(h, dtype=np.float64), per_ring)
