@@ -18,7 +18,7 @@ main branch and not in a release zip yet.
   The *3D Tiles only* entry is now a cut of `photomeshes-world` (`format=3dtiles`, 227 meshes on 7 December)
   instead of `open`: nothing is converted on the way. See [Several
   tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
-- **Demo samples in the library picker.** Fourteen public tilesets, one or more of each kind, need no library
+- **Demo samples in the library picker.** Thirteen public tilesets, one or more of each kind, need no library
   file, key or token: photomeshes of Brandenburg's towns, Helsinki, Lyon (2023), Luxembourg (2020) and Lille
   (2020 and 2016), Spain's urban cores (IGN), the 3D BAG buildings, Dublin's LiDAR (a COPC file streamed by
   3dtiled, placed with `&crs=EPSG:29902` since it carries no CRS), a colour point cloud of Tokyo's Chiyoda ward
@@ -26,8 +26,8 @@ main branch and not in a release zip yet.
   GeoTOP voxels of Amsterdam. The b3dm of Lyon, Luxembourg and Lille 2016 hold glTF 1.0, which cesium-native
   does not read: their entries go through 3dtiled's `3dtiles-tools` upgrade route, which rewrites each tile as
   glTF 2.0 on the fly (not cached on the server, so a first view takes longer). Heritage scans in a local frame
-  are in, marked *local frame* in their names: Palmyra's Temple of Bel, and the 3dtiled Open Heritage 3D set
-  (441 scans); their notes, the rows' tooltips, start with *Not georeferenced*. One more, Google Photorealistic 3D Tiles,
+  are not among them; the 3dtiled Open Heritage 3D set (441 scans, *local frames* in its name) is a built-in
+  aggregate entry, and its notes, the row's tooltip, start with *Not georeferenced*. One more, Google Photorealistic 3D Tiles,
   holds `key=YOUR_API_KEY` in its URL: Start refuses it with a message in the panel, and sends no request, until
   the placeholder is replaced by a key. Each is under a licence that allows reuse (CC BY 4.0, Licence Ouverte
   2.0, dl-de/by-2-0, CC0, Apache-2.0); the credit, and a town to set the origin on, are in its notes. See

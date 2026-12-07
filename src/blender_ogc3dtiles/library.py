@@ -139,16 +139,6 @@ BUILTIN_TILESETS = (
      "notes": "3D buildings, untextured, with per-building attributes, every building of the "
               "country. CC BY 4.0, credit: 3DBAG by the 3D geoinformation research group (TU Delft) and "
               "3DGI. https://docs.3dbag.nl/en/copyright/"},
-    {"name": "Temple of Bel, Palmyra (heritage scan, local frame)", "kind": "TILESET",
-     "url": _STREAM + "?format=potree&lon=38.273997&lat=34.54689&url=https%3A%2F%2Fpointcloud.ucsd.edu%2Farchive_temp"
-                      "%2Foh3d_store%2Foh3d-vis%2Fdatasets%2Fzjnn-wx58%2Fpotree%2Fzjnn-wx58_photogrammetry_terrestrial_2"
-                      "%2Fmetadata.json",
-     "group": _DEMO, "content": "POINTS",
-     "notes": "Not georeferenced: the scan is in a local frame (no projection), so use it on its own. &lon=&lat= puts "
-              "it near the site, at height 0, but it does not line up with imagery, terrain or other tilesets. "
-              "Colour point cloud rebuilt from tourist photos of the temple destroyed in 2015: a Potree 2 octree "
-              "streamed as 3D Tiles (implicit octree) by 3dtiled. CC BY 4.0, Open Heritage 3D, doi:10.26301/zjnn-wx58. "
-              "https://openheritage3d.org"},
     {"name": "Dublin city LiDAR 2015 (COPC)", "kind": "TILESET",
      "url": _STREAM + "?format=copc&crs=EPSG:29902&url=https%3A%2F%2Fopen-lidar-data.s3.eu-central-1.amazonaws.com"
                       "%2Fdata%2FIE%2FNYU_EDU%2FDublin_City_2015%2Foverview%2Foverview.copc.laz",
