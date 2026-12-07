@@ -973,7 +973,8 @@ def _material_from_payload(mp: dict, img, key: str, tkey=None, maps=None, vcol=F
     mat = bpy.data.materials.new(name)
     if tkey:
         mat[TEMPLATE_KEY] = tkey
-    mat.use_nodes = True
+    if hasattr(mat, "use_nodes"):
+        mat.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     mat.use_backface_culling = not mp.get("double_sided", True)
     nt = mat.node_tree
     bsdf = _node_of_type(nt, "BSDF_PRINCIPLED")
@@ -1101,7 +1102,7 @@ def set_point_lit(mat, lit: bool = True) -> bool:
     changed is left to it."""
     if mat is not None and mat.get("ogc3d_shadeless"):
         return False
-    nt = mat.node_tree if mat and mat.use_nodes else None
+    nt = mat.node_tree if mat and getattr(mat, "use_nodes", True) else None
     bsdf = _node_of_type(nt, "BSDF_PRINCIPLED") if nt is not None else None
     if bsdf is None:
         return False
@@ -1128,7 +1129,7 @@ def set_point_lit(mat, lit: bool = True) -> bool:
 def _ensure_instancer_color(mat) -> bool:
     """Add the Instancer-domain colour lookup to a point material built by an
     older version (needed by disc splats)."""
-    nt = mat.node_tree if mat and mat.use_nodes else None
+    nt = mat.node_tree if mat and getattr(mat, "use_nodes", True) else None
     if nt is None:
         return False
     if any(n.type == "ATTRIBUTE" and n.attribute_type == "INSTANCER" for n in nt.nodes):

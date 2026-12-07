@@ -72,7 +72,8 @@ def _cone_material(color):
     if m is None:
         m = bpy.data.materials.new(name)
         m.diffuse_color = (*lin, 1.0)
-        m.use_nodes = True
+        if hasattr(m, "use_nodes"):
+            m.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
         b = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if b is not None:
             b.inputs["Base Color"].default_value = (*lin, 1.0)

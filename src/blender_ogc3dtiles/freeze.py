@@ -359,7 +359,8 @@ def _plain_material(m):
     if m is not None and m.node_tree is not None:
         img = next((n.image for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image is not None and not n.name.startswith("OGC3D Tile Map")), None)
     pm = bpy.data.materials.new((m.name if m else "material")[:50] + " (export)")
-    pm.use_nodes = True
+    if hasattr(pm, "use_nodes"):
+        pm.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     nt = pm.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
     bsdf.inputs["Roughness"].default_value = 1.0

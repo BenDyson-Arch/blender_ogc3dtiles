@@ -205,7 +205,8 @@ def _sky_group(elevation, azimuth):
 def _insert_sky(world, grp):
     """Feed the world's active output from the sky group. The nodes already there stay, only unplugged from
     the output, so plugging the old one back undoes it."""
-    world.use_nodes = True
+    if hasattr(world, "use_nodes"):
+        world.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     nt = world.node_tree
     outs = [n for n in nt.nodes if n.type == "OUTPUT_WORLD"]
     out = next((n for n in outs if n.is_active_output), outs[0] if outs else None)
@@ -240,7 +241,8 @@ def atmosphere(scene, elevation_deg=35.0, azimuth_deg=140.0, world_mode="INSERT"
         world = bpy.data.worlds.get(SKY_WORLD)
         if world is None:
             world = bpy.data.worlds.new(SKY_WORLD)
-            world.use_nodes = True
+            if hasattr(world, "use_nodes"):
+                world.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
             for n in [n for n in world.node_tree.nodes if n.type != "OUTPUT_WORLD"]:
                 world.node_tree.nodes.remove(n)  # a world made here: its default Background is not needed
         scene.world = world

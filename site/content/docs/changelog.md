@@ -8,6 +8,9 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Ready for `use_nodes` going away.** Blender 5.x deprecates `use_nodes` on materials, worlds and
+  scenes (always on) and announces its removal in 6.0. The add-on no longer reads or sets it where it is
+  missing. Not run on a 6.0 build yet.
 - **Frames rendered before their tiles had loaded are listed.** A frame that reaches *Max wait* was only
   named in the system console. The Render panel now lists them in red (`Max wait reached on 2 frames`,
   `1 (14 tiles), 3 (settling)`) for F12, Ctrl+F12, the command line and *Render converged animation*,

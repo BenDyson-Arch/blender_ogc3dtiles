@@ -139,7 +139,8 @@ def material():
     if m is not None:
         return m
     m = bpy.data.materials.new(MATERIAL)
-    m.use_nodes = True
+    if hasattr(m, "use_nodes"):
+        m.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     nt = m.node_tree
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputMaterial")
@@ -247,7 +248,7 @@ def _plain_colour(mat):
 
 def insert(mat, mesh: bool = False) -> bool:
     """Put the shared group in front of a tile material's output (once)."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None or mat.name == MATERIAL:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None or mat.name == MATERIAL:
         return False
     from .materials import surface_target
     nt = mat.node_tree

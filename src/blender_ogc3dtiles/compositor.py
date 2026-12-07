@@ -60,7 +60,8 @@ def ensure_world_light(scene) -> bool:
         world = scene.world = bpy.data.worlds.new("World")
     if world.get("ogc3d_lit"):
         return False
-    world.use_nodes = True
+    if hasattr(world, "use_nodes"):
+        world.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     bg = next((n for n in world.node_tree.nodes if n.type == "BACKGROUND"), None)
     if bg is None:
         return False
@@ -176,7 +177,8 @@ def build_beauty_tree(scene, edges: str = None, edl_radius_px: int = 3,
         out.is_active_output = True
         nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
     else:
-        scene.use_nodes = True
+        if hasattr(scene, "use_nodes"):
+            scene.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
         nt = scene.node_tree
         if user_tree_4x(scene):
             raise RuntimeError("the scene's compositor has nodes of its own; the beauty tree would replace "
@@ -367,7 +369,8 @@ def build_beauty_tree(scene, edges: str = None, edl_radius_px: int = 3,
 
     scene.render.use_compositing = True
     if not hasattr(scene, "compositing_node_group"):
-        scene.use_nodes = True
+        if hasattr(scene, "use_nodes"):
+            scene.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
     apply_settings(scene, edges=edges, edl_strength=edl_strength,
                    crease_strength=crease_strength, ao=ao, haze=haze)
     from .node_layout import arrange

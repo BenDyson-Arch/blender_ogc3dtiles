@@ -247,7 +247,7 @@ def update_settings(scene):
 
 
 def apply_material(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     if nt.nodes.get(COLOR_NODE) is not None:
@@ -284,7 +284,7 @@ def apply_material(mat) -> bool:
 
 
 def remove_material(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     node = nt.nodes.get(COLOR_NODE)

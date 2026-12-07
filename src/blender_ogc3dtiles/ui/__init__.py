@@ -4237,7 +4237,7 @@ def _open_tile_material(self, context):
 
     def usable(o):
         return (o is not None and o.type == "MESH" and o.data is not None
-                and any(m is not None and m.use_nodes for m in o.data.materials)
+                and any(m is not None and getattr(m, "use_nodes", True) for m in o.data.materials)
                 and _materials._is_tile_object(o))
     layer = context.view_layer
     obj = layer.objects.active if usable(layer.objects.active) else next(

@@ -286,7 +286,7 @@ def set_animated_deps(scene, uid, objs) -> None:
 def set_volumes_term(mat, group, tileset_uid) -> None:
     """Make the material use this version of the tileset's volumes group ("" :
     none). Relinks only when the term comes or goes."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return
     nt = mat.node_tree
     n = nt.nodes.get(VOLUMES_TERM)

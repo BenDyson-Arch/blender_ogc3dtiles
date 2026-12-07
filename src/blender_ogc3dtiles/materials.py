@@ -382,7 +382,7 @@ def surface_target(nt, include_poly=True, behind_xray=True):
 
 
 def apply_clip(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     if nt.nodes.get(CLIP_MIX) is not None:
@@ -410,7 +410,7 @@ def apply_clip(mat) -> bool:
 
 
 def remove_clip(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     mix = nt.nodes.get(CLIP_MIX)
@@ -491,7 +491,7 @@ def ensure_backface_group():
 
 def _set_backface_node(mat, on: bool) -> bool:
     """The group in front of the tile's own shader (behind the clip mixes and X-ray), or out again."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     node = nt.nodes.get(BACKFACE_GROUP)
@@ -604,7 +604,7 @@ def _albedo_socket(mat):
 
 
 def apply_relight(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     if any(n.type == "GROUP" and n.node_tree and n.node_tree.name == GROUP_NAME for n in nt.nodes):
@@ -665,7 +665,7 @@ def reset_metadata_group(scene):
 
 
 def remove_relight(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     grp = next((n for n in nt.nodes if n.type == "GROUP" and n.node_tree
@@ -695,7 +695,7 @@ def set_shadeless(mat, on: bool) -> bool:
     """A tile material without the shared shader nodes: its colour as light (Emission, the lamps do nothing), or
     back to a surface colour. Materials that were unlit already (glTF KHR_materials_unlit) are left alone, and
     turning the setting off only restores what it changed."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     if any(n.type == "GROUP" and n.node_tree and n.node_tree.name == GROUP_NAME for n in nt.nodes):
@@ -1412,7 +1412,8 @@ def voxel_volume_material(scene):
     mat = bpy.data.materials.get(VOXEL_VOLUME_MAT)
     if mat is None:
         mat = bpy.data.materials.new(VOXEL_VOLUME_MAT)
-        mat.use_nodes = True
+        if hasattr(mat, "use_nodes"):
+            mat.use_nodes = True       # Blender 4.x; always on in 5.x, gone in 6.0
         nt = mat.node_tree
         nt.nodes.clear()
         out = nt.nodes.new("ShaderNodeOutputMaterial")
@@ -1513,7 +1514,7 @@ def _insert_metadata_node(nt, name, target):
 
 
 def apply_metadata(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     node = nt.nodes.get(META_NODE)
@@ -1531,7 +1532,7 @@ def apply_metadata(mat) -> bool:
 
 
 def remove_metadata(mat) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     removed = False

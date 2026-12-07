@@ -183,7 +183,7 @@ def attach(mat, tex_id, uid, image_name, translation, scale, alpha=1.0, order=0,
     nodes are keyed by overlay uid. ``order``: position in the overlay list,
     later layers mix over earlier ones. ``points``: a tile without faces. ``obj``: the tile object, which
     holds the raster's place in an overlay slot (LOC_PROP)."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     from .tileset.native_backend import RASTER_BYTES, raster_image
     nt = mat.node_tree
@@ -280,7 +280,7 @@ def detach(mat, uid) -> bool:
     Texture without image reads alpha 0, so the mix shows the colour below,
     and the next attach is a cheap image / mapping update instead of a
     rebuilt node graph (which also made EEVEE recompile the material)."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     tex = mat.node_tree.nodes.get(_names(uid)["tex"])
     if tex is None:
@@ -624,7 +624,7 @@ def relink_clip_chain(mat, tileset_uid=None) -> None:
 
 
 def attach_clip(mat, tex_id, uid, image_name, translation, scale) -> bool:
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     from .tileset.native_backend import raster_image
     img = raster_image(image_name)
@@ -677,7 +677,7 @@ def detach_clip(mat, uid, keep=False) -> bool:
     """``keep``: the overlay stays, cesium-native is swapping in a finer
     raster; only drop the image. Otherwise the term goes (a stale term would
     bias the MIN chain)."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     if keep:
@@ -697,7 +697,7 @@ def detach_clip(mat, uid, keep=False) -> bool:
 
 def remove_poly_clip(mat) -> bool:
     """Take the clipping nodes out of a material (clipping switched off)."""
-    if mat is None or not mat.use_nodes or mat.node_tree is None:
+    if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
         return False
     nt = mat.node_tree
     mix = nt.nodes.get(POLY_MIX)
