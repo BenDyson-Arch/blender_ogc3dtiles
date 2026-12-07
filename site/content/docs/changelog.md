@@ -8,6 +8,11 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Vertical off: Reset Globe is the advised button.** The red *Vertical off* warning in the first panel
+  now sits beside *Reset Globe* instead of *Reset Vertical*, and the Globe Navigation panel highlights
+  *Reset Globe* while the vertical leans. It puts the Globe back at the scene origin, 1:1, +Z up, from any
+  view; *Reset Vertical* stays in the Globe Navigation panel for levelling without moving the picture. See
+  [Beta features](/features/beta).
 - **Ready for `use_nodes` going away.** Blender 5.x deprecates `use_nodes` on materials, worlds and
   scenes (always on) and announces its removal in 6.0. The add-on no longer reads or sets it where it is
   missing. Not run on a 6.0 build yet.

@@ -1049,7 +1049,7 @@ def globe_tilt(g=None) -> float:
 
 
 class OGC3D_OT_GlobeLevel(Operator):
-    """Make the ground under the view level again: the scene origin moves there, with +Z up and +Y north, and the view turns with it, so nothing changes on screen. After a long way on the globe the vertical of the place leans away from Blender's Z; this puts it back"""
+    """Make the ground under the view level again: the scene origin moves there, with +Z up and +Y north, and the view turns with it, so nothing changes on screen. After a long way on the globe the vertical of the place leans away from Blender's Z; this puts it back and keeps the view. Reset Globe is the surer way: it works from any view, the camera's included"""
     bl_idname = "ogc3dtiles.globe_level"
     bl_label = "Reset Vertical"
 
@@ -1117,7 +1117,7 @@ def _view_menu(self, context) -> None:
 
 
 class OGC3D_OT_GlobeReset(Operator):
-    """Put the Globe back in place: the scene origin at the Blender origin, north along +Y, 1:1, and the 3D views looking at it. The way out when the planet has gone out of sight"""
+    """Put the Globe back in place: the scene origin at the Blender origin, north along +Y, 1:1, and the 3D views looking at it. The way out when the vertical leans (the red warning) or the planet has gone out of sight"""
     bl_idname = "ogc3dtiles.globe_reset"
     bl_label = "Reset Globe"
 
@@ -1215,14 +1215,14 @@ class OGC3D_PT_GlobeNav(Panel):
                   icon="ERROR" if tilt >= TILT_WARN_DEG else "NONE")
         sub = row.row(align=True)
         sub.enabled = tilt >= 0.01
-        sub.operator("ogc3dtiles.globe_level", text="Reset Vertical" if tilt >= TILT_WARN_DEG else "Reset",
-                     depress=tilt >= TILT_WARN_DEG)
-        layout.operator("ogc3dtiles.globe_reset", icon="LOOP_BACK")
+        sub.operator("ogc3dtiles.globe_level", text="Reset Vertical")    # keeps the view; Reset Globe is advised
+        layout.operator("ogc3dtiles.globe_reset", icon="LOOP_BACK", depress=tilt >= TILT_WARN_DEG)
         layout.prop(context.window_manager, "ogc3d_globe_frame")
 
 
 def draw_tilt_warning(layout) -> None:
-    """In the first panel, whatever is folded: the vertical leans, in red, with the button that puts it back."""
+    """In the first panel, whatever is folded: the vertical leans, in red, with the button that puts it back.
+    Reset Globe, not Reset Vertical (the user's choice, 2026-12-07): it works from any view."""
     g = globe()
     tilt = math.degrees(globe_tilt(g)) if g is not None else 0.0
     if tilt < TILT_WARN_DEG:
@@ -1230,7 +1230,7 @@ def draw_tilt_warning(layout) -> None:
     row = layout.row(align=True)
     row.alert = True
     row.label(text=f"Vertical off by {tilt:.1f}°", icon="ERROR")
-    row.operator("ogc3dtiles.globe_level", text="Reset Vertical", depress=True)
+    row.operator("ogc3dtiles.globe_reset", text="Reset Globe", icon="LOOP_BACK", depress=True)
 
 
 def _get_scale_n(_self) -> float:

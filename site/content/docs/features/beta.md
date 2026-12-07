@@ -35,12 +35,15 @@ Everything else stays Blender's own navigation.
 - Each time the origin moves this way the Globe is also levelled there: +Z up and +Y north at the new
   origin, with every 3D view turned with it, so nothing changes on screen. The vertical therefore leans
   by no more than the last few kilometres travelled (0.09° per 10 km). Objects that are not parented to
-  the Globe do not turn with it. The panel shows the angle, and **Reset Vertical** does the same at once
-  when it is not zero: after a grab that left the view looking at the sky, or in a camera view that
-  cannot be moved, where the Globe is not levelled by itself.
+  the Globe do not turn with it.
 - A place search, or a new scene origin typed in the Scene Origin panel, puts the Globe back in place
-  at 1:1 with the view on the new origin. **Reset Globe** does the same for the current origin, when
-  the planet has gone out of sight.
+  at 1:1 with the view on the new origin. **Reset Globe** does the same for the current origin. It is the
+  button to use when the vertical leans or the planet has gone out of sight: it works from any view.
+- The panel shows the angle between the vertical and +Z. From half a degree it turns red, in the first
+  panel too, beside **Reset Globe**. This happens after a grab that left the view looking at the sky, or
+  in a camera view that cannot be moved, where the Globe is not levelled by itself. **Reset Vertical**,
+  in the Globe Navigation panel, levels the Globe under the view without changing the picture, but it
+  needs a view it can move.
 
 ## Terrain blending
 
