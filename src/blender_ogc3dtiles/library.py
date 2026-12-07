@@ -19,7 +19,8 @@ add-on or its repository. Several files can be listed in the preferences
 An entry of ``kind`` AGGREGATE is a 3dtiled aggregate set: its ``url`` is a set name (``opendata``) or the
 path of a manifest file, ``agg_params`` more of the server's query, and ``agg_forward`` /
 ``agg_compression`` (ORIGINAL or MESHOPT) whether the stream settings are passed on to the members. The public sets in BUILTIN_TILESETS
-are offered next to the libraries' entries.
+are offered next to the libraries' entries. Their names hold no dataset count: the picker asks the server
+(aggregate_counts), as the sets grow.
 
 The top-level ``overlays`` are raster overlay presets, offered next to the
 key-less ones below by the overlay list's library button.
@@ -144,48 +145,49 @@ BUILTIN_TILESETS = (
      "notes": "Google's photorealistic mesh of the world. Needs your own Map Tiles API key: replace YOUR_API_KEY in "
               "the URL with it (Google Cloud console, Map Tiles API enabled). Not open data: Google's terms apply, "
               "including the on-screen attribution. https://developers.google.com/maps/documentation/tile/policies"},
-    {"name": "3dtiled open data (10 city meshes)", "kind": "AGGREGATE", "url": "opendata",
+    {"name": "3dtiled open data, city meshes", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Public photogrammetry meshes of cities on four continents, as one tileset of tilesets"},
-    {"name": "3dtiled open data, everything (2,402 datasets)", "kind": "AGGREGATE", "url": "open",
+    {"name": "3dtiled open data, everything", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets",
      "notes": "Every open dataset the server lists: city and national photomeshes, 3D buildings, national LiDAR "
               "point clouds, heritage scans, splats"},
-    {"name": "3dtiled open data, 3D Tiles only (584 datasets)", "kind": "AGGREGATE", "url": "open",
-     "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets",
-     "notes": "The open datasets that are 3D Tiles already: nothing is converted by the server on the way"},
     {"name": "3dtiled open data, scans up to 20 km wide", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&max_km=20", "group": "3dtiled aggregate sets",
      "notes": "The open datasets up to 20 km wide: sites, monuments and city centres, without the national LiDAR"},
-    {"name": "3dtiled city photomeshes worldwide (1,031 datasets)", "kind": "AGGREGATE", "url": "photomeshes-world",
+    {"name": "3dtiled city photomeshes worldwide", "kind": "AGGREGATE", "url": "photomeshes-world",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes of cities worldwide, from ArcGIS Online, city portals and "
               "national servers; most are I3S layers the server streams as 3D Tiles. Many are not declared open "
               "data: check a dataset's licence before using it"},
-    {"name": "3dtiled national and city photomeshes (58 datasets)", "kind": "AGGREGATE", "url": "cities",
+    {"name": "3dtiled city photomeshes worldwide, 3D Tiles only", "kind": "AGGREGATE", "url": "photomeshes-world",
+     "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "The city photomeshes worldwide that are 3D Tiles already: nothing is converted by the server on "
+              "the way. Many are not declared open data: check a dataset's licence before using it"},
+    {"name": "3dtiled national and city photomeshes", "kind": "AGGREGATE", "url": "cities",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "
               "Australia and New Zealand: Spain's urban cores, Brandenburg, North Rhine-Westphalia, Vienna, Helsinki, "
               "Rotterdam, Lyon, Prague"},
-    {"name": "3dtiled restricted meshes (54 datasets)", "kind": "AGGREGATE", "url": "restricted-meshes",
+    {"name": "3dtiled restricted meshes", "kind": "AGGREGATE", "url": "restricted-meshes",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "I3S city meshes that stream publicly but whose licence limits use (Queensland, Mesa, Nottingham, "
               "Fullerton): check a dataset's licence before using it. Not in the open set"},
-    {"name": "3dtiled Gaussian splats worldwide (146 datasets)", "kind": "AGGREGATE", "url": "splats-world",
+    {"name": "3dtiled Gaussian splats worldwide", "kind": "AGGREGATE", "url": "splats-world",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "SPLATS",
      "notes": "3D Tiles splat services from ArcGIS Online (KHR_gaussian_splatting with SPZ), mostly ArcGIS Reality "
               "Studio builds: Stuttgart, Phoenix, Milano, Zurich, Boston. Not declared open data: check a "
               "dataset's licence before using it"},
-    {"name": "3dtiled Japan colour point clouds (109 datasets)", "kind": "AGGREGATE", "url": "japan-pointclouds",
+    {"name": "3dtiled Japan colour point clouds", "kind": "AGGREGATE", "url": "japan-pointclouds",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
      "notes": "Colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula as 3D Tiles (CC BY 4.0), from "
               "the Tokyo Digital Twin catalogue"},
-    {"name": "3dtiled point clouds worldwide (401 datasets)", "kind": "AGGREGATE", "url": "pointclouds-world",
+    {"name": "3dtiled point clouds worldwide", "kind": "AGGREGATE", "url": "pointclouds-world",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
      "notes": "Point clouds worldwide, most of them I3S layers from ArcGIS Online (FEMA, Puerto Rico, Poland, "
               "Spain, New Zealand), streamed as 3D Tiles. Part of the open set, but most licences are not stated: "
               "check a dataset's licence before using it"},
-    {"name": "3dtiled vendor demo meshes (320 datasets)", "kind": "AGGREGATE", "url": "vendor-meshes",
+    {"name": "3dtiled vendor demo meshes", "kind": "AGGREGATE", "url": "vendor-meshes",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Reality meshes published as demos by vendors (Skyline, Maxar and others), as 3D Tiles or I3S. "
               "Not declared open data and not in the open set: check a dataset's licence before using it"},

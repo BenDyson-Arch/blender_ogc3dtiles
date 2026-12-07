@@ -252,6 +252,13 @@ def item_url(item, post: bool = False) -> str:
         if post and server != aggregate._server(main):
             print(f"[3DTiles] 3dtiled server {aggregate._server(main)} does not answer: using {server}")
         u = aggregate.tileset_url(server, value, item.agg_params, post=post)
+        if post and u:                               # the entry's count and breakdown, in the background
+            from .. import aggregate_counts
+            aggregate_counts.started(u, value)
+            name = aggregate_counts.get_name(server, value)
+            if name:
+                from .extras import refresh_counts
+                refresh_counts([{"kind": "AGGREGATE", "url": name, "agg_params": item.agg_params}], breakdown=True)
         return u or (f"aggregate:{value}" if value else "")   # not sent yet: Start sends it
     if kind == "ION":
         return f"ion://{item.ion_asset_id}" if item.ion_asset_id > 0 else ""
@@ -3306,8 +3313,23 @@ def _draw_properties(b, it, st) -> None:
         row = b.row(align=True)
         row.enabled = it.agg_forward
         row.prop(it, "agg_lean", text="Lean Tiles (Buildings)")
-        from .. import aggregate
+        from .. import aggregate, aggregate_counts
+        from .extras import _agg_server, want_count
         value = it.url.strip()
+        server = _agg_server()
+        if value.startswith("//") and not value.startswith("///"):
+            value = bpy.path.abspath(value)          # as item_url sends it
+        c = aggregate_counts.get(server, value, it.agg_params)
+        if c is None or not c.get("formats"):
+            want_count(value, it.agg_params)         # asked once a session, off the draw
+        count = aggregate_counts.describe(c)
+        if count:                                    # as the server said, this session (no request here)
+            col = b.column(align=True)
+            col.scale_y = 0.8
+            head, _, rest = count.partition(": ")
+            col.label(text=head + (":" if rest else ""), icon="OUTLINER_COLLECTION")
+            if rest:
+                col.label(text="    " + rest)
         if value and not aggregate.is_set_name(value):
             b.label(text="Manifest file: sent to the 3dtiled server on Start", icon="INFO")
         elif not value:

@@ -148,20 +148,30 @@ request, from a list of datasets: 3D Tiles, and Potree or COPC point clouds it c
 entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes either:
 
 - **A set name** the server knows. `opendata` is public: ten photogrammetry meshes of cities on four
-  continents. `open` is every open dataset the server lists, 2,402 of them (7 December 2026). The library
+  continents. `open` is every open dataset the server lists (2,402 of them on 7 December 2026). The library
   picker (the bookmark button) has them under *3dtiled aggregate sets*, with no library file needed, along
-  with two cuts of `open`: the datasets that are 3D Tiles already (`format=3dtiles` in **Parameters**, 584 of
-  them), and the scans up to 20 km wide (`max_km=20`). A dataset whose size the server does not know is left out
-  with the wide ones: its place is not known either. Two photomesh sets are there too: `photomeshes-world`,
-  1,031 textured meshes of cities worldwide (most of them I3S layers the server streams as 3D
-  Tiles; many are not declared open data, so check a dataset's licence), and `cities`, 58 meshes their
-  agencies publish. Three more sets are listed, outside the server's `open` set: `restricted-meshes`, 54 I3S
-  city meshes whose licence limits use; `splats-world`, 146 Gaussian splat tilesets from ArcGIS Online, not
-  declared open data; `japan-pointclouds`, 109 colour aerial point clouds of Tokyo, Shizuoka and the Noto
-  peninsula (CC BY 4.0); `vendor-meshes`, 320 demo meshes from vendors (Skyline, Maxar and others), not declared
-  open data. One more cut of `open` is listed: `pointclouds-world`, 401 point clouds worldwide, most of them I3S
-  layers from ArcGIS Online (FEMA's, Puerto Rico's, Poland's, Spain's). Check a dataset's licence before using it. The server's sets, with their sizes, are listed at
-  [`/aggregate/demo.json`](https://3dtiled.iconem.com/aggregate/demo.json).
+  with a cut of `open`, the scans up to 20 km wide (`max_km=20`). A dataset whose size the server does not
+  know is left out with the wide ones: its place is not known either. Two photomesh sets are there too:
+  `photomeshes-world`, textured meshes of cities worldwide (1,031 on 7 December; most of them I3S layers the
+  server streams as 3D Tiles; many are not declared open data, so check a dataset's licence), with its cut of
+  the meshes that are 3D Tiles already (`format=3dtiles` in **Parameters**, 227 of them that day: nothing is
+  converted on the way), and `cities`, the meshes their agencies publish (58). Four more sets are listed,
+  outside the server's `open` set: `restricted-meshes`, I3S city meshes whose licence limits use (54);
+  `splats-world`, Gaussian splat tilesets from ArcGIS Online, not declared open data (146); `japan-pointclouds`,
+  colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula, CC BY 4.0 (109); `vendor-meshes`, demo
+  meshes from vendors (Skyline, Maxar and others), not declared open data (320). One more cut of `open` is
+  listed: `pointclouds-world`, point clouds worldwide, most of them I3S layers from ArcGIS Online (FEMA's,
+  Puerto Rico's, Poland's, Spain's; 401). Check a dataset's licence before using it.
+
+  The numbers above are an example: the sets grow, and the add-on does not write them down. When the picker
+  opens, it asks the server in the background, once a session, for
+  [`/aggregate/demo.json`](https://3dtiled.iconem.com/aggregate/demo.json) (every set the server lists, with
+  its size) and, for an entry with filters such as `format=` or `max_km=`, the set's `index.json` with them.
+  Each set's row then shows its count, and its tooltip the count by format (`1,031 datasets: 797 I3S, 227 3D
+  Tiles, 6 Potree, 1 COPC`). The rows of a picker that was open before the answer came show the counts as soon
+  as you type in its search field, or the next time it opens; tooltips show them at once. Offline, there is no
+  count. An aggregate entry's panel shows the same line under **Parameters**, the breakdown asked for in the
+  background the first time the panel shows that set this session.
 - **A manifest file**: a JSON list of datasets, kept wherever the team keeps it, a NAS share for one.
 
   ```json

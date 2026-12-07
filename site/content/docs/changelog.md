@@ -8,6 +8,15 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **3dtiled set sizes from the server.** The built-in 3dtiled sets no longer carry a dataset count in their
+  name: the sets grow. When the library picker opens, it asks the server in the background, once a session,
+  for `/aggregate/demo.json` (every set's size in one request) and, for an entry with filters (`format=`,
+  `max_km=`), the set's `index.json`. Rows show the count when it came, tooltips the count by format, and
+  an aggregate entry's panel the same (asked once a session per set); offline, no count. Nothing is asked
+  while Blender draws.
+  The *3D Tiles only* entry is now a cut of `photomeshes-world` (`format=3dtiles`, 227 meshes on 7 December)
+  instead of `open`: nothing is converted on the way. See [Several
+  tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
 - **Demo samples in the library picker.** Ten public tilesets, one of each kind, need no library file, key or
   token: photomeshes of Brandenburg's towns and Helsinki, Spain's urban cores (IGN), the 3D BAG buildings, a heritage scan of
   the Temple of Bel in Palmyra and Dublin's LiDAR (Potree and COPC streamed by 3dtiled, placed on the globe with
@@ -37,9 +46,8 @@ main branch and not in a release zip yet.
   (58 meshes their agencies publish). Three sets outside `open` join them, with a licence note:
   `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets), `japan-pointclouds` (109 colour
   point clouds, CC BY 4.0) and `vendor-meshes` (320 vendor demo meshes), and `pointclouds-world` (401 point
-  clouds, a cut of `open`). The 3D Tiles cut of `open` has 584 datasets.
-  `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets) and `japan-pointclouds` (109 colour
-  point clouds, CC BY 4.0).
+  clouds, a cut of `open`). These sizes are those of 7 December 2026: the picker now asks the server for them
+  (see below).
 - **Composites of instanced tiles on the fast path.** A tile with several instanced nodes, or instanced
   nodes beside plain ones (a cmpt of an i3dm and a b3dm, or of two i3dm), went to Blender's importer: one
   object per instance. It is now one mesh drawn by Geometry Nodes, a part per instanced node and one for the

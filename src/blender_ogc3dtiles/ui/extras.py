@@ -10,7 +10,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, FloatProperty, IntProperty, StringProperty
 from bpy.types import Operator, PropertyGroup, UIList
 
-from .. import cachectl, library, paths
+from .. import aggregate, aggregate_counts, cachectl, library, paths
 from ..addon_prefs import _get_prefs
 from ..io import addon_pref, default_cache_dir
 
@@ -165,12 +165,72 @@ def _library_paths():
 LIB_LABEL_CHARS = 74        # a longer label is clipped by Blender and loses its left margin: rows then misalign
 
 
-def _entry_label(entry) -> str:
+def _agg_server() -> str:
+    """The 3dtiled server an aggregate entry uses now, by what the last Start found (no network)."""
+    return aggregate.pick_server(addon_pref("aggregate_server", aggregate.DEFAULT_SERVER),
+                                 addon_pref("aggregate_fallback", aggregate.FALLBACK_SERVER), probe=False)
+
+
+def entry_count(entry, server=None):
+    """The dataset count of an aggregate entry, from aggregate_counts' cache: a dict, or None."""
+    if entry.get("kind") != "AGGREGATE" or not entry.get("url"):
+        return None
+    return aggregate_counts.get(server or _agg_server(), entry["url"], entry.get("agg_params", ""))
+
+
+def refresh_counts(entries, breakdown=False) -> None:
+    """Ask the 3dtiled server, in a thread, for the counts of ``entries`` (dicts with ``url`` / ``agg_params``)
+    not known yet, and redraw the 3D Views (and the picker, at the next mouse move) as they come."""
+    wanted = [(e["url"].strip(), e.get("agg_params", ""), breakdown) for e in entries
+              if e.get("kind") == "AGGREGATE" and aggregate.is_set_name(e.get("url") or "")]
+    if not wanted:
+        return
+    server = _agg_server()
+    if all((c := aggregate_counts.get(server, n, p)) and (c.get("formats") or not b) for n, p, b in wanted):
+        return
+    if not aggregate_counts.refresh(addon_pref("aggregate_server", aggregate.DEFAULT_SERVER),
+                                    addon_pref("aggregate_fallback", aggregate.FALLBACK_SERVER), wanted):
+        return
+    seen = [aggregate_counts.generation]
+
+    def tick():
+        if aggregate_counts.generation != seen[0]:
+            seen[0] = aggregate_counts.generation
+            try:
+                _redraw()
+            except (AttributeError, ReferenceError):
+                pass
+        return 0.25 if aggregate_counts.busy() else None
+    if not bpy.app.timers.is_registered(tick):
+        bpy.app.timers.register(tick, first_interval=0.25)
+
+
+_count_asked = set()        # (set, params) the entry panel asked for, this session
+
+
+def want_count(value: str, params: str) -> None:
+    """Called while the entry panel draws, when an aggregate set's count is not known: ask for it once a
+    session, from a timer (the request itself runs in a thread; nothing here touches the network)."""
+    v = (value or "").strip()
+    if not aggregate.is_set_name(v) or (v, params) in _count_asked:
+        return
+    _count_asked.add((v, params))
+
+    def ask():
+        refresh_counts([{"kind": "AGGREGATE", "url": v, "agg_params": params}], breakdown=True)
+        return None
+    bpy.app.timers.register(ask, first_interval=0.0)
+
+
+def _entry_label(entry, server=None) -> str:
     text = f"{entry['group']} / {entry['name']}" if entry.get("group") else entry["name"]
-    if len(text) > LIB_LABEL_CHARS:
-        head = (LIB_LABEL_CHARS - 1) * 2 // 3
-        text = text[:head].rstrip() + "…" + text[-(LIB_LABEL_CHARS - 1 - head):].lstrip()
-    return text
+    c = entry_count(entry, server)
+    count = f" ({c['count']:,})" if c is not None else ""      # the server's, never clipped
+    room = LIB_LABEL_CHARS - len(count)
+    if len(text) > room:
+        head = (room - 1) * 2 // 3
+        text = text[:head].rstrip() + "…" + text[-(room - 1 - head):].lstrip()
+    return text + count
 
 
 def _no_library(op, context):
@@ -207,7 +267,12 @@ class OGC3D_OT_LibraryPick(Operator):
     @classmethod
     def description(cls, context, properties):
         i = properties.index
-        return _lib_rows[i][1].get("notes", "") if 0 <= i < len(_lib_rows) else ""
+        if not 0 <= i < len(_lib_rows):
+            return ""
+        e = _lib_rows[i][1]
+        server = _agg_server()
+        count = aggregate_counts.describe(entry_count(e, server), server)
+        return "\n\n".join(t for t in (e.get("notes", ""), count) if t)
 
     def execute(self, context):
         if not (0 <= self.index < len(_lib_rows)):
@@ -259,6 +324,7 @@ class OGC3D_OT_LibraryAdd(Operator):
         rows.clear()
         for i in range(len(_lib_rows)):
             rows.add().index = i
+        refresh_counts([e for _p, e in _lib_rows if "error" not in e])     # the counts, as the server says
         width = int(LIB_PICKER_WIDTH * context.preferences.system.ui_scale)
         return context.window_manager.invoke_popup(self, width=width)
 
