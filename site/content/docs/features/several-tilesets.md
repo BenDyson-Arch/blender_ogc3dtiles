@@ -68,7 +68,7 @@ A `tileset.json` can be nothing but a tree of grouping tiles whose leaves are ot
 dataset: every survey of a city, every dataset of a server. With the cesium-native backend each of
 those datasets gets its own Empty under the tileset's root, named after the dataset, and its tiles are
 parented to it. The name is the property with the semantic `NAME` in the aggregate's 3D Tiles 1.1 tile metadata (the schema
-must be inside the `tileset.json`), else the dataset's `name` there (else `title`, `scene` or `label`), with its
+inside the `tileset.json`, or the file its `schemaUri` points to), else the dataset's `name` there (else `title`, `scene` or `label`), with its
 `project` in front, and only without one the last telling part of its URL.
 
 Each dataset also gets:
@@ -175,7 +175,8 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
   outside the server's `open` set: `restricted-meshes`, I3S city meshes whose licence limits use (54);
   `splats-world`, Gaussian splat tilesets from ArcGIS Online, not declared open data (146); `japan-pointclouds`,
   colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula, CC BY 4.0 (109); `vendor-meshes`, demo
-  meshes from vendors (Skyline, Maxar and others), not declared open data (320). One more cut of `open` is
+  meshes from vendors (Skyline, Maxar and others), not declared open data (320); `heritage-meshes`, georeferenced
+  meshes of monuments and archaeological sites, most licences not stated (35). One more cut of `open` is
   listed: `pointclouds-world`, point clouds worldwide, most of them I3S layers from ArcGIS Online (FEMA's,
   Puerto Rico's, Poland's, Spain's; 401). Check a dataset's licence before using it.
 
@@ -263,8 +264,8 @@ An entry also keeps its name when another entry, Empty or collection already has
 What is read, in this order. The first text of 2 to 80 characters that is not a generic word wins
 (`tileset`, `untitled`, `cloud`, `root`, `scene`, `layer`, `default` and `name` are skipped):
 
-1. the property with the semantic `NAME` in the tileset's 3D Tiles 1.1 metadata (the schema must be inside
-   the `tileset.json`);
+1. the property with the semantic `NAME` in the tileset's 3D Tiles 1.1 metadata (the schema inside the
+   `tileset.json`, or the file its `schemaUri` points to);
 2. in `asset.extras`: `name`, `title`, `label`, then `builder.name` (the name a 3dtiled aggregate gives the
    tileset it builds);
 3. at the top level of the file: `name`, `title`, `label`;

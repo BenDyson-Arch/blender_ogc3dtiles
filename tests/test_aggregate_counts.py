@@ -139,5 +139,9 @@ def test_builtin_names_hold_no_count():
         if e["kind"] != "AGGREGATE":
             continue
         assert not re.search(r"\(\d[\d,]*|\d+ (datasets|city meshes)", e["name"]), e["name"]
+    sets = {e["url"] for e in library.BUILTIN_TILESETS if e.get("kind") == "AGGREGATE"}
+    assert "heritage-meshes" in sets and "openheritage3d" in sets
+    # the user's choice, 2026-12-07: these public 3dtiled sets stay out of the built-in library
+    assert not sets & {"aerometrex", "buildings-3d", "esri-3d", "flai", "funes"}
     cut = next(e for e in library.BUILTIN_TILESETS if e["name"].endswith("3D Tiles only"))
     assert cut["url"] == "photomeshes-world" and "format=3dtiles" in cut["agg_params"]

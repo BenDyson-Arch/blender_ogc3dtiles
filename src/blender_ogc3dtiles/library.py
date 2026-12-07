@@ -225,6 +225,12 @@ BUILTIN_TILESETS = (
               "terrain or other tilesets. Heritage scans from Open Heritage 3D as Potree point clouds: monuments "
               "and archaeological sites worldwide. Licences vary by dataset: check each one. "
               "https://openheritage3d.org"},
+    {"name": "3dtiled heritage sites, meshes", "kind": "AGGREGATE", "url": "heritage-meshes",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "Georeferenced reality meshes of monuments and archaeological sites, with a few point clouds: Giza, "
+              "Palmyra, Pompeii, Rapa Nui, Segovia, Kyoto from air photos of 1946 to 2020. Most are I3S layers "
+              "from ArcGIS Online that the server streams as 3D Tiles. Most licences are not stated: check a "
+              "dataset's licence before using it"},
     {"name": "3dtiled vendor demo meshes", "kind": "AGGREGATE", "url": "vendor-meshes",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Reality meshes published as demos by vendors (Skyline, Maxar and others), as 3D Tiles or I3S. "

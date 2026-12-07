@@ -773,8 +773,8 @@ class TilesetMetadata:
         found = {}
         listed = []
         named = {}
-        # 3D Tiles 1.1: a class property can carry the semantic NAME, whatever the property is called. Only a
-        # schema inside the tileset.json is read, not one behind a schemaUri
+        # 3D Tiles 1.1: a class property can carry the semantic NAME, whatever the property is called. A schema
+        # behind a schemaUri is put in ``doc`` by note_tileset_json before this runs
         classes = ((doc.get("schema") or {}).get("classes") or {}) if isinstance(doc.get("schema"), dict) else {}
         name_prop = {c: p for c, d in classes.items() if isinstance(d, dict)
                      for p, pd in (d.get("properties") or {}).items()
@@ -911,8 +911,54 @@ def _entity_properties(entity):
 TILESET_METADATA = TilesetMetadata()
 
 
-def note_tileset_json(url, data):
-    """Collect the metadata of a tileset.json. Anything else is left alone."""
+SCHEMA_TIMEOUT_S = 8.0     # the tileset.json waits for its schema file this long at most
+SCHEMA_MAX_BYTES = 4 << 20
+_schemas = {}              # schema URL -> its JSON (a dict), or None when it could not be read: asked once
+_schemas_lock = threading.Lock()
+
+
+def schema_url(base: str, uri: str):
+    """(URL of a ``schemaUri`` seen from the tileset.json at ``base``, same server?). A relative URI without a
+    query takes the tileset's own (a key or a signature there covers the files beside it)."""
+    full = urljoin(base, uri)
+    b, f = urlsplit(base), urlsplit(full)
+    same = (b.scheme, b.netloc) == (f.scheme, f.netloc)
+    if same and b.query and not f.query and not urlsplit(uri).netloc:
+        full = f._replace(query=b.query).geturl()
+    return full, same
+
+
+def fetch_schema(base: str, uri: str, headers=None, opener=None):
+    """The 3D Tiles 1.1 schema a tileset.json points to with ``schemaUri``, or None. One request per schema URL
+    for the session, failures included. The tileset's request headers go along to its own server only."""
+    full, same = schema_url(base, uri)
+    if urlsplit(full).scheme not in ("http", "https"):
+        return None
+    with _schemas_lock:
+        if full in _schemas:
+            return _schemas[full]
+    schema = None
+    try:
+        import urllib.request
+        h = {"User-Agent": "blender_ogc3dtiles (cesium-native)"}
+        if same:
+            h.update({str(k): str(v) for k, v in dict(headers or {}).items()
+                      if str(k).lower() not in ("accept-encoding", "host", "content-length")})
+        req = urllib.request.Request(full, headers=h)
+        with (opener or urllib.request.urlopen)(req, timeout=SCHEMA_TIMEOUT_S) as r:    # noqa: S310
+            got = json.loads(r.read(SCHEMA_MAX_BYTES + 1)[:SCHEMA_MAX_BYTES])
+        if isinstance(got, dict) and isinstance(got.get("classes"), dict):
+            schema = got
+    except Exception:                                # noqa: BLE001 — no schema: names fall back to `name`
+        schema = None
+    with _schemas_lock:
+        _schemas[full] = schema
+    return schema
+
+
+def note_tileset_json(url, data, headers=None, opener=None):
+    """Collect the metadata of a tileset.json. Anything else is left alone. A schema kept in another file
+    (``schemaUri``) is fetched when the tileset uses metadata, for the NAME semantic: this waits for it."""
     if b'"root"' not in data or (b'"metadata"' not in data and b'.json' not in data
                                  and b'"name"' not in data and b'"title"' not in data
                                  and b'"label"' not in data and b'"description"' not in data):
@@ -922,6 +968,11 @@ def note_tileset_json(url, data):
     except ValueError:
         return
     if isinstance(doc, dict):
+        if (b'"metadata"' in data and not isinstance(doc.get("schema"), dict)
+                and isinstance(doc.get("schemaUri"), str) and doc["schemaUri"].strip()):
+            schema = fetch_schema(url, doc["schemaUri"].strip(), headers, opener)
+            if schema is not None:
+                doc["schema"] = schema
         TILESET_METADATA.note(url.split("?", 1)[0], doc, asked_url=url)
 
 

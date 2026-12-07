@@ -108,7 +108,11 @@ def _finish_json(aio, future, promise):
         request = future.wait()
         response = request.response
         data = bytes(response.data) if response is not None else b""
-        note_tileset_json(request.url, data)
+        try:
+            headers = dict(request.headers)
+        except Exception:                            # noqa: BLE001
+            headers = None
+        note_tileset_json(request.url, data, headers)
         fixed = refine_through_empty_tiles(complete_subtree_json(data))
         if fixed is not data:
             request = aio.AssetRequest(request.method, request.url, request.headers,

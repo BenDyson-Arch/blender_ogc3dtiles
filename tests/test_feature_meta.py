@@ -1,4 +1,6 @@
 """feature_meta: table rows to per-vertex attributes, shared class codes."""
+import json
+
 import numpy as np
 
 from blender_ogc3dtiles.tileset import feature_meta as fm
@@ -340,3 +342,69 @@ def test_a_region_a_quarter_of_the_globe_wide_is_no_dataset():
     assert fm.region_too_wide([2.9, 0.0, -2.9, 0.1])              # across the antimeridian, 3,000 km
     assert not fm.region_too_wide([0.0, 0.8, 0.2, 0.9])           # 600 km: a country's LiDAR
     assert not fm.region_too_wide(None)
+
+
+class _Reply:
+    def __init__(self, body):
+        self.body = body
+
+    def read(self, n=-1):
+        return self.body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _schema_doc():
+    return {"schemaUri": "meta/schema.json", "root": {"children": [
+        {"metadata": {"class": "dataset", "properties": {"titre": "Sacré-Cœur 2024", "name": "sc_v3"}},
+         "content": {"uri": "a/tileset.json"}}]}}
+
+
+def test_name_semantic_from_a_schema_uri(monkeypatch):
+    schema = {"classes": {"dataset": {"properties": {"titre": {"type": "STRING", "semantic": "NAME"}}}}}
+    asked = []
+
+    def opener(req, timeout=None):
+        asked.append((req.full_url, dict(req.header_items())))
+        return _Reply(json.dumps(schema).encode())
+
+    meta = fm.TilesetMetadata()
+    monkeypatch.setattr(fm, "TILESET_METADATA", meta)
+    monkeypatch.setattr(fm, "_schemas", {})
+    data = json.dumps(_schema_doc()).encode()
+    fm.note_tileset_json("https://x/y/tileset.json?key=K", data, {"Authorization": "Bearer T"}, opener)
+    assert meta.names["https://x/y/a/tileset.json"] == "Sacré-Cœur 2024"
+    # the tileset's query and headers go along to its own server; one request per schema for the session
+    assert asked[0][0] == "https://x/y/meta/schema.json?key=K" and asked[0][1]["Authorization"] == "Bearer T"
+    fm.note_tileset_json("https://x/y/tileset.json?key=K", data, None, opener)
+    assert len(asked) == 1
+
+
+def test_schema_uri_on_another_server_gets_no_key_and_a_failure_is_asked_once(monkeypatch):
+    assert fm.schema_url("https://x/y/tileset.json?key=K", "https://other/s.json") == ("https://other/s.json", False)
+    assert fm.schema_url("https://x/y/tileset.json?key=K", "s.json?v=2") == ("https://x/y/s.json?v=2", True)
+    asked = []
+
+    def opener(req, timeout=None):
+        asked.append(dict(req.header_items()))
+        raise OSError("down")
+
+    meta = fm.TilesetMetadata()
+    monkeypatch.setattr(fm, "TILESET_METADATA", meta)
+    monkeypatch.setattr(fm, "_schemas", {})
+    doc = _schema_doc(); doc["schemaUri"] = "https://other/s.json"
+    for _ in range(2):
+        fm.note_tileset_json("https://x/y/tileset.json", json.dumps(doc).encode(), {"Authorization": "Bearer T"}, opener)
+    assert len(asked) == 1 and "Authorization" not in asked[0]
+    assert meta.names == {}                               # no schema: the Empty falls back to `name`
+
+
+def test_no_schema_request_without_metadata(monkeypatch):
+    monkeypatch.setattr(fm, "_schemas", {})
+    doc = {"schemaUri": "s.json", "root": {"content": {"uri": "a/tileset.json"}}}
+    fm.note_tileset_json("https://x/tileset.json", json.dumps(doc).encode(), None,
+                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked")))

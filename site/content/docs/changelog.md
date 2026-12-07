@@ -8,6 +8,13 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Names from a schema kept in its own file.** The `NAME` semantic that names a dataset's Empty or a tileset
+  was only read from a schema inside the `tileset.json`. A schema behind `schemaUri` is now fetched too, once
+  per session, when the tileset uses metadata. The `tileset.json` waits for it, 8 s at most; without an answer
+  the names fall back to `name`, as before. Checked in Blender 5.3 on a local test tileset, not on a public one.
+- **Library: heritage sites.** *3dtiled heritage sites, meshes* joins the 3dtiled aggregate sets: 35
+  georeferenced meshes of monuments and archaeological sites on 7 December 2026 (Giza, Palmyra, Pompeii, Rapa
+  Nui, Kyoto from old air photos), with a few point clouds. Most licences are not stated: check each one.
 - **Vertical off: Reset Globe is the advised button.** The red *Vertical off* warning in the first panel
   now sits beside *Reset Globe* instead of *Reset Vertical*, and the Globe Navigation panel highlights
   *Reset Globe* while the vertical leans. It puts the Globe back at the scene origin, 1:1, +Z up, from any
