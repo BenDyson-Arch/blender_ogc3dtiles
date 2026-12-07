@@ -3262,6 +3262,11 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
                                  "PINNED")
                 if b is not None:
                     b.prop(it, "dataset_marker_px", text="Dot radius (px)")
+                    from .. import dataset_footprints
+                    n_fp = dataset_footprints.count(props, st) if st is not None else 0
+                    row = b.row()
+                    row.active = n_fp > 0 or st is None
+                    row.prop(it, "dataset_footprints", text=f"Footprints ({n_fp})" if n_fp else "Footprints")
                     act = getattr(bpy.context, "active_object", None)
                     if act is not None and act.get("ogc3dtiles_dataset") and act.parent is not None \
                             and st is not None and act.parent.name == st.get("root_obj"):

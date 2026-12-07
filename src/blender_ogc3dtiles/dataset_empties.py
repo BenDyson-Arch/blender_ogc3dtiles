@@ -160,8 +160,9 @@ def resize(scene) -> None:
     for e in bpy.data.objects:
         if e.type == "EMPTY" and PROP in e:
             _look(scene, e)
-    from . import dataset_dots
+    from . import dataset_dots, dataset_footprints
     dataset_dots.invalidate()
+    dataset_footprints.invalidate()
 
 
 def adopt(scene, st, root, coll, obj_name: str, dataset, frame) -> None:

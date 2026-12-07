@@ -28,7 +28,7 @@ if sys.version_info < (3, 11):
 # neither of which imports bpy.
 if "bpy" in sys.modules:
     import bpy  # noqa: F401
-    from . import addon_prefs, tileset, camera, io, materials, compositor, geometry_demos, tile_bounds, dataset_dots, ui, globe_nav, freeze, scatter, water
+    from . import addon_prefs, tileset, camera, io, materials, compositor, geometry_demos, tile_bounds, dataset_footprints, dataset_dots, ui, globe_nav, freeze, scatter, water
 
     def register():
         addon_prefs.register()
@@ -40,6 +40,7 @@ if "bpy" in sys.modules:
         geometry_demos.register()
         ui.register()
         tile_bounds.register()
+        dataset_footprints.register()      # before the dots: they are drawn over the outlines
         dataset_dots.register()
         globe_nav.register()
         freeze.register()
@@ -52,6 +53,7 @@ if "bpy" in sys.modules:
         freeze.unregister()
         globe_nav.unregister()
         dataset_dots.unregister()
+        dataset_footprints.unregister()
         tile_bounds.unregister()
         ui.unregister()
         geometry_demos.unregister()

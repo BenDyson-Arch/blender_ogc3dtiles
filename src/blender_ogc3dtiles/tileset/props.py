@@ -759,6 +759,13 @@ class TilesetItem(PropertyGroup):
                     "distance and the Globe scale, so that a small site shows from space. An Empty cannot be "
                     "drawn larger than a kilometre. Viewport only, not in renders. 0: no dot",
         default=5.0, min=0.0, max=64.0, soft_max=20.0, update=_on_dataset_marker_size)
+    dataset_footprints: BoolProperty(
+        name="Footprints",
+        description="Every dataset whose aggregate gives its extent on the ground (extras.footprint, as 3dtiled "
+                    "does) also gets its outline in the 3D viewport, a few pixels wide at any distance, on the "
+                    "ellipsoid at the dataset's lowest height. Next to its dot, not instead of it. Viewport only, "
+                    "not in renders",
+        default=True, update=_on_dataset_marker_size)
     overlays: CollectionProperty(type=OverlayItem)
     active_overlay: IntProperty(default=0)
     overlay_opacity: FloatProperty(

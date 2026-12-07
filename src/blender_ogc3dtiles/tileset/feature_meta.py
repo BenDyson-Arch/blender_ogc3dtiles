@@ -694,6 +694,45 @@ def volume_centre_radius(bv, transform=None):
         return None
 
 
+FOOTPRINT_MAX_POINTS = 20_000             # per dataset: a footprint is an outline, not a survey
+
+
+def parse_footprint(geom):
+    """The rings of a dataset's ``extras.footprint`` (a GeoJSON Polygon or MultiPolygon in degrees) as a tuple of
+    tuples of (lon, lat), or None. Holes are rings too: all of them are outlines. A ring needs 3 points."""
+    if not isinstance(geom, dict):
+        return None
+    kind, coords = geom.get("type"), geom.get("coordinates")
+    polys = [coords] if kind == "Polygon" else coords if kind == "MultiPolygon" else None
+    if not isinstance(polys, list):
+        return None
+    rings, n = [], 0
+    for poly in polys:
+        for ring in poly if isinstance(poly, list) else ():
+            try:
+                pts = tuple((float(p[0]), float(p[1])) for p in ring)
+            except (TypeError, ValueError, IndexError):
+                continue
+            if len(pts) > 1 and pts[0] == pts[-1]:
+                pts = pts[:-1]                         # GeoJSON closes its rings
+            if len(pts) < 3 or not all(-360.0 <= x <= 360.0 and -90.0 <= y <= 90.0 for x, y in pts):
+                continue
+            n += len(pts)
+            if n > FOOTPRINT_MAX_POINTS:
+                break
+            rings.append(pts)
+    return tuple(rings) or None
+
+
+def parse_heights(v):
+    """``extras.heights`` ([min, max] metres) as a tuple of two floats, or None."""
+    try:
+        lo, hi = float(v[0]), float(v[1])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    return (lo, hi) if np.isfinite(lo) and np.isfinite(hi) else None
+
+
 class TilesetMetadata:
     """Metadata of tileset.json files seen so far. Written from a Python thread."""
 
@@ -702,7 +741,8 @@ class TilesetMetadata:
         self.tileset = {}        # {"name": value}
         self.by_content = {}     # content URL -> {"name": value}
         self.by_key = {}         # content_key(content URL) -> {"name": value}
-        self.datasets = {}       # tileset.json URL -> [{url, key, props, centre, radius}]: its external tilesets
+        self.datasets = {}       # tileset.json URL -> [{url, key, props, centre, radius, footprint, heights}]
+        self.footprints = {}     # content_key of a dataset's URL -> (rings of (lon, lat) degrees, heights or None)
         self.names = {}          # content URL, and content_key of it -> the value of its `NAME` semantic
         self.titles = {}         # tileset.json URL (as asked, and without its query) -> the tileset's own name
         self.version = 0         # goes up with every tileset.json that lists datasets
@@ -710,13 +750,18 @@ class TilesetMetadata:
     def clear(self):
         with self._lock:
             self.tileset, self.by_content, self.by_key, self.datasets, self.names = {}, {}, {}, {}, {}
-            self.titles = {}
+            self.titles, self.footprints = {}, {}
             self.version += 1
 
     def datasets_of(self, url) -> list:
         """The external tilesets a tileset.json lists (an aggregate's datasets), by the URL it was asked with."""
         with self._lock:
             return list(self.datasets.get(url) or self.datasets.get(url.split("?", 1)[0]) or ())
+
+    def footprint_of(self, url):
+        """(rings of (lon, lat) in degrees, (min, max) heights or None) of a dataset by its URL, or None."""
+        with self._lock:
+            return self.footprints.get(content_key(url))
 
     def title_of(self, url) -> str:
         """The name a tileset.json gives itself (tileset_title), by the URL it was asked with, or ""."""
@@ -761,7 +806,8 @@ class TilesetMetadata:
                 return True
             full = urljoin(url, uri)
             listed.append({"url": full, "key": content_key(full), "props": props, "centre": where[0],
-                           "radius": where[1]})
+                           "radius": where[1], "footprint": parse_footprint(extras.get("footprint")),
+                           "heights": parse_heights(extras.get("heights"))})
             return True
 
         def walk(tile, inherited, transform, below=False):
@@ -802,6 +848,7 @@ class TilesetMetadata:
             self.names.update(named)
             self.names.update({content_key(k): v for k, v in named.items()})
             if listed:
+                self.footprints.update({d["key"]: (d["footprint"], d["heights"]) for d in listed if d["footprint"]})
                 self.datasets[url] = listed
                 if asked_url:
                     self.datasets[asked_url] = listed
