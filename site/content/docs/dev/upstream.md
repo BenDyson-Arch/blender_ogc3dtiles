@@ -140,6 +140,8 @@ Measured in [iconem/blender_ogc3dtiles](https://github.com/iconem/blender_ogc3dt
 
 It is the binding-side version of [CesiumGS/cesium-native#1486](https://github.com/CesiumGS/cesium-native/issues/1486); if that lands upstream, the binding would only need to expose it.
 
+**Also on `batch/bindings`**: `Node.ext_instance_features`, a getter for the `ExtInstanceFeatures` class already bound, so a node's per-instance feature ids (an i3dm batch table, a 1.1 instanced glTF) can be read; with a test.
+
 **Still open on my side**
 - one PR or two for `batch/bindings` and `ci/release-partial` (comment above); the box excluder can join them or go on its own
 - a release here, so the add-on can install wheels from this repo instead of my fork

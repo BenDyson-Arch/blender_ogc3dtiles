@@ -14,6 +14,10 @@ main branch and not in a release zip yet.
   Yamanashi, Cesium's splat and i3dm samples, and the GeoTOP voxels of Amsterdam. Each is under a licence that
   allows reuse with attribution (CC BY 4.0, dl-de/by-2-0, CC0, Apache-2.0); the credit is in its notes. See
   [Demo samples](/features/libraries-and-local-files#demo-samples).
+- **Per-instance feature ids read from the tile.** An instanced tile's feature ids and table are those its
+  node's `EXT_instance_features` names, with the binding's new `Node.ext_instance_features` (fork branch
+  `batch/bindings`, not in a wheel release yet). Older wheels keep the guess (one property table, the first
+  `_FEATURE_ID_n` or the instance index). See [glTF to Blender](/dev/gltf-to-blender#instancing).
 - **3dtiled buildings: meshopt by default.** The buildings of a 3dtiled server are now asked for with
   `transform=meshopt` next to `lean`: views complete 3.7 s sooner from an empty cache over Paris, and the cache
   is less than half the size (148 MB against 344), for 0.9 ms more of decoding a tile on the load thread. A

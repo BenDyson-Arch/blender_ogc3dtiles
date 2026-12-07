@@ -242,18 +242,26 @@ def node_instance_matrices(model, attrs):
     return instance_trs_matrices(got.get("TRANSLATION"), got.get("ROTATION"), got.get("SCALE"))
 
 
+_NO_GETTER = object()
+
+
 def _instance_features(cs, model, node, attrs, n):
     """(per-instance feature ids, property table index) of an instanced node, or None. The node's
-    EXT_instance_features names them when the binding hands it over. The binding (v0.1) has no getter for it, so
-    else, when the model uses EXT_instance_features and has exactly one property table: the first
-    ``_FEATURE_ID_n`` of the instances, or without one the instance index itself (the extension's implicit ids,
-    which cesium-native writes for an i3dm batch table) when the table has a row per instance."""
+    EXT_instance_features names them: ``Node.ext_instance_features`` (binding branch ``batch/bindings``,
+    December 2026), its first feature id with a property table, whose ``attribute`` is the n of the instances'
+    ``_FEATURE_ID_n`` or None for the implicit ids (the instance index, what cesium-native writes for an i3dm
+    batch table); a node the getter finds no extension on has none. Older wheels have no getter, so the ids
+    are guessed when the model uses EXT_instance_features and has exactly one property table: the first
+    ``_FEATURE_ID_n`` of the instances, or without one the instance index when the table has a row per
+    instance."""
     names = sorted((k for k in attrs if k.startswith(INSTANCE_FEATURE_PREFIX)),
                    key=lambda k: int(k[len(INSTANCE_FEATURE_PREFIX):]) if k[len(INSTANCE_FEATURE_PREFIX):].isdigit()
                    else 1 << 30)
-    ext = getattr(node, "ext_instance_features", None)
+    ext = getattr(node, "ext_instance_features", _NO_GETTER)
     ext = ext() if callable(ext) else ext
-    if ext is not None:
+    if ext is None:                                 # the binding has the getter and the node no extension
+        return None
+    if ext is not _NO_GETTER:
         for fid in ext.feature_ids:
             if fid.property_table is None or fid.property_table < 0:
                 continue

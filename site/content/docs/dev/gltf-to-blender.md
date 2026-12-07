@@ -240,10 +240,13 @@ Points, then Set Instance Transform from that attribute). Instanced tiles take n
 **Per-instance metadata.** With metadata on, the instances' feature ids and the table go on the points
 object, and the tile object keeps the table as any tile does. A shader's Attribute node (Geometry) does not
 see instance attributes, so the group realizes such a tile's instances, and the feature colouring and
-metadata ramps work on them as on a mesh. The binding has no getter for a node's `EXT_instance_features`:
-the ids are the first `_FEATURE_ID_n` of the instances, or the instance index when there is none (what
-cesium-native writes for an i3dm batch table), when the model uses the extension and has one property table.
-A `Node.ext_instance_features` getter in the binding would remove the guess; not requested yet.
+metadata ramps work on them as on a mesh. The ids and the table are those the node's
+`EXT_instance_features` names, read with the binding's `Node.ext_instance_features` (its first feature id
+with a property table; without an attribute, the instance index, what cesium-native writes for an i3dm batch
+table). That getter is on the fork's `batch/bindings` branch, not in a wheel release yet; with an older wheel
+the ids are guessed: the first `_FEATURE_ID_n` of the instances, or the instance index when there is none,
+when the model uses the extension and has one property table. Both give the same ids on Cesium's i3dm sample
+with a batch table and on the 1.1 sample.
 
 **Tiles of several parts.** A 3D Tiles 1.0 composite (cmpt) of an i3dm and a b3dm, or of two i3dm, comes
 out of cesium-native as one model with several instanced nodes, or instanced nodes beside plain ones. Since

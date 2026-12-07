@@ -245,8 +245,9 @@ def test_instances_far_from_the_origin_keep_their_place():
 
 def test_instance_feature_ids_explicit_and_implicit():
     """Per-instance feature ids: a ``_FEATURE_ID_0`` instance attribute (glTF 1.1 content), or none at all, when
-    the instance index is the id (what cesium-native writes for an i3dm batch table). The binding gives no access
-    to the node's EXT_instance_features, so the model must use it and have exactly one property table."""
+    the instance index is the id (what cesium-native writes for an i3dm batch table). Without the binding's
+    ``Node.ext_instance_features`` (older wheels), the model must use the extension and have exactly one
+    property table."""
     m = _Model()
     _tile(m, {}, n=4)
     m.extensions_used = ["EXT_mesh_gpu_instancing", "EXT_instance_features", "EXT_structural_metadata"]
@@ -267,3 +268,26 @@ def test_instance_feature_ids_explicit_and_implicit():
     # with the node's extension at hand (a binding that exposes it), it decides
     node.ext_instance_features = NS(feature_ids=[NS(attribute=None, property_table=0)])
     assert nm._instance_features(None, m, node, attrs, 4)[0].tolist() == [0, 1, 2, 3]
+
+
+def test_instance_feature_ids_from_the_node_extension():
+    """``Node.ext_instance_features`` names the attribute and the table: the second of two tables, the first
+    feature id without a table skipped, and no property-table guess needed."""
+    m = _Model()
+    _tile(m, {}, n=4)
+    m.extensions_used = ["EXT_mesh_gpu_instancing"]
+    m.ext_structural_metadata = NS(property_tables=[NS(count=2), NS(count=4)])
+    node = m.nodes[1]
+    attrs = dict(node.ext_mesh_gpu_instancing.attributes)
+    attrs["_FEATURE_ID_0"] = m.add(np.array([[0], [0], [0], [0]], np.uint16), 5123, "SCALAR")
+    attrs["_FEATURE_ID_1"] = m.add(np.array([[2], [3], [1], [0]], np.uint16), 5123, "SCALAR")
+    node.ext_instance_features = NS(feature_ids=[NS(attribute=0, property_table=None),
+                                                 NS(attribute=1, property_table=1)])
+    ids, table = nm._instance_features(None, m, node, attrs, 4)
+    assert table == 1 and ids.tolist() == [2, 3, 1, 0]
+    m.extensions_used = ["EXT_mesh_gpu_instancing", "EXT_instance_features"]
+    m.ext_structural_metadata = NS(property_tables=[NS(count=4)])
+    node.ext_instance_features = None                                  # the getter finds no extension: no guess
+    assert nm._instance_features(None, m, node, attrs, 4) is None
+    del node.ext_instance_features                                     # an older wheel: the guess
+    assert nm._instance_features(None, m, node, attrs, 4)[0].tolist() == [0, 0, 0, 0]
