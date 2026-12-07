@@ -56,8 +56,58 @@ one, share a team one on the NAS: the preferences take several files, separated 
 
 A .blend keeps the URL of an entry once added, so it still opens if the library changes.
 
-The picker also lists a few public entries that need no library file, after yours: the open-data and photomesh
-[3dtiled aggregate sets](/features/several-tilesets#a-3dtiled-aggregate-set).
+The picker also lists a few public entries that need no library file, after yours: the *Demo samples* below,
+and the open-data and photomesh [3dtiled aggregate sets](/features/several-tilesets#a-3dtiled-aggregate-set).
+
+### Demo samples
+
+One public tileset of each kind the add-on streams, under *Demo samples* in the picker. None needs a key or
+a token, and each is published under a licence that allows reuse with attribution: the credit to give is in
+the entry's notes, with a link to the licence.
+
+| Name | Type | Publisher | Licence |
+| --- | --- | --- | --- |
+| Brandenburg photomeshes (25 towns) | City photomeshes, a tileset of tilesets | LGB Brandenburg | [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) |
+| Helsinki photomesh 2024 | City photomesh | City of Helsinki | [CC BY 4.0](https://hel.fi/3d) |
+| Spain urban cores, PNOA 3D | Large-area textured mesh, 3D Tiles 1.1 | IGN España | [CC BY 4.0](https://www.ign.es/web/politica-datos) |
+| 3D BAG buildings LoD2.2 | 3D buildings, untextured, with attributes | 3D geoinformation (TU Delft), 3DGI | [CC BY 4.0](https://docs.3dbag.nl/en/copyright/) |
+| Temple of Bel, Palmyra | Heritage scan, Potree 2 point cloud streamed by 3dtiled | Open Heritage 3D | [CC BY 4.0](https://openheritage3d.org) |
+| Dublin city LiDAR 2015 | Aerial LiDAR, COPC streamed by 3dtiled (implicit octree) | NYU | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| Yamanashi Kyonan colour point cloud | Point cloud (pnts, Draco) | Yamanashi Prefecture, G-spatial | [CC BY 4.0](https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024) |
+| Tower Gaussian splats | Gaussian splats (KHR_gaussian_splatting, SPZ) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
+| Instanced boxes, i3dm | Instanced tileset (i3dm) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
+| GeoTOP Amsterdam voxels | Voxels (implicit octree) | Bedrock, from TNO's GeoTOP | [CC0 1.0](https://data.overheid.nl/dataset/36979-bro-geotop--gtm-) |
+
+The two point clouds 3dtiled converts (Palmyra and Dublin) carry no place on the globe: they stream around
+the scene origin. The Cesium samples are read from a tagged CesiumJS release on GitHub, so they do not change.
+
+All ten load in Blender 5.3; a view of one completes in 0.3 s to 10 s, except the Yamanashi cloud seen whole
+(about 3,200 point tiles, a minute).
+
+<details>
+<summary>Load timings</summary>
+
+Headless Blender 5.3.0 (`blender -b`, the camera as the view, default Max SSE), cesium-native backend, an empty
+disk cache for each run, 7 December 2026. Three runs each: median, then the range. *View complete*: until
+nothing is left to load for the view, redraw not included. The camera frames what the first tiles cover (up to
+50 km away); for Brandenburg and Spain it is 400 m from one town (Blankenfelde-Mahlow, Almería), since from far
+away only empty parent tiles show.
+
+| Name | First tile | View complete | Tiles |
+| --- | --- | --- | --- |
+| Brandenburg photomeshes | 0.7 s | 5.7 s (5.1 to 6.3) | 234 |
+| Helsinki photomesh 2024 | 1.1 s | 7.7 s (7.5 to 8.1) | 254 |
+| Spain urban cores, PNOA 3D | 1.1 s | 5.1 s (2.6 to 5.1) | 162 |
+| 3D BAG buildings LoD2.2 | 1.0 s | 9.8 s (9.1 to 12.3) | 194 |
+| Temple of Bel, Palmyra | 1.5 s | 1.5 s (1.5 to 1.5) | 5 |
+| Dublin city LiDAR 2015 | 0.7 s | 1.2 s (1.0 to 1.4) | 21 |
+| Yamanashi Kyonan colour point cloud | 0.6 s | 62 s (19 to over 240) | 3,179 |
+| Tower Gaussian splats | 0.8 s | 0.8 s (0.8 to 1.0) | 1 |
+| Instanced boxes, i3dm | 0.3 s | 0.3 s (0.3 to 1.0) | 1 |
+| GeoTOP Amsterdam voxels | 1.0 s | 3.1 s (3.0 to 5.9) | 73 |
+
+</details>
+
 
 A library can also hold raster overlay presets, in an `overlays` list next to `tilesets`. They show
 in the list the bookmark button of the overlays opens, with a search box: that is the place for overlays that need a key.

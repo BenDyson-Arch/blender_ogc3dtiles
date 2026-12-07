@@ -69,7 +69,67 @@ BUILTIN_OVERLAYS = (
      "max_level": 19},
 )
 
+_DEMO = "Demo samples"
+_STREAM = "https://3dtiled.iconem.com/stream/tileset.json"   # 3dtiled: a Potree or COPC cloud as 3D Tiles
+_CESIUM = "https://raw.githubusercontent.com/CesiumGS/cesium/1.136/"    # a tag, so the samples cannot move
+
 BUILTIN_TILESETS = (
+    # one public tileset of each kind, each under a licence that allows reuse with attribution: no key, no token
+    {"name": "Brandenburg photomeshes (25 towns)", "kind": "TILESET",
+     "url": "https://isk.geobasis-bb.de/geodienste/lgb/3d_sentinel/3dmeshes/tileset.json", "group": _DEMO,
+     "content": "MESH",
+     "notes": "City photomeshes, textured, of 25 towns of Brandenburg, Germany, as one tileset of tilesets. "
+              "Datenlizenz Deutschland, Namensnennung 2.0, credit: GeoBasis-DE/LGB, dl-de/by-2-0. "
+              "https://www.govdata.de/dl-de/by-2-0"},
+    {"name": "Helsinki photomesh 2024", "kind": "TILESET",
+     "url": "https://kartta.hel.fi/3d/mesh/Helsinki_2024/tileset.json", "group": _DEMO, "content": "MESH",
+     "notes": "City photomesh, textured. CC BY 4.0, credit: City of Helsinki. https://hel.fi/3d"},
+    {"name": "Spain urban cores, PNOA 3D (IGN)", "kind": "TILESET",
+     "url": "https://servicios3d.idee.es/pnoa-ma/json/tileset.json", "group": _DEMO, "content": "MESH",
+     "notes": "Large-area textured mesh: the true orthophoto in 3D of Spain's urban cores. CC BY 4.0, "
+              "credit: CC-BY 4.0 ign.es. https://www.ign.es/web/politica-datos"},
+    {"name": "3D BAG buildings LoD2.2, Netherlands", "kind": "TILESET",
+     "url": "https://data.3dbag.nl/v20250903/cesium3dtiles/lod22/tileset.json", "group": _DEMO, "content": "MESH",
+     "notes": "3D buildings, untextured, with per-building attributes, every building of the "
+              "country. CC BY 4.0, credit: 3DBAG by the 3D geoinformation research group (TU Delft) and "
+              "3DGI. https://docs.3dbag.nl/en/copyright/"},
+    {"name": "Temple of Bel, Palmyra (heritage scan)", "kind": "TILESET",
+     "url": _STREAM + "?format=potree&url=https%3A%2F%2Fpointcloud.ucsd.edu%2Farchive_temp%2Foh3d_store%2Foh3d-vis"
+                      "%2Fdatasets%2Fzjnn-wx58%2Fpotree%2Fzjnn-wx58_photogrammetry_terrestrial_2%2Fmetadata.json",
+     "group": _DEMO, "content": "POINTS",
+     "notes": "Heritage scan, colour point cloud rebuilt from tourist photos of the temple destroyed in 2015: a Potree "
+              "2 octree streamed as 3D Tiles (implicit octree) by 3dtiled, in local coordinates. CC BY 4.0, Open "
+              "Heritage 3D, doi:10.26301/zjnn-wx58. https://openheritage3d.org"},
+    {"name": "Dublin city LiDAR 2015 (COPC)", "kind": "TILESET",
+     "url": _STREAM + "?format=copc&url=https%3A%2F%2Fopen-lidar-data.s3.eu-central-1.amazonaws.com%2Fdata%2FIE"
+                      "%2FNYU_EDU%2FDublin_City_2015%2Foverview%2Foverview.copc.laz",
+     "group": _DEMO, "content": "POINTS",
+     "notes": "Aerial LiDAR point cloud: a COPC file streamed as 3D Tiles (implicit octree) by 3dtiled, in local "
+              "coordinates. CC BY 4.0, credit: NYU, Dublin City 2015 (Laefer et al.). "
+              "https://creativecommons.org/licenses/by/4.0/"},
+    {"name": "Yamanashi Kyonan colour point cloud", "kind": "TILESET",
+     "url": "https://yamanashi-tile.geospatial.jp/tile/2024/06_kyonan/tileset.json", "group": _DEMO,
+     "content": "POINTS",
+     "notes": "Colour aerial point cloud, pnts with Draco, 34 x 54 km of southern Yamanashi, Japan: seen whole, "
+              "about 3,000 tiles. CC BY 4.0, "
+              "credit: Yamanashi Prefecture, G-spatial Information Center (yamanashi-pointcloud-2024). "
+              "https://www.geospatial.jp/ckan/dataset/yamanashi-pointcloud-2024"},
+    {"name": "Tower Gaussian splats (Cesium sample)", "kind": "TILESET",
+     "url": _CESIUM + "Specs/Data/Cesium3DTiles/GaussianSplats/tower/tileset.json", "group": _DEMO,
+     "content": "SPLATS",
+     "notes": "Gaussian splats, KHR_gaussian_splatting with SPZ, one tile of 287,000 splats. Apache-2.0, "
+              "credit: CesiumJS contributors. https://github.com/CesiumGS/cesium/blob/main/LICENSE.md"},
+    {"name": "Instanced boxes, i3dm (Cesium sample)", "kind": "TILESET",
+     "url": _CESIUM + "Apps/SampleData/Cesium3DTiles/Instanced/InstancedOrientation/tileset.json", "group": _DEMO,
+     "content": "MESH",
+     "notes": "Instanced tileset: i3dm, one box drawn 25 times with its own orientation. Apache-2.0, credit: "
+              "CesiumJS contributors. https://github.com/CesiumGS/cesium/blob/main/LICENSE.md"},
+    {"name": "GeoTOP Amsterdam voxels", "kind": "TILESET",
+     "url": "https://bedrock.engineer/geotop-voxels/geotop_amsterdam/tileset.json", "group": _DEMO,
+     "content": "VOXELS",
+     "notes": "Voxel tileset (3DTILES_content_voxels, implicit octree): lithology classes of the Dutch geological "
+              "model under Amsterdam, built by Bedrock. GeoTOP is CC0 1.0 (BRO, TNO Geological Survey of the "
+              "Netherlands). https://data.overheid.nl/dataset/36979-bro-geotop--gtm-"},
     {"name": "3dtiled open data (10 city meshes)", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Public photogrammetry meshes of cities on four continents, as one tileset of tilesets"},

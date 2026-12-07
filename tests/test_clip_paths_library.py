@@ -511,3 +511,17 @@ def test_geojson_style_fields_and_presets_in_the_library():
     ne = names["Natural Earth II (TMS)"]
     assert ne["kind"] == "TMS" and ne["url"].endswith("/Assets/Textures/NaturalEarthII") and ne["max_level"] == 2
     assert names["Venice 1729, Allmaps (XYZ)"]["url"].startswith("https://allmaps.xyz/{z}/{x}/{y}.png?url=")
+
+
+def test_demo_samples_are_public_and_credited():
+    demos = [e for e in library.BUILTIN_TILESETS if e.get("group") == "Demo samples"]
+    assert len(demos) >= 8
+    assert {library.content_type(e) for e in demos} == {"MESH", "POINTS", "SPLATS", "VOXELS"}
+    for e in demos:
+        assert e["kind"] == "TILESET" and e["url"].startswith("https://")
+        assert not e.get("ion_token") and not e.get("ion_asset_id")
+        assert not any(k in e["url"].lower() for k in ("key=", "token=", "access_token"))
+        assert set(e) <= set(library.ITEM_FIELDS) | {"group", "notes", "content"}
+        notes = e["notes"]
+        assert any(lic in notes for lic in ("CC BY", "CC0", "Licence Ouverte", "dl-de/by-2-0", "Apache-2.0")), e["name"]
+        assert "https://" in notes, e["name"]                  # the licence page
