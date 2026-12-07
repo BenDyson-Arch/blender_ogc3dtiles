@@ -8,6 +8,15 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Dataset footprints.** A tileset of tilesets that gives each dataset's extent on the ground
+  (`extras.footprint`, a GeoJSON polygon in degrees, with `extras.heights` when known, as 3dtiled's aggregates
+  now do) gets an amber outline per dataset next to its dot: a few pixels wide at any distance, on the
+  ellipsoid at the dataset's lowest height, its long edges following the curve of the Earth, gone behind the
+  globe and faint behind tiles, and moving with the dataset's Empty. **Footprints** in *Markers - datasets
+  locations* turns them off. The dots stay, for every dataset. Built once and again only on a change: 0.1 ms
+  of each redraw for 1,000 datasets. The dots, too, now catch up within a second when a dataset's Empty is
+  moved or hidden, even if nothing else redraws the view. See [Several
+  tilesets](/features/several-tilesets#a-tileset-of-tilesets).
 - **3dtiled set sizes from the server.** The built-in 3dtiled sets no longer carry a dataset count in their
   name: the sets grow. When the library picker opens, it asks the server in the background, once a session,
   for `/aggregate/demo.json` (every set's size in one request) and, for an entry with filters (`format=`,

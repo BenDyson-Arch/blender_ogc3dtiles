@@ -82,11 +82,26 @@ Each dataset also gets:
   from space. A dot is faint where a tile is in front of it, and gone behind the globe. Only a visible
   dataset has one: hide the dataset, or its tileset, and its dot goes. **Click a dot** to select the
   dataset's Empty (Shift click adds to the selection). Not in renders.
+- **Its footprint**, an amber outline a few pixels wide at any distance, when the tileset of tilesets gives
+  the dataset's extent on the ground: a GeoJSON polygon in degrees in `extras.footprint` of the tile that
+  points to the dataset, with `extras.heights` (`[min, max]` in metres) when known, as 3dtiled's aggregates
+  do. The outline lies on the ellipsoid at the dataset's lowest height, else at 0, and its long edges are cut
+  every 0.05° (about 5 km) so they follow the curve of the Earth. Like the dot, it is gone behind the globe,
+  faint where a tile is in front of it, and only drawn for a visible dataset; it moves with the dataset's
+  Empty. A dataset without a footprint keeps its dot alone, and a dataset with one keeps its dot too. Not in
+  renders.
 
 The box **Markers - datasets locations** of the main panel, shown for a tileset of tilesets under *Color correction*, works like the boxes
 around it: its checkbox turns the Empties and the dots on, and the arrow beside it folds the box. Its
 settings are the tileset's own, like those of *Clipping* and *Raster overlays*: two tilesets of tilesets
-can have dots of different sizes, or one of them none. On a tileset that is not streaming yet, a line says so.
+can have dots of different sizes, or one of them none. **Footprints**, ticked by default, turns the outlines
+on and off; it shows how many of the datasets have one, and is greyed out when none has. On a tileset that is
+not streaming yet, a line says so.
+
+The outlines of all the datasets of a tileset are one batch, built when a dataset's Empty or the list changes
+(looked at once a second) and not otherwise: measured on 1,000 datasets of 48 points each, the first build
+takes about 80 ms, later ones 13 to 17 ms, the check for a change 3 ms, and the outlines 0.1 ms of each redraw
+(medians, Blender 5.3, Intel i7-12800H, NVIDIA RTX A1000 Laptop).
 
 With a dataset's Empty active, the box shows its name and **Copy URL**: the address of that dataset's own
 tileset.json, made whole when the tileset of tilesets gives it as a relative path. The same address is the custom property
