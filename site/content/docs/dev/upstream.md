@@ -146,6 +146,7 @@ It is the binding-side version of [CesiumGS/cesium-native#1486](https://github.c
 - one PR or two for `batch/bindings` and `ci/release-partial` (comment above); the box excluder can join them or go on its own
 - a release here, so the add-on can install wheels from this repo instead of my fork
 - the cesium-native bump (#8), which I'd start once the PR CI is merged
+- B3: the load threads' array work in C++ (positions, indices, UVs, images of a model as numpy arrays, computed without Python's lock); still your call between this and a released lock
 
 Say how you'd like it split and I'll open the PRs. Happy to test anything on your side too!
 
