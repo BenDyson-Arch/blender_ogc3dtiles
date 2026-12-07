@@ -223,14 +223,11 @@ def want_count(value: str, params: str) -> None:
 
 
 def _entry_label(entry, server=None) -> str:
-    text = f"{entry['group']} / {entry['name']}" if entry.get("group") else entry["name"]
+    """``group / (count) name``: the count, the server's, in front of the name and never clipped. A label too
+    long loses the end of its group first, then the middle of its name (library.clip_label)."""
     c = entry_count(entry, server)
-    count = f" ({c['count']:,})" if c is not None else ""      # the server's, never clipped
-    room = LIB_LABEL_CHARS - len(count)
-    if len(text) > room:
-        head = (room - 1) * 2 // 3
-        text = text[:head].rstrip() + "…" + text[-(room - 1 - head):].lstrip()
-    return text + count
+    return library.clip_label(entry.get("group", ""), entry["name"],
+                              f"({c['count']:,}) " if c is not None else "", LIB_LABEL_CHARS)
 
 
 def _no_library(op, context):
@@ -286,6 +283,32 @@ class OGC3D_OT_LibraryPick(Operator):
                 ov.uid = f"ov_{uuid.uuid4().hex[:8]}"
         props.active_tileset = len(props.tilesets) - 1
         self.report({"INFO"}, f"Added {it.name}")
+        return {"FINISHED"}
+
+
+class OGC3D_OT_EntryNotes(Operator):
+    """What the library says of this entry"""
+    bl_idname = "ogc3dtiles.entry_notes"
+    bl_label = "Library Notes"
+    bl_options = {"INTERNAL"}
+
+    @classmethod
+    def description(cls, context, properties):
+        it = _active_item(context)
+        return (it.notes if it is not None and it.notes else "") or cls.__doc__
+
+    def execute(self, context):
+        it = _active_item(context)
+        if it is None or not it.notes:
+            return {"CANCELLED"}
+        import textwrap
+        lines = textwrap.wrap(it.notes, 80)
+
+        def draw(menu, _context):
+            col = menu.layout.column(align=True)
+            for line in lines:
+                col.label(text=line)
+        context.window_manager.popup_menu(draw, title=it.name, icon="INFO")
         return {"FINISHED"}
 
 
@@ -876,6 +899,7 @@ _classes = [
     OGC3D_LibraryRow,
     OGC3D_UL_LibraryEntries,
     OGC3D_OT_LibraryPick,
+    OGC3D_OT_EntryNotes,
     OGC3D_OT_LibraryAdd,
     OGC3D_OT_LibrarySave,
     OGC3D_OT_LibraryAddFile,

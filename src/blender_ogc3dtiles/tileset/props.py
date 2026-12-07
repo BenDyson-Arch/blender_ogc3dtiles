@@ -709,6 +709,9 @@ class MetaClassItem(PropertyGroup):
 class TilesetItem(PropertyGroup):
     """One streamed tileset (list entry in the sidebar)."""
     name: StringProperty(name="Name", default="tileset")
+    notes: StringProperty(name="Notes", default="",
+                          description="What the library says of this entry: its content, licence and credit. "
+                                      "Shown as the tooltip of the info button beside Type")
     kind: EnumProperty(name="Type", items=TILESET_KINDS, default="TILESET", update=_on_item_kind)
     url: StringProperty(name="Tileset URL", description="tileset.json URL or local path", default="",
                         update=_on_item_url)

@@ -11,21 +11,29 @@ main branch and not in a release zip yet.
 - **3dtiled set sizes from the server.** The built-in 3dtiled sets no longer carry a dataset count in their
   name: the sets grow. When the library picker opens, it asks the server in the background, once a session,
   for `/aggregate/demo.json` (every set's size in one request) and, for an entry with filters (`format=`,
-  `max_km=`), the set's `index.json`. Rows show the count when it came, tooltips the count by format, and
+  `max_km=`), the set's `index.json`. Rows show the count when it came, in front of the name (`(1,031) 3dtiled
+  city photomeshes worldwide`), tooltips the count by format, and
   an aggregate entry's panel the same (asked once a session per set); offline, no count. Nothing is asked
   while Blender draws.
   The *3D Tiles only* entry is now a cut of `photomeshes-world` (`format=3dtiles`, 227 meshes on 7 December)
   instead of `open`: nothing is converted on the way. See [Several
   tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
-- **Demo samples in the library picker.** Ten public tilesets, one of each kind, need no library file, key or
-  token: photomeshes of Brandenburg's towns and Helsinki, Spain's urban cores (IGN), the 3D BAG buildings, a heritage scan of
-  the Temple of Bel in Palmyra and Dublin's LiDAR (Potree and COPC streamed by 3dtiled, placed on the globe with
-  `&lon=&lat=` and `&crs=EPSG:29902` since neither carries a CRS), a colour point cloud of Tokyo's Chiyoda ward
+- **Demo samples in the library picker.** Thirteen public tilesets, one or more of each kind, need no library
+  file, key or token: photomeshes of Brandenburg's towns, Helsinki, Lyon (2023), Luxembourg (2020) and Lille
+  (2020 and 2016), Spain's urban cores (IGN), the 3D BAG buildings, Dublin's LiDAR (a COPC file streamed by
+  3dtiled, placed with `&crs=EPSG:29902` since it carries no CRS), a colour point cloud of Tokyo's Chiyoda ward
   (through 3dtiled's proxy; it replaces Yamanashi's, a minute to load), Cesium's splat and i3dm samples, and the
-  GeoTOP voxels of Amsterdam. An eleventh, Google Photorealistic 3D Tiles, holds `key=YOUR_API_KEY` in its URL:
-  Start refuses it with a message in the panel, and sends no request, until the placeholder is replaced by a key. Each is under a licence that
-  allows reuse with attribution (CC BY 4.0, dl-de/by-2-0, CC0, Apache-2.0); the credit is in its notes. See
+  GeoTOP voxels of Amsterdam. The b3dm of Lyon, Luxembourg and Lille 2016 hold glTF 1.0, which cesium-native
+  does not read: their entries go through 3dtiled's `3dtiles-tools` upgrade route, which rewrites each tile as
+  glTF 2.0 on the fly (not cached on the server, so a first view takes longer). Heritage scans in a local frame
+  are left out: a longitude and latitude would not place them right. One more, Google Photorealistic 3D Tiles,
+  holds `key=YOUR_API_KEY` in its URL: Start refuses it with a message in the panel, and sends no request, until
+  the placeholder is replaced by a key. Each is under a licence that allows reuse (CC BY 4.0, Licence Ouverte
+  2.0, dl-de/by-2-0, CC0, Apache-2.0); the credit, and a town to set the origin on, are in its notes. See
   [Demo samples](/features/libraries-and-local-files#demo-samples).
+- **An entry's notes stay in sight.** A tileset added from a library keeps the entry's notes (content, licence,
+  credit): an info button beside **Type** in its **Properties** shows them as its tooltip, and in a popup on a
+  click. They are saved with the scene and copied by Copy Setup.
 - **Per-instance feature ids read from the tile.** An instanced tile's feature ids and table are those its
   node's `EXT_instance_features` names, with the binding's new `Node.ext_instance_features` (fork branch
   `batch/bindings`, not in a wheel release yet). Older wheels keep the guess (one property table, the first

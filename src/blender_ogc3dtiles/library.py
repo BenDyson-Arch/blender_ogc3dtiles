@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+from urllib.parse import quote
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
@@ -75,6 +76,17 @@ API_KEY_PLACEHOLDER = "YOUR_API_KEY"   # in an entry's URL: the user puts their 
 _STREAM = "https://3dtiled.iconem.com/stream/tileset.json"   # 3dtiled: a Potree or COPC cloud as 3D Tiles
 _CESIUM = "https://raw.githubusercontent.com/CesiumGS/cesium/1.136/"    # a tag, so the samples cannot move
 
+
+def _upgraded(url: str) -> str:
+    """A 3D Tiles 1.0 tileset whose b3dm hold glTF 1.0 (which cesium-native refuses), through 3dtiled's
+    3dtiles-tools route that rewrites every tile as glTF 2.0 on the way (not cached on the server)."""
+    return "https://3dtiled.iconem.com/3dtiles-tools/tileset.json?tool=upgrade&url=" + quote(url, safe="")
+
+
+_UPGRADE_NOTE = ("Its b3dm hold glTF 1.0, which cesium-native does not read: 3dtiled upgrades each tile to glTF "
+                 "2.0 on the fly (nothing is cached on the server), so a city view takes 6 to 13 s to fill from an "
+                 "empty cache. ")
+
 BUILTIN_TILESETS = (
     # one public tileset of each kind, each under a licence that allows reuse with attribution: no key, no token
     {"name": "Brandenburg photomeshes (25 towns)", "kind": "TILESET",
@@ -88,6 +100,34 @@ BUILTIN_TILESETS = (
     {"name": "Helsinki photomesh 2024", "kind": "TILESET",
      "url": "https://kartta.hel.fi/3d/mesh/Helsinki_2024/tileset.json", "group": _DEMO, "content": "MESH",
      "notes": "City photomesh, textured. CC BY 4.0, credit: City of Helsinki. https://hel.fi/3d"},
+    {"name": "Lyon photomesh 2023 (Grand Lyon)", "kind": "TILESET",
+     "url": _upgraded("https://data.grandlyon.com/files/grandlyon/2023/mesh/tileset.json"), "group": _DEMO,
+     "content": "MESH",
+     "notes": "City photomesh, textured, of the whole Métropole de Lyon, France, from summer 2023 aerial images "
+              "(5.5 cm pixels). " + _UPGRADE_NOTE + "Set the origin in the city, e.g. Place Bellecour (Search, or "
+              "Custom 45.7578, 4.8320). Licence Ouverte / Etalab 2.0, credit: Métropole de Lyon. "
+              "https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon"},
+    {"name": "Luxembourg photomesh 2020", "kind": "TILESET",
+     "url": _upgraded("https://acts3.geoportail.lu/3d-data/3d-tiles/mesh3D/mesh3D_2020_v2/Cesium/tileset.json"),
+     "group": _DEMO, "content": "MESH",
+     "notes": "National photomesh, textured, of the Grand Duchy of Luxembourg from 2020 aerial images. "
+              + _UPGRADE_NOTE + "Set the origin on a town, e.g. Place Guillaume II in Luxembourg City (Search, "
+              "or Custom 49.6116, 6.1319). CC0 1.0, credit: Administration du cadastre et de la topographie "
+              "(ACT). https://data.public.lu/fr/datasets/maquette-3d-du-grand-duche-de-luxembourg/"},
+    {"name": "Lille photomesh 2020 (MEL)", "kind": "TILESET",
+     "url": "https://webimaging.lillemetropole.fr/externe/maillage/2020_mel_5cm/tileset.json", "group": _DEMO,
+     "content": "MESH",
+     "notes": "City photomesh, textured, of the Métropole Européenne de Lille, France, from spring 2020 aerial "
+              "images (5 cm pixels). Set the origin in the city, e.g. the Grand-Place (Search, or Custom 50.6372, "
+              "3.0633). Licence Ouverte / Etalab 2.0, credit: Métropole Européenne de Lille. "
+              "https://www.data.gouv.fr/datasets/maquette-3d-2020-mel-1"},
+    {"name": "Lille photomesh 2016 (MEL)", "kind": "TILESET",
+     "url": _upgraded("https://webimaging.lillemetropole.fr/externe/maillage/2016_mel_10cm/3dtiles/tileset.json"),
+     "group": _DEMO, "content": "MESH",
+     "notes": "City photomesh, textured, of the Métropole Européenne de Lille, France, from 2016 aerial images "
+              "(10 cm pixels). " + _UPGRADE_NOTE + "Set the origin in the city, e.g. the Grand-Place (Search, "
+              "or Custom 50.6372, 3.0633). Licence Ouverte / Etalab 2.0, credit: Métropole Européenne de Lille. "
+              "https://www.data.gouv.fr/datasets/maquette-3d-mel-2016-1"},
     {"name": "Spain urban cores, PNOA 3D (IGN)", "kind": "TILESET",
      "url": "https://servicios3d.idee.es/pnoa-ma/json/tileset.json", "group": _DEMO, "content": "MESH",
      "notes": "Large-area textured mesh: the true orthophoto in 3D of Spain's urban cores. From far away nothing "
@@ -99,15 +139,6 @@ BUILTIN_TILESETS = (
      "notes": "3D buildings, untextured, with per-building attributes, every building of the "
               "country. CC BY 4.0, credit: 3DBAG by the 3D geoinformation research group (TU Delft) and "
               "3DGI. https://docs.3dbag.nl/en/copyright/"},
-    {"name": "Temple of Bel, Palmyra (heritage scan)", "kind": "TILESET",
-     "url": _STREAM + "?format=potree&lon=38.273997&lat=34.54689&url=https%3A%2F%2Fpointcloud.ucsd.edu%2Farchive_temp"
-                      "%2Foh3d_store%2Foh3d-vis%2Fdatasets%2Fzjnn-wx58%2Fpotree%2Fzjnn-wx58_photogrammetry_terrestrial_2"
-                      "%2Fmetadata.json",
-     "group": _DEMO, "content": "POINTS",
-     "notes": "Heritage scan, colour point cloud rebuilt from tourist photos of the temple destroyed in 2015: a Potree "
-              "2 octree streamed as 3D Tiles (implicit octree) by 3dtiled. The scan is in a local frame (no projection): "
-              "&lon=&lat= puts it at the site, as 3dtiled's Open Heritage set does, not aligned to imagery and at "
-              "height 0. CC BY 4.0, Open Heritage 3D, doi:10.26301/zjnn-wx58. https://openheritage3d.org"},
     {"name": "Dublin city LiDAR 2015 (COPC)", "kind": "TILESET",
      "url": _STREAM + "?format=copc&crs=EPSG:29902&url=https%3A%2F%2Fopen-lidar-data.s3.eu-central-1.amazonaws.com"
                       "%2Fdata%2FIE%2FNYU_EDU%2FDublin_City_2015%2Foverview%2Foverview.copc.laz",
@@ -299,6 +330,25 @@ def builtin_rows() -> list:
     return [(BUILTIN_PATH, dict(e)) for e in BUILTIN_TILESETS]
 
 
+LABEL_GROUP_MIN = 12        # a picker row clips its group to no fewer characters than this
+
+
+def clip_label(group: str, name: str, count: str = "", room: int = 74) -> str:
+    """A picker row: ``group / (count) name`` in ``room`` characters. ``count`` is never clipped; the group
+    loses its end first (down to LABEL_GROUP_MIN characters), then the name its middle."""
+    room -= len(count)
+    if group and len(group) + 3 + len(name) > room:
+        keep = max(LABEL_GROUP_MIN, room - 3 - len(name))
+        if keep < len(group):
+            group = group[:keep - 1].rstrip() + "…"
+    head = f"{group} / " if group else ""
+    room -= len(head)
+    if len(name) > room:
+        cut = (room - 1) * 2 // 3
+        name = name[:cut].rstrip() + "…" + name[-(room - 1 - cut):].lstrip()
+    return head + count + name
+
+
 def entry_from_item(item) -> dict:
     e = {f: getattr(item, f) for f in ITEM_FIELDS if hasattr(item, f)}
     def plain(v):                           # colours are bpy arrays: lists for JSON
@@ -311,6 +361,8 @@ def entry_from_item(item) -> dict:
             oe["scatter_classes"] = [{f: plain(getattr(c, f)) for f in SCATTER_CLASS_FIELDS}
                                      for c in o.scatter_classes]
         e["overlays"].append(oe)
+    if getattr(item, "notes", ""):          # none: save_entry keeps the library's own
+        e["notes"] = item.notes
     return e
 
 
@@ -327,6 +379,8 @@ def apply_entry(item, entry: dict, add_overlay=None) -> None:
     for f in ITEM_FIELDS:
         if f in entry:
             setattr(item, f, entry[f])
+    if hasattr(item, "notes"):              # the panel shows them: the licence and credit stay in sight
+        item.notes = str(entry.get("notes") or "")
     if "overlay_detail_px" not in entry and old_overlay_detail(entry) is not None:
         item.overlay_detail_px = old_overlay_detail(entry)
     if add_overlay is None:

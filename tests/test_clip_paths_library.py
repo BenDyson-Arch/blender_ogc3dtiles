@@ -539,3 +539,30 @@ def test_demo_samples_are_public_and_credited():
     assert [e["name"] for e in keyed] == ["Google Photorealistic 3D Tiles (your key)"]
     assert library.placeholder_error("https://tile.googleapis.com/v1/3dtiles/root.json?key=AIzaFAKEGOOGLEKEY123") == ""
     assert len(library.placeholder_error("https://x/?key=YOUR_API_KEY")) <= 60   # the panel shows 60 characters
+
+
+def test_picker_label_puts_the_count_before_the_name():
+    g = "3dtiled aggregate sets"
+    assert library.clip_label(g, "3dtiled city photomeshes worldwide", "(1,031) ") == \
+        "3dtiled aggregate sets / (1,031) 3dtiled city photomeshes worldwide"
+    assert library.clip_label("", "Helsinki photomesh 2024") == "Helsinki photomesh 2024"
+    long = library.clip_label(g, "3dtiled city photomeshes worldwide, 3D Tiles only, and more words", "(227) ")
+    assert len(long) == 74 and "(227) 3dtiled city" in long and long.startswith("3dtiled agg…")
+    assert long.split(" / ")[0].endswith("…") and len(long.split(" / ")[0]) == library.LABEL_GROUP_MIN
+    very = library.clip_label(g, "x" * 100, "(5) ")
+    assert len(very) == 74 and "(5) xxx" in very and "…" in very.split("(5) ")[1]
+
+
+def test_demo_entries_keep_their_notes_on_the_item():
+    class Item:
+        pass
+    it = Item()
+    for f in library.ITEM_FIELDS:
+        setattr(it, f, "")
+    it.notes = "old"
+    e = next(e for e in library.BUILTIN_TILESETS if e["name"].startswith("Lyon"))
+    library.apply_entry(it, e)
+    assert "Licence Ouverte" in it.notes and "tool=upgrade" in it.url
+    assert library.entry_from_item(it)["notes"] == it.notes
+    library.apply_entry(it, {"name": "bare", "kind": "TILESET", "url": "https://example.org/tileset.json"})
+    assert it.notes == "" and "notes" not in library.entry_from_item(it)

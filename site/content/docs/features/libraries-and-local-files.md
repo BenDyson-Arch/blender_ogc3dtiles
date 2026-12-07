@@ -71,9 +71,12 @@ YOUR_API_KEY in the URL with your Map Tiles API key* and sends no request.
 | --- | --- | --- | --- |
 | Brandenburg photomeshes (25 towns) | City photomeshes, a tileset of tilesets | LGB Brandenburg | [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0) |
 | Helsinki photomesh 2024 | City photomesh | City of Helsinki | [CC BY 4.0](https://hel.fi/3d) |
+| Lyon photomesh 2023 | City photomesh, glTF 1.0 upgraded by 3dtiled | Métropole de Lyon | [Licence Ouverte 2.0](https://www.data.gouv.fr/datasets/photomaillage-3d-de-la-metropole-de-lyon) |
+| Luxembourg photomesh 2020 | National photomesh, glTF 1.0 upgraded by 3dtiled | ACT Luxembourg | [CC0 1.0](https://data.public.lu/fr/datasets/maquette-3d-du-grand-duche-de-luxembourg/) |
+| Lille photomesh 2020 | City photomesh | Métropole Européenne de Lille | [Licence Ouverte 2.0](https://www.data.gouv.fr/datasets/maquette-3d-2020-mel-1) |
+| Lille photomesh 2016 | City photomesh, glTF 1.0 upgraded by 3dtiled | Métropole Européenne de Lille | [Licence Ouverte 2.0](https://www.data.gouv.fr/datasets/maquette-3d-mel-2016-1) |
 | Spain urban cores, PNOA 3D | Large-area textured mesh, 3D Tiles 1.1 | IGN España | [CC BY 4.0](https://www.ign.es/web/politica-datos) |
 | 3D BAG buildings LoD2.2 | 3D buildings, untextured, with attributes | 3D geoinformation (TU Delft), 3DGI | [CC BY 4.0](https://docs.3dbag.nl/en/copyright/) |
-| Temple of Bel, Palmyra | Heritage scan, Potree 2 point cloud streamed by 3dtiled | Open Heritage 3D | [CC BY 4.0](https://openheritage3d.org) |
 | Dublin city LiDAR 2015 | Aerial LiDAR, COPC streamed by 3dtiled (implicit octree) | NYU | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | Tokyo Chiyoda colour point cloud | Aerial LiDAR in colour (pnts, Draco), through 3dtiled's proxy | Tokyo Metropolitan Government | [CC BY 4.0](https://www.geospatial.jp/ckan/dataset/tokyopc-23ku-2024) |
 | Tower Gaussian splats | Gaussian splats (KHR_gaussian_splatting, SPZ) | CesiumJS sample data | [Apache-2.0](https://github.com/CesiumGS/cesium/blob/main/LICENSE.md) |
@@ -81,35 +84,52 @@ YOUR_API_KEY in the URL with your Map Tiles API key* and sends no request.
 | GeoTOP Amsterdam voxels | Voxels (implicit octree) | Bedrock, from TNO's GeoTOP | [CC0 1.0](https://data.overheid.nl/dataset/36979-bro-geotop--gtm-) |
 | Google Photorealistic 3D Tiles | Photorealistic mesh of the world, your key | Google | [Map Tiles API policies](https://developers.google.com/maps/documentation/tile/policies) |
 
-The two clouds 3dtiled converts carry no CRS of their own, so their URLs say where they are. Dublin's COPC file
-has no WKT: it is in the Irish Grid, and `&crs=EPSG:29902` tells 3dtiled (as its own Flai set does). The Palmyra
-scan is a Potree octree in a local frame (an empty `projection`): `&lon=&lat=` puts it at the temple, as
-3dtiled's Open Heritage set does, but not turned to match imagery, and at height 0. The Tokyo bucket answers
+Dublin's COPC file carries no CRS of its own (no WKT): it is in the Irish Grid, and `&crs=EPSG:29902` in its URL
+tells 3dtiled (as its own Flai set does). Heritage scans in a local frame, such as Open Heritage 3D's, are left
+out: placed by a longitude and latitude only, they would sit at the site but turned and at the wrong height.
+
+The b3dm of Lyon 2023, Luxembourg 2020 and Lille 2016 hold glTF 1.0, which cesium-native does not read. Their
+entries go through 3dtiled's upgrade route,
+`https://3dtiled.iconem.com/3dtiles-tools/tileset.json?tool=upgrade&url=<the tileset.json, URL-encoded>`, which
+rewrites each tile as glTF 2.0 on the way. Nothing is cached on the server, so every view waits for the
+conversion: 6 to 13 s for a city view from an empty cache (against 2 s for Lille 2020, read directly), then
+the add-on's disk cache serves the tiles. Lille's 2020
+mesh is glTF 2.0 already and is read directly. The Tokyo bucket answers
 only the Tokyo viewer, so the entry reads it through 3dtiled's `/proxy`. The Cesium samples are read from a
 tagged CesiumJS release on GitHub, so they do not change.
 
 Brandenburg and Spain show nothing from far away, since their root tiles are empty parents: set the scene
 origin on a town first (Search, or a Custom origin), for example Blankenfelde-Mahlow (52.3334, 13.4271) or
-Almería (36.8388, -2.4611). An entry cannot carry a starting view.
+Almería (36.8388, -2.4611). The city photomeshes are best seen from a landmark too: Place Bellecour in Lyon
+(45.7578, 4.8320), Place Guillaume II in Luxembourg City (49.6116, 6.1319), the Grand-Place in Lille (50.6372,
+3.0633). An entry cannot carry a starting view; its notes give the town.
 
-The ten that need no key load in Blender 5.3; a view of one completes in 0.3 s to 10 s.
+An entry's notes (what it holds, its licence and credit, where to set the origin) show as the tooltip of its
+row in the picker and, once it is added, behind the info button (**i**) beside **Type** in its **Properties**: the
+tooltip shows them, a click opens them in a popup. They are saved with the scene.
+
+The thirteen that need no key load in Blender 5.3; a view of one completes in 0.3 s to 13 s.
 
 <details>
 <summary>Load timings</summary>
 
 Headless Blender 5.3.0 (`blender -b`, the camera as the view, default Max SSE), cesium-native backend, an empty
-disk cache for each run, 7 December 2026 (Palmyra, Dublin and Tokyo measured again with their new URLs the same day). Three runs each: median, then the range. *View complete*: until
+disk cache for each run, 7 December 2026 (Dublin and Tokyo measured again with their new URLs, and the Lyon, Luxembourg and Lille meshes added, the same day). Three runs each: median, then the range. *View complete*: until
 nothing is left to load for the view, redraw not included. The camera frames what the first tiles cover (up to
 50 km away); for Brandenburg and Spain it is 400 m from one town (Blankenfelde-Mahlow, Almería), since from far
-away only empty parent tiles show.
+away only empty parent tiles show, and for Lyon, Luxembourg and Lille 400 m from the landmark above (origin at
+height 0).
 
 | Name | First tile | View complete | Tiles |
 | --- | --- | --- | --- |
 | Brandenburg photomeshes | 0.7 s | 5.7 s (5.1 to 6.3) | 234 |
 | Helsinki photomesh 2024 | 1.1 s | 7.7 s (7.5 to 8.1) | 254 |
+| Lyon photomesh 2023 (upgraded by 3dtiled) | 3.2 s | 12.9 s (11.4 to 13.1) | 448 |
+| Luxembourg photomesh 2020 (upgraded by 3dtiled) | 2.6 s | 6.3 s (5.7 to 6.6) | 168 |
+| Lille photomesh 2020 | 0.4 s | 1.9 s (1.7 to 3.6) | 96 |
+| Lille photomesh 2016 (upgraded by 3dtiled) | 3.1 s | 11.7 s (9.4 to 12.4) | 226 |
 | Spain urban cores, PNOA 3D | 1.1 s | 5.1 s (2.6 to 5.1) | 162 |
 | 3D BAG buildings LoD2.2 | 1.0 s | 9.8 s (9.1 to 12.3) | 194 |
-| Temple of Bel, Palmyra | 2.6 s | 2.8 s (2.4 to 2.9) | 5 |
 | Dublin city LiDAR 2015 | 0.8 s | 2.0 s (2.0 to 2.3) | 25 |
 | Tokyo Chiyoda colour point cloud | 4.5 s | 9.2 s (9.0 to 11.5) | 87 |
 | Tower Gaussian splats | 0.8 s | 0.8 s (0.8 to 1.0) | 1 |

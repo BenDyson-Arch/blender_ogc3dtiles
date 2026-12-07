@@ -3294,7 +3294,10 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
 
 def _draw_properties(b, it, st) -> None:
     """What the tileset is: its type and address, its own Max SSE, its root."""
-    b.prop(it, "kind", text="Type")
+    row = b.row(align=True)
+    row.prop(it, "kind", text="Type")
+    if it.notes:                                     # the library's notes (licence, credit, where to look)
+        row.operator("ogc3dtiles.entry_notes", text="", icon="INFO")
     if it.kind == "GLOBE":
         pass                                         # a bare WGS84 ellipsoid: nothing to set but its overlays
     elif it.kind == "PLANE":                         # (what users save is its overlays: no Save to Library)

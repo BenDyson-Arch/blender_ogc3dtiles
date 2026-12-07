@@ -167,7 +167,8 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
   opens, it asks the server in the background, once a session, for
   [`/aggregate/demo.json`](https://3dtiled.iconem.com/aggregate/demo.json) (every set the server lists, with
   its size) and, for an entry with filters such as `format=` or `max_km=`, the set's `index.json` with them.
-  Each set's row then shows its count, and its tooltip the count by format (`1,031 datasets: 797 I3S, 227 3D
+  Each set's row then shows its count in front of its name (`3dtiled aggregate sets / (1,031) 3dtiled city
+  photomeshes worldwide`), and its tooltip the count by format (`1,031 datasets: 797 I3S, 227 3D
   Tiles, 6 Potree, 1 COPC`). The rows of a picker that was open before the answer came show the counts as soon
   as you type in its search field, or the next time it opens; tooltips show them at once. Offline, there is no
   count. An aggregate entry's panel shows the same line under **Parameters**, the breakdown asked for in the
