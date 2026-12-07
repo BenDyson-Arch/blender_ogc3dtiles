@@ -36,7 +36,7 @@ import tempfile
 
 VERSION = 1
 ITEM_FIELDS = ("name", "kind", "url", "ion_asset_id", "ion_token", "use_own_sse",
-               "max_sse", "use_overlays", "agg_params", "agg_forward", "agg_compression",
+               "max_sse", "use_overlays", "agg_params", "agg_forward", "agg_compression", "agg_lean",
                "overlay_detail_px", "overlay_opacity",
                "plane_shape", "plane_height", "plane_west", "plane_south", "plane_east", "plane_north")
 OVERLAY_FIELDS = ("name", "kind", "url", "key", "layer", "style", "matrix_set",
@@ -93,6 +93,19 @@ BUILTIN_TILESETS = (
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "
               "Australia and New Zealand: Spain's urban cores, Brandenburg, North Rhine-Westphalia, Vienna, Helsinki, "
               "Rotterdam, Lyon, Prague"},
+    {"name": "3dtiled restricted meshes (16 datasets)", "kind": "AGGREGATE", "url": "restricted-meshes",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "I3S city meshes that stream publicly but whose licence limits use (Queensland, Mesa, Nottingham, "
+              "Fullerton): check a dataset's licence before using it. Not in the open set"},
+    {"name": "3dtiled Gaussian splats worldwide (115 datasets)", "kind": "AGGREGATE", "url": "splats-world",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "SPLATS",
+     "notes": "3D Tiles splat services from ArcGIS Online (KHR_gaussian_splatting with SPZ), mostly ArcGIS Reality "
+              "Studio builds: Stuttgart, Phoenix, Milano, Zurich, Boston. Not declared open data: check a "
+              "dataset's licence before using it"},
+    {"name": "3dtiled Japan colour point clouds (103 datasets)", "kind": "AGGREGATE", "url": "japan-pointclouds",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
+     "notes": "Colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula as 3D Tiles (CC BY 4.0), from "
+              "the Tokyo Digital Twin catalogue"},
 )
 BUILTIN_PATH = "Built in"
 

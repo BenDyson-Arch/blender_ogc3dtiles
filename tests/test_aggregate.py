@@ -151,3 +151,10 @@ def test_an_aggregate_passes_the_stream_settings_on_when_asked():
     for other in ("aggregate:C:/sets/ours.json", "", "https://3dtiled.iconem.com/buildings/tileset.json",
                   "https://3dtiled.iconem.com/aggregate/index.json?set=open", "file:///C:/aggregate/tileset.json"):
         assert ag.forward_url(other, False) == other
+
+
+def test_forward_url_lean_is_its_own_choice():
+    a = "https://3dtiled.iconem.com/aggregate/tileset.json?set=photomeshes-world"
+    assert ag.forward_url(a, False, meshopt=True, lean=False) == a + "&transform=meshopt"
+    assert ag.forward_url(a, True, meshopt=False, lean=False) == a
+    assert ag.forward_url(a, True, meshopt=False, lean=True) == a + "&lean=normals"

@@ -236,10 +236,12 @@ def buildings_url(url: str, read_metadata: bool, servers=()) -> str:
 AGGREGATE_PATH = "/aggregate/tileset.json"
 
 
-def forward_url(url: str, read_metadata: bool, meshopt: bool = True) -> str:
+def forward_url(url: str, read_metadata: bool, meshopt: bool = True, lean: bool = True) -> str:
     """An aggregate's tileset URL asking for the add-on's stream settings to be passed on to the members:
-    ``lean`` by what the scene reads, as for the buildings (``lean=1``, or ``lean=normals`` with *Read feature
-    metadata*), and ``transform=meshopt`` when ``meshopt``. An aggregate hands out its members' URLs as they
+    ``lean`` by what the scene reads when ``lean``, as for the buildings (``lean=1``, or ``lean=normals`` with
+    *Read feature metadata*), and ``transform=meshopt`` when ``meshopt``. Lean suits sets of untextured
+    buildings, which then shade flat; a textured photomesh would lose the normals it carries
+    (gltf-to-blender.md, "Normals and shading"). An aggregate hands out its members' URLs as they
     are, so these only reach them when the 3dtiled server adds them to the members it streams itself (its
     ``/stream`` and ``/buildings`` URLs); the producers' own tilesets never get them. A server that does not
     forward them ignores them. Parameters the entry's own already say are kept (``lean=0``). Anything but an
@@ -251,7 +253,8 @@ def forward_url(url: str, read_metadata: bool, meshopt: bool = True) -> str:
         return url
     if parts.scheme not in ("http", "https") or parts.path != AGGREGATE_PATH:
         return url
-    return _add_query(parts, (_lean(read_metadata),) + (("transform=meshopt",) if meshopt else ()))
+    asks = ((_lean(read_metadata),) if lean else ()) + (("transform=meshopt",) if meshopt else ())
+    return _add_query(parts, asks) if asks else url
 
 
 def tileset_url(server: str, value: str, params: str = "", post: bool = False, opener=urllib.request.urlopen) -> str:

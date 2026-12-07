@@ -142,6 +142,11 @@ copy is cheap since Blender 4.5 (the attribute above), so the add-on copies norm
 them, and makes no check. On 3dtiled's plain buildings Blender's own smooth normals, without copying, would
 match the given ones exactly (each polygon has its own vertices), but only a check could tell.
 
+So the add-on copies normals whenever a tile has them, and asks a 3dtiled server for `lean` tiles (no normals)
+only where flat shading is right: the Overture buildings (`/buildings/`), and an aggregate's members when its
+entry ticks *Lean Tiles (Buildings)*. A textured photomesh keeps its normals: without them it shades smooth,
+split at 50 degrees, which costs the sharp-edge pass and loses the detail its normals carried.
+
 Two tilesets give normals that are not their faces': 3D BAG and the Dresden I3S stream.
 
 - **3D BAG** stores positions as 16-bit integers scaled by the node's matrix (1,481 x 256 x 1,190 on one

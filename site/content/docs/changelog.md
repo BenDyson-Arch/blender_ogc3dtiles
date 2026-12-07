@@ -14,14 +14,17 @@ main branch and not in a release zip yet.
   query that says `transform` is kept (`transform=` with nothing: uncompressed). See
   [performance](/dev/performance#lean-buildings-shaded-flat).
 - **3dtiled aggregate: stream settings for the members.** An entry of type *3dtiled aggregate* can ask for its
-  members' tiles lean (by what the scene reads) and compressed (**Compression**: *Meshopt* or *Original*) with
-  **Pass Stream Settings to Members**, off by default. They go on the aggregate's request and only have an
+  members' tiles compressed (**Compression**: *Meshopt* or *Original*) and, with **Lean Tiles (Buildings)**,
+  lean (by what the scene reads; for untextured buildings, not photomeshes) with **Pass Stream Settings to
+  Members**, off by default. They go on the aggregate's request and only have an
   effect if the 3dtiled server forwards them to the members it streams itself. The library filter is named
   *3dtiled Aggregate*; saved files and libraries are unchanged. See [Several
   tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
 - **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 1,449 datasets (224 of them
   3D Tiles), and two photomesh sets join it: `photomeshes-world` (722 city meshes in 50 countries) and `cities`
-  (58 meshes their agencies publish).
+  (58 meshes their agencies publish). Three sets outside `open` join them, with a licence note:
+  `restricted-meshes` (16 I3S meshes), `splats-world` (115 splat tilesets) and `japan-pointclouds` (103 colour
+  point clouds, CC BY 4.0).
 - **Instanced tiles draw every instance.** i3dm tiles (3D Tiles 1.0) and glTF content with
   `EXT_mesh_gpu_instancing` (1.1) showed their first instance only on the fast path: one box of 25 on
   Cesium's samples. Each instance is now placed in double precision and drawn with Geometry Nodes, one mesh

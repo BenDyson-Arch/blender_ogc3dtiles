@@ -270,7 +270,8 @@ def stream_url(item, post: bool = False) -> str:
         from .. import aggregate
         props = getattr(getattr(item, "id_data", None), "ogc3dtiles", None)
         return aggregate.forward_url(url, bool(getattr(props, "read_metadata", False)),
-                                     getattr(item, "agg_compression", "MESHOPT") == "MESHOPT")
+                                     getattr(item, "agg_compression", "MESHOPT") == "MESHOPT",
+                                     bool(getattr(item, "agg_lean", False)))
     if kind != "TILESET" or "/buildings/" not in url:
         return url
     from .. import aggregate
@@ -3301,6 +3302,9 @@ def _draw_properties(b, it, st) -> None:
         row = b.row(align=True)
         row.enabled = it.agg_forward
         row.prop(it, "agg_compression", text="Compression")
+        row = b.row(align=True)
+        row.enabled = it.agg_forward
+        row.prop(it, "agg_lean", text="Lean Tiles (Buildings)")
         from .. import aggregate
         value = it.url.strip()
         if value and not aggregate.is_set_name(value):

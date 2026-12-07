@@ -791,9 +791,7 @@ class TilesetItem(PropertyGroup):
     agg_forward: BoolProperty(
         name="Pass stream settings to members",
         description="3dtiled aggregate: ask the server to pass the add-on's stream settings on to the member "
-                    "tilesets, as for 3dtiled's buildings: lean tiles by what the scene reads (lean=1, or "
-                    "lean=normals while Read feature metadata is on: no normals, vertices welded) and the "
-                    "Compression below (transform=meshopt). Sent as parameters of the aggregate's request: they "
+                    "tilesets: the Compression below (transform=meshopt) and, with Lean Tiles, lean tiles. Sent as parameters of the aggregate's request: they "
                     "only have an effect if the 3dtiled server forwards them to the members it hands out (its own "
                     "streams, such as I3S layers; never the producers' own tilesets). A server that does not "
                     "ignores them",
@@ -806,6 +804,14 @@ class TilesetItem(PropertyGroup):
                ("MESHOPT", "Meshopt", "transform=meshopt: about a third of the bytes on the wire and in the "
                 "cache, for about a millisecond more of decoding a tile")],
         default="MESHOPT")
+    agg_lean: BoolProperty(
+        name="Lean tiles",
+        description="3dtiled aggregate, with Pass stream settings to members: ask for the members' tiles lean, by "
+                    "what the scene reads (lean=1, or lean=normals while Read feature metadata is on): no normals, "
+                    "vertices welded. For sets of untextured buildings, which then shade flat and build faster; a "
+                    "textured photomesh would lose the normals it carries. Only has an effect if the server "
+                    "forwards it to the members",
+        default=False)
     # folded or not, whether the box is ticked or not (a panel with a checkbox in its header, as Blender's own);
     # ticking a box opens it
     show_properties: BoolProperty(name="Properties", default=True,
