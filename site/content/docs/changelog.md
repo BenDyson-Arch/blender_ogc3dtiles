@@ -22,8 +22,9 @@ main branch and not in a release zip yet.
   tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
 - **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 2,402 datasets, and two photomesh sets join it: `photomeshes-world` (1,031 city meshes) and `cities`
   (58 meshes their agencies publish). Three sets outside `open` join them, with a licence note:
-  `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets) and `japan-pointclouds` (109 colour
-  point clouds, CC BY 4.0).
+  `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets), `japan-pointclouds` (109 colour
+  point clouds, CC BY 4.0) and `vendor-meshes` (320 vendor demo meshes), and `pointclouds-world` (401 point
+  clouds, a cut of `open`). The 3D Tiles cut of `open` has 584 datasets.
 - **Instanced tiles draw every instance.** i3dm tiles (3D Tiles 1.0) and glTF content with
   `EXT_mesh_gpu_instancing` (1.1) showed their first instance only on the fast path: one box of 25 on
   Cesium's samples. Each instance is now placed in double precision and drawn with Geometry Nodes, one mesh

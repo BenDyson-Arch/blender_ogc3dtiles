@@ -150,15 +150,17 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
 - **A set name** the server knows. `opendata` is public: ten photogrammetry meshes of cities on four
   continents. `open` is every open dataset the server lists, 2,402 of them (7 December 2026). The library
   picker (the bookmark button) has them under *3dtiled aggregate sets*, with no library file needed, along
-  with two cuts of `open`: the datasets that are 3D Tiles already (`format=3dtiles` in **Parameters**),
-  and the scans up to 20 km wide (`max_km=20`). A dataset whose size the server does not know is left out
+  with two cuts of `open`: the datasets that are 3D Tiles already (`format=3dtiles` in **Parameters**, 584 of
+  them), and the scans up to 20 km wide (`max_km=20`). A dataset whose size the server does not know is left out
   with the wide ones: its place is not known either. Two photomesh sets are there too: `photomeshes-world`,
   1,031 textured meshes of cities worldwide (most of them I3S layers the server streams as 3D
   Tiles; many are not declared open data, so check a dataset's licence), and `cities`, 58 meshes their
   agencies publish. Three more sets are listed, outside the server's `open` set: `restricted-meshes`, 54 I3S
   city meshes whose licence limits use; `splats-world`, 146 Gaussian splat tilesets from ArcGIS Online, not
   declared open data; `japan-pointclouds`, 109 colour aerial point clouds of Tokyo, Shizuoka and the Noto
-  peninsula (CC BY 4.0). Check a dataset's licence before using it. The server's sets, with their sizes, are listed at
+  peninsula (CC BY 4.0); `vendor-meshes`, 320 demo meshes from vendors (Skyline, Maxar and others), not declared
+  open data. One more cut of `open` is listed: `pointclouds-world`, 401 point clouds worldwide, most of them I3S
+  layers from ArcGIS Online (FEMA's, Puerto Rico's, Poland's, Spain's). Check a dataset's licence before using it. The server's sets, with their sizes, are listed at
   [`/aggregate/demo.json`](https://3dtiled.iconem.com/aggregate/demo.json).
 - **A manifest file**: a JSON list of datasets, kept wherever the team keeps it, a NAS share for one.
 
@@ -184,10 +186,16 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
 (*Meshopt*, the default: `transform=meshopt`; *Original*: as the members serve them) and, with **Lean Tiles
 (Buildings)**, lean, by what the scene reads (`lean=1`, or `lean=normals` while *Read feature metadata* is on:
 no normals, the vertices welded). Lean is for sets of untextured buildings, which then shade flat and build
-faster; leave it off for photomeshes, which would lose the normals they carry. They go on the aggregate's request. An aggregate
-hands out its members' URLs as they are, so they only have an effect if the 3dtiled server forwards them to the
-members it streams itself: its I3S and point cloud streams (604 of the 722 members `photomeshes-world` had on 6 December, 26
-of the 58 of `cities`), never the producers' own 3D Tiles. A server that does not forward them ignores them.
+faster; leave it off for photomeshes, which would lose the normals they carry.
+
+The settings go on the aggregate's request only, and the server passes them on. The add-on cannot add them to
+the members' requests itself: cesium-native reads the members' URLs from the aggregate's tileset.json and
+fetches them on its own, through its C++ downloader, which Python does not see. Rewriting every request would
+need a Python downloader, and slower loading. The server knows which members it streams itself, so it adds
+the settings to those: its I3S and point cloud streams (604 of the 722 members `photomeshes-world` had on 6
+December, 26 of the 58 of `cities`). The producers' own 3D Tiles never get them, since they would not
+understand them. A server that does not forward them ignores them
+([3dtiled PR #3](https://github.com/Iconem/3dtiled-to-3dtiles/pull/3) adds the forwarding).
 Both are off by default: lean photomeshes lose their normals for the smooth shading split at 50 degrees (see
 [glTF to Blender](/dev/gltf-to-blender#normals-and-shading)), and the measurements are in
 [performance](/dev/performance#lean-buildings-shaded-flat). A parameter **Parameters** already says (`lean=0`)

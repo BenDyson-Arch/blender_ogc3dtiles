@@ -77,7 +77,7 @@ BUILTIN_TILESETS = (
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets",
      "notes": "Every open dataset the server lists: city and national photomeshes, 3D buildings, national LiDAR "
               "point clouds, heritage scans, splats"},
-    {"name": "3dtiled open data, 3D Tiles only", "kind": "AGGREGATE", "url": "open",
+    {"name": "3dtiled open data, 3D Tiles only (584 datasets)", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets",
      "notes": "The open datasets that are 3D Tiles already: nothing is converted by the server on the way"},
     {"name": "3dtiled open data, scans up to 20 km wide", "kind": "AGGREGATE", "url": "open",
@@ -106,6 +106,15 @@ BUILTIN_TILESETS = (
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
      "notes": "Colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula as 3D Tiles (CC BY 4.0), from "
               "the Tokyo Digital Twin catalogue"},
+    {"name": "3dtiled point clouds worldwide (401 datasets)", "kind": "AGGREGATE", "url": "pointclouds-world",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
+     "notes": "Point clouds worldwide, most of them I3S layers from ArcGIS Online (FEMA, Puerto Rico, Poland, "
+              "Spain, New Zealand), streamed as 3D Tiles. Part of the open set, but most licences are not stated: "
+              "check a dataset's licence before using it"},
+    {"name": "3dtiled vendor demo meshes (320 datasets)", "kind": "AGGREGATE", "url": "vendor-meshes",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "Reality meshes published as demos by vendors (Skyline, Maxar and others), as 3D Tiles or I3S. "
+              "Not declared open data and not in the open set: check a dataset's licence before using it"},
 )
 BUILTIN_PATH = "Built in"
 
