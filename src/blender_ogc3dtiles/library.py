@@ -73,19 +73,19 @@ BUILTIN_TILESETS = (
     {"name": "3dtiled open data (10 city meshes)", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Public photogrammetry meshes of cities on four continents, as one tileset of tilesets"},
-    {"name": "3dtiled open data, everything (1,449 datasets)", "kind": "AGGREGATE", "url": "open",
+    {"name": "3dtiled open data, everything (2,402 datasets)", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets",
      "notes": "Every open dataset the server lists: city and national photomeshes, 3D buildings, national LiDAR "
               "point clouds, heritage scans, splats"},
-    {"name": "3dtiled open data, 3D Tiles only (224 datasets)", "kind": "AGGREGATE", "url": "open",
+    {"name": "3dtiled open data, 3D Tiles only", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets",
      "notes": "The open datasets that are 3D Tiles already: nothing is converted by the server on the way"},
     {"name": "3dtiled open data, scans up to 20 km wide", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&max_km=20", "group": "3dtiled aggregate sets",
      "notes": "The open datasets up to 20 km wide: sites, monuments and city centres, without the national LiDAR"},
-    {"name": "3dtiled city photomeshes worldwide (722 datasets)", "kind": "AGGREGATE", "url": "photomeshes-world",
+    {"name": "3dtiled city photomeshes worldwide (1,031 datasets)", "kind": "AGGREGATE", "url": "photomeshes-world",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
-     "notes": "Textured reality meshes of about 400 cities in 50 countries, from ArcGIS Online, city portals and "
+     "notes": "Textured reality meshes of cities worldwide, from ArcGIS Online, city portals and "
               "national servers; most are I3S layers the server streams as 3D Tiles. Many are not declared open "
               "data: check a dataset's licence before using it"},
     {"name": "3dtiled national and city photomeshes (58 datasets)", "kind": "AGGREGATE", "url": "cities",
@@ -93,16 +93,16 @@ BUILTIN_TILESETS = (
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "
               "Australia and New Zealand: Spain's urban cores, Brandenburg, North Rhine-Westphalia, Vienna, Helsinki, "
               "Rotterdam, Lyon, Prague"},
-    {"name": "3dtiled restricted meshes (16 datasets)", "kind": "AGGREGATE", "url": "restricted-meshes",
+    {"name": "3dtiled restricted meshes (54 datasets)", "kind": "AGGREGATE", "url": "restricted-meshes",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "I3S city meshes that stream publicly but whose licence limits use (Queensland, Mesa, Nottingham, "
               "Fullerton): check a dataset's licence before using it. Not in the open set"},
-    {"name": "3dtiled Gaussian splats worldwide (115 datasets)", "kind": "AGGREGATE", "url": "splats-world",
+    {"name": "3dtiled Gaussian splats worldwide (146 datasets)", "kind": "AGGREGATE", "url": "splats-world",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "SPLATS",
      "notes": "3D Tiles splat services from ArcGIS Online (KHR_gaussian_splatting with SPZ), mostly ArcGIS Reality "
               "Studio builds: Stuttgart, Phoenix, Milano, Zurich, Boston. Not declared open data: check a "
               "dataset's licence before using it"},
-    {"name": "3dtiled Japan colour point clouds (103 datasets)", "kind": "AGGREGATE", "url": "japan-pointclouds",
+    {"name": "3dtiled Japan colour point clouds (109 datasets)", "kind": "AGGREGATE", "url": "japan-pointclouds",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "POINTS",
      "notes": "Colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula as 3D Tiles (CC BY 4.0), from "
               "the Tokyo Digital Twin catalogue"},

@@ -20,10 +20,9 @@ main branch and not in a release zip yet.
   effect if the 3dtiled server forwards them to the members it streams itself. The library filter is named
   *3dtiled Aggregate*; saved files and libraries are unchanged. See [Several
   tilesets](/features/several-tilesets#a-3dtiled-aggregate-set).
-- **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 1,449 datasets (224 of them
-  3D Tiles), and two photomesh sets join it: `photomeshes-world` (722 city meshes in 50 countries) and `cities`
+- **New built-in 3dtiled sets.** The library picker's public sets: `open` now holds 2,402 datasets, and two photomesh sets join it: `photomeshes-world` (1,031 city meshes) and `cities`
   (58 meshes their agencies publish). Three sets outside `open` join them, with a licence note:
-  `restricted-meshes` (16 I3S meshes), `splats-world` (115 splat tilesets) and `japan-pointclouds` (103 colour
+  `restricted-meshes` (54 I3S meshes), `splats-world` (146 splat tilesets) and `japan-pointclouds` (109 colour
   point clouds, CC BY 4.0).
 - **Instanced tiles draw every instance.** i3dm tiles (3D Tiles 1.0) and glTF content with
   `EXT_mesh_gpu_instancing` (1.1) showed their first instance only on the fast path: one box of 25 on
