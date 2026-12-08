@@ -39,12 +39,15 @@ main branch and not in a release zip yet.
   Which change removed it is not known, and the first measurement's script is lost, so the two counts do not
   compare. Other kinds of tilesets were not measured: see
   [Performance](/dev/performance#not-explained-yet).
+- **Library: the *3D Tiles only* cut of the worldwide photomeshes is back as its own entry.** *3dtiled
+  photomeshes worldwide, 3D Tiles only* is the whole `photomeshes-world` set with `format=3dtiles`: the meshes
+  of every size that are 3D Tiles already, with nothing converted by the server on the way (222 of 1,421 on
+  8 December 2026).
 - **Library: the worldwide photomeshes in two halves by size.** The 3dtiled server now splits its
   `photomeshes-world` set at 50 km, as terrain viewers do. *3dtiled photomeshes worldwide, under 50 km*
   (`photomeshes-world-small`, 1,404 meshes on 8 December 2026) and *3dtiled photomeshes worldwide, 50 km and
   wider* (`photomeshes-world-large`, 17) replace *3dtiled city photomeshes worldwide* and its *3D Tiles only*
-  cut. A mesh of unknown size is in the small half. For the 3D Tiles only cut, add `format=3dtiles` in
-  **Parameters**. A scene saved with the old entries keeps working: the whole set is still served.
+  cut (the cut came back as an entry, see above). A mesh of unknown size is in the small half. A scene saved with the old entries keeps working: the whole set is still served.
 - **Names from a schema kept in its own file.** The `NAME` semantic that names a dataset's Empty or a tileset
   was only read from a schema inside the `tileset.json`. A schema behind `schemaUri` is now fetched too, once
   per session, when the tileset uses metadata. The `tileset.json` waits for it, 8 s at most; without an answer

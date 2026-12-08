@@ -197,6 +197,11 @@ BUILTIN_TILESETS = (
      "notes": "The textured reality meshes worldwide that are 50 km or more on their longer side: regions and "
               "whole countries, the other half of the set above. Most are I3S layers the server streams as "
               "3D Tiles. Many are not declared open data: check a dataset's licence before using it"},
+    {"name": "3dtiled photomeshes worldwide, 3D Tiles only", "kind": "AGGREGATE", "url": "photomeshes-world",
+     "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "The textured reality meshes worldwide, of every size, that are 3D Tiles already: nothing is "
+              "converted by the server on the way. Many are not declared open data: check a dataset's licence "
+              "before using it"},
     {"name": "3dtiled national and city photomeshes", "kind": "AGGREGATE", "url": "cities",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "

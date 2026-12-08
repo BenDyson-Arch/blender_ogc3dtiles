@@ -178,8 +178,9 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
   `photomeshes-world-large`, those of 50 km and more (17, regions and countries). A mesh of unknown size is
   in the small half, so the two add up to the whole set, `photomeshes-world` (1,421), which still works as a
   typed set name. Most are I3S layers the server streams as 3D Tiles, and many are not declared open data,
-  so check a dataset's licence. To keep only the meshes that are 3D Tiles already, with nothing converted on
-  the way, add `format=3dtiles` in **Parameters** (218 and 4 that day). The third set is `cities`, the
+  so check a dataset's licence. The entry *3D Tiles only* keeps the meshes of
+  the whole set that are 3D Tiles already, with nothing converted on the way (222 that day); the same cut of
+  one half is `format=3dtiles` in **Parameters** (218 and 4). The third set is `cities`, the
   meshes their agencies publish (58). Four more sets are listed,
   outside the server's `open` set: `restricted-meshes`, I3S city meshes whose licence limits use (54);
   `splats-world`, Gaussian splat tilesets from ArcGIS Online, not declared open data (146); `japan-pointclouds`,
