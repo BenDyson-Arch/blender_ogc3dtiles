@@ -66,6 +66,13 @@ data, declared under `[permissions] network` in the manifest. One thing is still
 guidelines want an add-on to stay offline while Blender's *Allow Online Access* preference is off
 (`bpy.app.online_access`), and the add-on does not look at it yet.
 
+One download sits closer to 5.2 than the rest: the EGM96 geoid grid of *Search place*, a fixed 2 MB file
+fetched once into the cache the first time a place is picked (from cesium-native's repository; the address is
+in the preferences). It is data, not code. Without it the search still works, and the origin's height is
+then the height above sea level, not corrected to the ellipsoid. It is **not bundled, on purpose** (decided 8 December 2026): 2 MB in a 0.2 MB zip is
+bloat for one feature. If a reviewer of the platform reads 5.2 as covering it, bundling it in the platform
+zips is the answer, as the wheel is; the platform's terms were not re-read for this note.
+
 ### 1.1: the licence
 
 The manifest says `SPDX:MIT`. MIT code can be shipped under the GPL, so this is a relicensing of the listing,
