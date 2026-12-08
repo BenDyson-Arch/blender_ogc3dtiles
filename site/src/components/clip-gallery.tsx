@@ -2,7 +2,7 @@
 
 // The grid of clips at the top of the Videos page (videos.md, raw HTML <div class="clip-grid">), with a button that
 // opens the same clips as a gallery: a modal <dialog> about 80% of the window wide, five tiles across on a desktop
-// (fewer on narrower screens), and one clip played large when a tile is clicked. The clips are read from the grid
+// (fewer on narrower screens), and one clip played large when a tile is clicked: it starts by itself, muted. The clips are read from the grid
 // the page already renders (each <a href="#clip-..."> holds a <video> and a <span> caption), so videos.md stays the
 // one list of clips.
 //
@@ -78,6 +78,15 @@ export function ClipGrid({ children, ...props }: ComponentProps<'div'>) {
     else if (returnTo.current !== null) d.querySelector<HTMLElement>(`[data-gallery-tile="${returnTo.current}"]`)?.focus();
   }, [current === null, open]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the large clip starts by itself. The autoplay attribute alone waits until the browser thinks the whole clip
+  // will play through, which on a slow connection is long after the first frames are there (and the clip then sat
+  // paused on its poster): play() starts it as soon as it can, muted as autoplay requires
+  const startLarge = useCallback((v: HTMLVideoElement | null) => {
+    if (!v) return;
+    v.muted = true;
+    v.play().catch(() => { /* refused by the browser, or the clip was left: the controls are there */ });
+  }, []);
+
   const onKeyDown = (e: KeyboardEvent<HTMLDialogElement>) => {
     if (current === null) return;
     if (e.key === 'Escape') { e.preventDefault(); backToTiles(); }       // keeps the dialog open: one level up
@@ -130,7 +139,19 @@ export function ClipGrid({ children, ...props }: ComponentProps<'div'>) {
                   <button type="button" className="clip-gallery-btn clip-gallery-nav" onClick={() => step(-1)} aria-label="Previous clip">
                     <ChevronLeft size={22} aria-hidden="true" />
                   </button>
-                  <video key={clip.src} src={clip.src} poster={clip.poster} controls autoPlay loop muted playsInline preload="auto" />
+                  <video
+                    key={clip.src}
+                    ref={startLarge}
+                    src={clip.src}
+                    poster={clip.poster}
+                    controls
+                    autoPlay
+                    loop
+                    muted
+                    playsInline
+                    preload="auto"
+                    onCanPlay={(e) => { if (e.currentTarget.paused && e.currentTarget.currentTime === 0) startLarge(e.currentTarget); }}
+                  />
                   <button type="button" className="clip-gallery-btn clip-gallery-nav" onClick={() => step(1)} aria-label="Next clip">
                     <ChevronRight size={22} aria-hidden="true" />
                   </button>
