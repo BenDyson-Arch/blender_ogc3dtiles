@@ -1110,13 +1110,6 @@ class OGC3D_OT_GlobeFrameSelected(Operator):
         return {"FINISHED"}
 
 
-def _view_menu(self, context) -> None:
-    g = globe()                                      # always there with a tileset: shown once navigation used it
-    if g is not None and (_nav["active"] or not np.allclose(_np(g.matrix_world), np.eye(4), atol=1e-9)):
-        self.layout.separator()
-        self.layout.operator("ogc3dtiles.globe_frame_selected", icon="ZOOM_SELECTED")
-
-
 class OGC3D_OT_GlobeReset(Operator):
     """Put the Globe back in place: the scene origin at the Blender origin, north along +Y, 1:1, and the 3D views looking at it. The way out when the vertical leans (the red warning) or the planet has gone out of sight"""
     bl_idname = "ogc3dtiles.globe_reset"
@@ -1264,7 +1257,6 @@ _classes = (OGC3D_OT_GlobeNav, OGC3D_OT_GlobeScaleReset, OGC3D_OT_GlobeReanchor,
 def register():
     for c in _classes:
         bpy.utils.register_class(c)
-    bpy.types.VIEW3D_MT_view.append(_view_menu)
     bpy.types.WindowManager.ogc3d_globe_nav_open = bpy.props.BoolProperty(
         name="Globe Navigation (beta)", default=False, options={"SKIP_SAVE"},
         description="Show the Globe Navigation section of Scene Origin")
@@ -1283,10 +1275,6 @@ def register():
 
 def unregister():
     _nav["active"] = False
-    try:
-        bpy.types.VIEW3D_MT_view.remove(_view_menu)
-    except Exception:                                # noqa: BLE001
-        pass
     _remove_draw()
     del bpy.types.WindowManager.ogc3d_globe_frame
     if hasattr(bpy.types.WindowManager, "ogc3d_globe_nav_open"):

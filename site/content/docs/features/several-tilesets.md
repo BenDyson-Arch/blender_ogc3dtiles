@@ -98,8 +98,9 @@ settings are the tileset's own, like those of *Clipping* and *Raster overlays*: 
 can have dots of different sizes, or one of them none. **Footprints**, ticked by default, turns the outlines
 on and off; it shows how many of the datasets have one, and is greyed out when none has. On a tileset that is
 not streaming yet, a line says so. An outline is drawn at a dataset's Empty, and a dataset only has one
-once a tile of it has loaded: to see every outline from far away, tick **Also the datasets not loaded yet
-(beta)**. While some are missing for that reason, a line under *Footprints* says how many show (`12 of 108
+once a tile of it has loaded: to see every outline from far away, **Also the datasets not loaded yet
+(beta)** must be ticked, as it is by default (a tileset added before this change keeps the setting it had).
+While some are missing for that reason, a line under *Footprints* says how many show (`12 of 108
 outlines: tick the box below for all`). *This set gives no footprints* means the server sent none: 3dtiled
 gives them for its own sets, not yet for a set made from your manifest of links.
 
@@ -128,7 +129,7 @@ tileset's root Empty, and the same grab moves 78 m.
 For a tileset you produce: mark the files that are only pages of one dataset with `"extras": {"cell": ...}` on
 the tile that points to them (any value). The add-on never takes such a tile for a dataset, whatever its size.
 
-**Also the datasets not loaded yet (beta)**, the second checkbox, makes those Empties at Start for every
+**Also the datasets not loaded yet (beta)**, the second checkbox, ticked by default, makes those Empties at Start for every
 dataset the aggregate's `tileset.json` lists, before any tile of it is loaded: a sphere at its centre. The
 sphere has the dataset's size, up to a kilometre: Blender draws an Empty no larger, which is what the dots are
 for. With markers on, a dataset keeps its sphere once its tiles are in. *Scene Origin > Dataset* then lists them all, so the origin can go to a dataset on the other side

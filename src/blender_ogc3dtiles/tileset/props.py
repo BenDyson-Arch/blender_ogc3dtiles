@@ -750,8 +750,8 @@ class TilesetItem(PropertyGroup):
         description="Beta. In a tileset that only gathers other tilesets, an Empty for every dataset its "
                     "tileset.json lists, before any tile of it is loaded: a sphere of the dataset's size at its "
                     "centre, named after the dataset. Scene Origin > Dataset then lists them all, so the origin "
-                    "can go to a dataset that is not loaded yet",
-        default=False, update=_on_dataset_marker_size)
+                    "can go to a dataset that is not loaded yet. Footprints need it to show every outline",
+        default=True, update=_on_dataset_marker_size)
     show_markers: BoolProperty(name="Show", description="Unfold the markers settings", default=False)
     dataset_marker_px: FloatProperty(
         name="Marker size px",

@@ -39,3 +39,7 @@ def test_tooltips_point_to_reset_globe():
     docs = {n.name: ast.get_docstring(n) for n in ast.walk(TREE) if isinstance(n, ast.ClassDef)}
     assert "Reset Globe" in docs["OGC3D_OT_GlobeLevel"]
     assert "vertical leans" in docs["OGC3D_OT_GlobeReset"]
+
+
+def test_nothing_is_added_to_blenders_view_menu():
+    assert "VIEW3D_MT_view" not in SRC.read_text(encoding="utf-8")

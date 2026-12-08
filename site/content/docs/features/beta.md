@@ -16,7 +16,7 @@ view shows it is on, and the same button stops it.
 | Wheel | Zooms about the point under the cursor. |
 | Middle drag | Orbits around the point under the cursor. |
 | Shift + middle drag | Grabs the globe and turns it. |
-| Numpad . | View Selected: glides to the selection over 0.3 s, and brings the world back to the scale that fits it (real size for a site). A selected dataset Empty is framed with its tiles. Also *Frame Selected (Globe)* in the panel and at the end of the View menu, for keyboards without a numpad; Blender's own *View > Frame Selected* moves the view but leaves the world at its scale. |
+| Numpad . | View Selected: glides to the selection over 0.3 s, and brings the world back to the scale that fits it (real size for a site). A selected dataset Empty is framed with its tiles. Also *Frame Selected (Globe)* in the Globe Navigation panel, for keyboards without a numpad; Blender's own *View > Frame Selected* moves the view but leaves the world at its scale. |
 
 Everything else stays Blender's own navigation.
 

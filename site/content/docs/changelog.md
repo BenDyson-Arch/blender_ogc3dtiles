@@ -8,6 +8,10 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Markers for the datasets not loaded yet are on by default**, so a set's dots and footprints show from
+  far away as soon as it starts. A tileset already in a scene keeps the setting it had.
+- **Frame Selected (Globe) is out of the View menu.** It stays in the Globe Navigation panel and on
+  Numpad period.
 - **Globe Navigation: the planet no longer gets squashed.** After some twenty moves the Globe could come out
   stretched along one axis, then twice as much at every further step, and *Reset Globe* only helped for a
   while. Blender keeps an object's three scale factors in single precision, so they differ in their seventh
