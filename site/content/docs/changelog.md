@@ -8,6 +8,12 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Measured: no slowdown and no memory leak over 14 minutes on six kinds of tilesets** (Google 3D Tiles
+  over Rome and panning over Paris, a photomesh, a 3dtiled aggregate set, splats, a point cloud), on
+  8 December 2026. The slow viewport of that morning's walk was the machine's state: the same walk redraws
+  five to six times as often with the video memory free and a fast network. Not covered: a heavy point
+  cloud, a walk across many datasets, a full video memory. Two Google runs loaded no tile and were run
+  again; the cause is not known. See [Performance](/dev/performance#measured-six-walks-of-14-minutes).
 - **Blender's Allow Online Access is honoured.** While *Preferences > System > Network > Allow Online
   Access* is off, the add-on reaches no server on the internet: **Start** refuses the entries that need one
   and names them, and place search, the library's dataset counts and the wheel download are not asked. The

@@ -2354,6 +2354,9 @@ again and again for 20 minutes, with the 3D view asked to redraw 20 times a seco
 
 ### To test: do other kinds of tilesets slow down or fill the memory?
 
+Done on the evening of 8 December 2026: see [the six walks](#measured-six-walks-of-14-minutes) below. What
+follows is the plan as it was written that morning.
+
 The walk above is one tileset, Google 3D Tiles: meshes with one JPEG texture each, in a tree cesium-native
 unloads by itself. It says nothing about the others, and the 0.9 GB of growth it shows is not explained.
 Three kinds are worth the same 20 minutes each, for these reasons:
@@ -2386,3 +2389,55 @@ Paris, stalled while panning that morning. The Wi-Fi then gave 3.5 to 6.5 Mbit/s
 headless load of the same place had 636 tiles in after three minutes without being complete. The slow
 network may be all of it. It is not shown: nothing was measured in those windows. Repeat on a fast network,
 in a window, panning a kilometre at a time, before concluding either way.
+
+### Measured: six walks of 14 minutes
+
+The evening of 8 December 2026, add-on at `3054884`, official Blender 5.3.0, the same laptop (4 GB of video
+memory), one window in front, session unlocked, no other Blender, 0.5 to 0.7 GB of video memory taken by
+other programs before each start, 12 GB of memory free, and a network at about 84 Mbit/s (20 MB in 1.9 s),
+against 3.5 to 6.5 Mbit/s that morning. One Blender per walk, one after the other, 14 minutes each instead
+of 20 to fit the evening. The 3D view is asked to redraw 20 times a second, so 600 per 30 s is the most a
+count can be, give or take the timer. Three distances of 40 s each repeat every 2 minutes, so memory is
+compared at the same point of each round. Redraws per 30 s: median (lowest to highest) of each third of the
+run.
+
+| Walk | Redraws per 30 s: first, middle, last third | Memory (working set) after loading, then at the end | Video memory, whole GPU, at the end | Tile objects |
+|---|---|---|---|---|
+| Google 3D Tiles over Rome, 3,000, 1,200 and 400 m (that morning's walk) | 492 (360 to 1,124), 512 (324 to 585), 443 (321 to 592) | 5.4 GB at minute 3, 5.5 to 5.7 GB at the end | 3.4 GB | 1,230 to 1,788 |
+| Google 3D Tiles over Paris, the view at 400 m sliding 1.5 km each way at 25 m/s | 216 (135 to 695), 378 (159 to 614), 611 (234 to 657) | 4.6 GB at minute 1, 5.0 GB at the end | 3.1 to 3.4 GB | 780 to 1,270 |
+| A photomesh as 3D Tiles (Strasbourg 2022), 3,000, 1,200 and 400 m | 650 (609 to 895), 612 (591 to 673), 637 (598 to 671) | 5.75 GB at the closest view of round 2, 5.82 GB at the last | 3.7 GB | 211 to 315 |
+| Meshes through a 3dtiled aggregate set (`cities`, over Helsinki), the same distances | 762 (621 to 920), 769 (611 to 902), 796 (596 to 889) | 4.28 GB at the closest view of round 1, 4.31 GB at the last | 3.1 GB | 199 to 269 |
+| Splats through 3dtiled (a city capture, 259 million splats), 1,400, 560 and 175 m | 606 (545 to 805), 600 (560 to 629), 593 (554 to 633) | 3.73 GB at the closest view of round 2, 3.82 GB at the last | 2.7 to 2.8 GB | 119 to 155 |
+| A point cloud through 3dtiled (one 1 km COPC tile of a national LiDAR), 1,700, 700 and 220 m | 620 (601 to 715), 621 (598 to 624), 620 (592 to 624) | 1.48 GB at minute 1, 1.48 GB at the end | 2.3 GB | 18 |
+
+- **No slowdown over time in any of the six.** The last third redraws as often as the first, within the
+  spread. The Paris walk gets faster as it goes: the first passes load the strip, the later ones find it
+  loaded.
+- **No leak shows in 14 minutes.** Memory rises while tiles load, then repeats round after round at the same
+  values: 0.03 GB more at the end for the aggregate set, 0.07 GB for the photomesh, 0.09 GB for the splats
+  over six rounds, none for the point cloud. Datablock counts are level after the first rounds in all six
+  (objects, meshes, materials and images each reach their count by minute 3 and stay there; one step of 32
+  on the Paris walk at minute 10).
+- **The slow viewport of that morning was the machine, not the walk.** The same Rome walk gave 80 redraws
+  per 30 s in the morning and 440 to 510 in the evening, with the event loop 3 ms behind the timer (median)
+  instead of 230 ms. In the morning the video memory held 3.7 of 4 GB from the start and the network was
+  slow; in the evening it started at 0.5 GB. Which of the two did it is not separated. The morning's
+  0.9 GB of growth did not repeat: 0.2 GB between minute 3 and the end.
+- **Panning over Paris did not stall** on this network: the slowest 30 s had 135 redraws, the longest pause
+  of the event loop was 2.0 s while the strip first loaded, and 0.2 to 0.5 s in the last third. That fits
+  the slow Wi-Fi as the cause of the stalls seen that morning; it does not prove it, since the video memory
+  was also free this time.
+
+Not shown by these runs:
+
+- The point cloud walk is too light to conclude from: 18 tiles, 1.5 GB. A point cloud of hundreds of tiles
+  needs its own run.
+- One dataset per kind, 14 minutes each. A walk across many datasets of an aggregate set, opening one after
+  the other, was not done: this one stayed over one city.
+- With the video memory nearly full at the start (the morning's state), none of the five other kinds was
+  run.
+- **Two runs loaded nothing.** The first Paris run and the first Rome run of the evening stayed on
+  *Streaming…* for their 14 minutes with no tile at all, while the one-minute trials 15 minutes before and
+  the reruns after them loaded normally, and the four other walks in between were fine. No error was kept:
+  the console output was not saved. The numbers above are the reruns. The script now records the backend's
+  last error, so a repeat would say why.

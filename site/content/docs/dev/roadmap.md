@@ -3,11 +3,13 @@ title: "Roadmap"
 description: "Done and planned"
 ---
 
-- [ ] **Major, next:** find out whether tilesets other than Google 3D Tiles slow the viewport down or fill
-  the memory over a long session: 20-minute walks on point clouds, on meshes through 3dtiled aggregates and on
-  other photomeshes, and a window left zoomed in on Google 3D Tiles over Paris while panning, on a fast
-  network. The plan, and what the first walk showed, are in
-  [Performance](/dev/performance#not-explained-yet).
+- [x] Do tilesets other than Google 3D Tiles slow the viewport down or fill the memory over a long session?
+  Six walks of 14 minutes on 8 December 2026 (Google over Rome and panning over Paris, a photomesh, a 3dtiled
+  aggregate set, splats, a point cloud): no slowdown and no leak in any, in
+  [Performance](/dev/performance#measured-six-walks-of-14-minutes).
+- [ ] Left from those walks: a heavy point cloud (the one walked held 18 tiles), a walk across many datasets
+  of an aggregate set, the same walks with the video memory nearly full at the start, and why two Google
+  runs loaded no tile at all that evening.
 - [x] Frustum culling, dynamic SSE, REPLACE gating, priority loads
 - [x] Disk cache, budgeted imports, selection preserved
 - [x] cesium-native backend against the real binding API
