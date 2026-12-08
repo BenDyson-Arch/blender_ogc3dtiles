@@ -2328,3 +2328,26 @@ correction or Terrain blending on a loaded view take under a second instead of 5
 Over 20 minutes of the walk the viewport slows from about 150 to 100 redraws per 30 s, with Blender at
 6.9 GB of memory and 3.3 GB of video memory. Datablock counts stay level. It was measured before the
 changes of this page and not again since.
+
+**Measured again on 8 December 2026** (add-on at `efbdb66`, official Blender 5.3.0, the same laptop, one
+window in front, session unlocked, no other Blender; 1.5 GB of video memory was already taken by other
+programs). The script of the first measurement was lost, so this is a new one and its numbers do not compare
+with the 150 and 100 above: Google 3D Tiles over Rome, the view at 3,000, 1,200 and 400 m for 40 s each,
+again and again for 20 minutes, with the 3D view asked to redraw 20 times a second. Counted per 30 s, median
+(lowest to highest):
+
+| Minutes | Redraws per 30 s | Event-loop lag, median of each 30 s | Memory (working set) | Video memory, whole GPU |
+|---|---|---|---|---|
+| 0 to 5 (loading) | 86 (53 to 406) | 199 ms (4 to 427) | 7.0 GB (4.6 to 7.4) | 3.7 GB (3.4 to 3.9) |
+| 5 to 10 | 80 (55 to 106) | 238 ms (178 to 358) | 7.4 GB (6.8 to 7.8) | 3.5 GB (3.4 to 3.9) |
+| 10 to 15 | 71 (56 to 126) | 276 ms (137 to 322) | 7.7 GB (7.1 to 8.1) | 3.4 GB (3.3 to 3.8) |
+| 15 to 20 | 80 (67 to 110) | 228 ms (162 to 333) | 7.9 GB (7.2 to 8.2) | 3.4 GB (3.3 to 3.9) |
+
+- **No slowdown over the 20 minutes shows**: the last five minutes redraw as often as minutes 5 to 10, and
+  the spread within each five minutes is wider than any difference between them.
+- Memory still grows, by about 0.9 GB between the first and the last five minutes. Datablock counts are
+  level: 2,344 objects from minute 2, one step to 2,424 at minute 11, 3,180 then 3,260 images.
+- The viewport is slow all along on this walk: under 3 redraws a second with 1,000 to 2,200 tiles in the
+  view layer and the 4 GB of video memory nearly full. Whether the full video memory is the cause was not
+  tested. One 30 s count reached 406 redraws, with 936 tiles shown.
+- The 30 s counts straddle the 40 s views, so the three heights are not told apart.
