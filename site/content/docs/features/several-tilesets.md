@@ -179,8 +179,9 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
   in the small half, so the two add up to the whole set, `photomeshes-world` (1,421), which still works as a
   typed set name. Most are I3S layers the server streams as 3D Tiles, and many are not declared open data,
   so check a dataset's licence. The entry *3D Tiles only* keeps the meshes of
-  the whole set that are 3D Tiles already, with nothing converted on the way (222 that day); the same cut of
-  one half is `format=3dtiles` in **Parameters** (218 and 4). The third set is `cities`, the
+  the whole set that are 3D Tiles the add-on loads as they are, with nothing converted on the way (184 that
+  day): `format=3dtiles` keeps the 3D Tiles (222), and `upgrade=0` leaves out the old ones with glTF 1.0
+  tiles, which the server converts. Both go in **Parameters** for the same cut of one half. The third set is `cities`, the
   meshes their agencies publish (58). Four more sets are listed,
   outside the server's `open` set: `restricted-meshes`, I3S city meshes whose licence limits use (54);
   `splats-world`, Gaussian splat tilesets from ArcGIS Online, not declared open data (146); `japan-pointclouds`,

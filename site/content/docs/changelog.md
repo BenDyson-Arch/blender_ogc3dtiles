@@ -40,9 +40,10 @@ main branch and not in a release zip yet.
   compare. Other kinds of tilesets were not measured: see
   [Performance](/dev/performance#not-explained-yet).
 - **Library: the *3D Tiles only* cut of the worldwide photomeshes is back as its own entry.** *3dtiled
-  photomeshes worldwide, 3D Tiles only* is the whole `photomeshes-world` set with `format=3dtiles`: the meshes
-  of every size that are 3D Tiles already, with nothing converted by the server on the way (222 of 1,421 on
-  8 December 2026).
+  photomeshes worldwide, 3D Tiles only* is the whole `photomeshes-world` set with `format=3dtiles&upgrade=0`: the
+  meshes of every size that are 3D Tiles the add-on loads as they are, with nothing converted by the server on
+  the way. The server's new `upgrade=0` leaves out the old tilesets with glTF 1.0 tiles, which it would
+  convert (184 of 1,421 on 8 December 2026; 222 with them).
 - **Library: the worldwide photomeshes in two halves by size.** The 3dtiled server now splits its
   `photomeshes-world` set at 50 km, as terrain viewers do. *3dtiled photomeshes worldwide, under 50 km*
   (`photomeshes-world-small`, 1,404 meshes on 8 December 2026) and *3dtiled photomeshes worldwide, 50 km and

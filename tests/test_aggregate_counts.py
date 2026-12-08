@@ -147,6 +147,6 @@ def test_builtin_names_hold_no_count():
     # 3D Tiles only cut (the user's choice, 2026-12-08)
     assert {"photomeshes-world-small", "photomeshes-world-large"} <= sets
     whole = [e for e in library.BUILTIN_TILESETS if e["url"] == "photomeshes-world"]
-    assert [e["agg_params"] for e in whole] == ["nest=geodetic&format=3dtiles"] and "3D Tiles only" in whole[0]["name"]
+    assert [e["agg_params"] for e in whole] == ["nest=geodetic&format=3dtiles&upgrade=0"] and "3D Tiles only" in whole[0]["name"]
     halves = [e for e in library.BUILTIN_TILESETS if e["url"].startswith("photomeshes-world-")]
     assert [e["agg_params"] for e in halves] == ["nest=geodetic"] * 2 and all("50 km" in e["name"] for e in halves)
