@@ -188,6 +188,9 @@ def refresh_counts(entries, breakdown=False) -> None:
     server = _agg_server()
     if all((c := aggregate_counts.get(server, n, p)) and (c.get("formats") or not b) for n, p, b in wanted):
         return
+    from .. import online
+    if not online.allowed() and online.is_remote(aggregate._server(addon_pref("aggregate_server", aggregate.DEFAULT_SERVER))):
+        return                                       # no dataset counts while Blender's online access is off
     if not aggregate_counts.refresh(addon_pref("aggregate_server", aggregate.DEFAULT_SERVER),
                                     addon_pref("aggregate_fallback", aggregate.FALLBACK_SERVER), wanted):
         return

@@ -64,6 +64,10 @@ class OGC3D_OT_InstallCesium(Operator):
 
     def execute(self, context):
         import subprocess, sys, os
+        from .online import MESSAGE, allowed
+        if not allowed():                            # Blender's Allow Online Access: uv would download
+            self.report({"ERROR"}, MESSAGE)
+            return {"CANCELLED"}
         prefs = _get_prefs(context)
         if prefs is None:
             self.report({"ERROR"}, "Could not find addon preferences")
@@ -148,6 +152,10 @@ class OGC3D_OT_InstallCesiumWheel(Operator):
         import os
         import subprocess
         import sys
+        from .online import MESSAGE, allowed
+        if not allowed():                            # Blender's Allow Online Access: no download
+            self.report({"ERROR"}, MESSAGE)
+            return {"CANCELLED"}
         import tempfile
         import urllib.request
         prefs = _get_prefs(context)

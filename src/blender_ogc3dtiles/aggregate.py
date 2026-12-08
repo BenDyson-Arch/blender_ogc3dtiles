@@ -60,6 +60,9 @@ def alive(server: str, timeout: float = ALIVE_TIMEOUT_S, opener=urllib.request.u
     """Does the server answer? Any answer below 500 counts (a 404 on its root is a server that is up); a
     timeout, a refused connection or a 5xx (a proxy in front of a server that is down) does not."""
     s = _server(server)
+    from .online import allowed, is_remote
+    if is_remote(s) and not allowed():               # Blender's Allow Online Access is off: not asked, not kept
+        return False
     now = time.monotonic()
     hit = _alive.get(s)
     if hit is not None and now - hit[0] < ALIVE_TTL_S:

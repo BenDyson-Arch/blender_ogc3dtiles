@@ -225,6 +225,8 @@ def _fetch(url: str, headers: Optional[dict]) -> bytes:
         data = None
         for attempt in range(RETRIES + 1):
             try:
+                from ..online import check
+                check(url)
                 req = urllib.request.Request(url, headers=dict(headers or {}))
                 with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
                     data = resp.read()

@@ -165,6 +165,8 @@ class _HTTPError(Exception):
 
 
 def http_get(url: str, headers: Optional[dict] = None) -> bytes:
+    from ..online import check
+    check(url)                                       # Blender's Allow Online Access
     h = {"User-Agent": USER_AGENT, "Accept-Encoding": "gzip, deflate", "Accept": "*/*"}
     if headers:
         h.update(headers)

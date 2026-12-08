@@ -111,6 +111,8 @@ def _fetched_extent(kind: str, url: str, layer: str):
         def fetch():
             try:
                 import urllib.request
+                from ..online import check
+                check(doc)
                 req = urllib.request.Request(doc, headers={"User-Agent": "blender_ogc3dtiles"})
                 with urllib.request.urlopen(req, timeout=30) as r:
                     data = r.read()

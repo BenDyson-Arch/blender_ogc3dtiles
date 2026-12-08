@@ -844,6 +844,8 @@ def _geojson_bytes(src: str) -> bytes:
     """A GeoJSON file's bytes, from a local path or an http(s) URL (read once, when the overlay is made)."""
     if src.lower().startswith(("http://", "https://")):
         import urllib.request
+        from ..online import check
+        check(src)
         req = urllib.request.Request(src, headers={"User-Agent": "blender_ogc3dtiles (cesium-native)"})
         with urllib.request.urlopen(req, timeout=60) as r:
             return r.read()

@@ -151,6 +151,34 @@ def _enu_from_ecef(props, st=None):
     return build_ecef_to_enu_matrix(*_frame(props, st))
 
 
+def _offline_blocked(items) -> list:
+    """Names of the entries that need the internet while Blender's Allow Online Access is off ([] when on)."""
+    from .. import online
+    if online.allowed():
+        return []
+    from .. import aggregate
+    out = []
+    for _i, it in items:
+        kind = getattr(it, "kind", "TILESET")
+        server = ""
+        if kind == "AGGREGATE":
+            server = aggregate._server(_addon_pref_text("aggregate_server"))
+            fallback = _addon_pref_text("aggregate_fallback")
+            if online.is_remote(server) and fallback and not online.is_remote(aggregate._server(fallback))                     and aggregate.alive(fallback):
+                server = aggregate._server(fallback)         # the desktop app on this computer answers
+        overlays = [(o.kind, o.url) for o in it.overlays if o.enabled] if getattr(it, "use_overlays", False) else []
+        if online.needs_online(kind, "" if kind in ("GLOBE", "PLANE", "AGGREGATE") else (it.url or ""), overlays, server):
+            out.append(it.name or kind)
+    return out
+
+
+def _addon_pref_text(name: str) -> str:
+    try:
+        return str(getattr(_get_prefs(bpy.context), name, "") or "")
+    except Exception:                                # noqa: BLE001
+        return ""
+
+
 def _enabled_items(props):
     """Tileset list entries to stream; falls back to the single URL field."""
     items = [(i, it) for i, it in enumerate(props.tilesets) if it.enabled and item_url(it)]
@@ -1058,6 +1086,12 @@ class OGC3D_OT_StartStream(Operator):
         if not items:
             self.report({"ERROR"}, "No tileset URL")
             return {"CANCELLED"}
+        blocked = _offline_blocked(items)
+        if blocked:                                  # Blender's Allow Online Access is off: nothing is asked
+            from .. import online
+            self.report({"ERROR"}, f"{online.MESSAGE}: {len(blocked)} of {len(items)} entries need the "
+                                   f"internet ({', '.join(blocked[:3])}{'…' if len(blocked) > 3 else ''})")
+            return {"CANCELLED"}
 
         # tiles left on screen by Stop belong to a dead selection: drop them so
         # a restart never keeps stale geometry around
@@ -1372,6 +1406,9 @@ def place_search(context) -> str:
     if not q:
         return ""
     prefs = _get_prefs(context)
+    from .. import online
+    if not online.allowed():
+        return online.MESSAGE
     try:
         found, via = geosearch.place_search(q, getattr(prefs, "photon_url", geosearch.PHOTON_URL),
                                             getattr(prefs, "geocoder_fallback_url", geosearch.NOMINATIM_URL))
@@ -3182,6 +3219,12 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
         except Exception:                                # noqa: BLE001
             pass
 
+        from .. import online
+        if not online.allowed():
+            row = layout.row()
+            row.alert = True
+            row.label(text="Online access is off: local files only", icon="INTERNET_OFFLINE")
+            row.prop(context.preferences.system, "use_online_access", text="Allow", toggle=True)
         ok, status = _cesium_status
         if not ok:              # the backend choice itself is in the add-on preferences
             col = layout.column(align=True)

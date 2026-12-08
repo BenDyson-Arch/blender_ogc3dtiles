@@ -45,6 +45,15 @@ Installed this way, the add-on is updated by installing a newer zip over it.
 2. In Blender: Preferences, Get Extensions, the drop-down arrow at the top right, *Install from Disk*.
 3. Open the sidebar of the 3D viewport (**N**): there is a **3D Tiles** tab.
 
+## Allow Online Access
+
+Blender has one switch for every add-on that uses the internet: *Preferences > System > Network > Allow
+Online Access*. While it is off, the add-on asks no server on the internet: **Start** refuses the entries
+that need one and says which, *Search place* and the library's dataset counts are not asked, and the first
+panel shows *Online access is off: local files only* in red, with an **Allow** button that turns the same
+switch on. Tilesets on disk and servers on this computer (`localhost`) work either way. From a terminal,
+`blender --online-mode` and `--offline-mode` set it for one session.
+
 ## Install the cesium-native backend
 
 The add-on works at once with its pure Python backend, which streams mesh tilesets. The cesium-native

@@ -2379,3 +2379,10 @@ gets to it. Left alone, Blender redraws only when something changes (a tile arri
 count without the tags measures how often tiles arrive as much as how fast the viewport is. The tags make
 the count a measure of what the viewport can do; they do not make it faster, and the event loop still
 lagged 230 ms (median) behind the timer.
+
+**Also to look at, noted on 8 December 2026:** Blender windows left open on Google 3D Tiles, zoomed in over
+Paris, stalled while panning that morning. The Wi-Fi then gave 3.5 to 6.5 Mbit/s (two 25 MB downloads, at
+0.4 and 0.8 MB/s), on a machine that was otherwise idle (CPU at 1 %, 10 GB of memory free, disk idle), and a
+headless load of the same place had 636 tiles in after three minutes without being complete. The slow
+network may be all of it. It is not shown: nothing was measured in those windows. Repeat on a fast network,
+in a window, panning a kilometre at a time, before concluding either way.

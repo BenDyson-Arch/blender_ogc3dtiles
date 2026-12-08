@@ -934,6 +934,9 @@ def fetch_schema(base: str, uri: str, headers=None, opener=None):
     full, same = schema_url(base, uri)
     if urlsplit(full).scheme not in ("http", "https"):
         return None
+    from ..online import allowed, is_remote
+    if is_remote(full) and not allowed():            # Blender's Allow Online Access
+        return None
     with _schemas_lock:
         if full in _schemas:
             return _schemas[full]

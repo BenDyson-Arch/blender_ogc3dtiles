@@ -62,9 +62,13 @@ all, and the preferences then show the binding's version with no button next to 
 bundled wheel itself. A newer binding reaches those users with a new version of the extension.
 
 The add-on still talks to the network: it streams tiles, searches places and reads terrain heights. That is
-data, declared under `[permissions] network` in the manifest. One thing is still to do there: the platform's
-guidelines want an add-on to stay offline while Blender's *Allow Online Access* preference is off
-(`bpy.app.online_access`), and the add-on does not look at it yet.
+data, declared under `[permissions] network` in the manifest. The platform's guidelines want an add-on to
+stay offline while Blender's *Allow Online Access* preference is off (`bpy.app.online_access`), and the
+add-on does since 8 December 2026 (`online.py`): Start refuses the entries that need the internet and names
+them, and place search, the library's dataset counts, a schema behind `schemaUri`, a GeoJSON or image address
+and the wheel download are not asked. Files on disk and servers on this computer (`localhost`, the 3D Tiled
+desktop app) still work. Not covered: a stream that is running when the preference is switched off keeps
+loading until Stop.
 
 One download sits closer to 5.2 than the rest: the EGM96 geoid grid of *Search place*, a fixed 2 MB file
 fetched once into the cache the first time a place is picked (from cesium-native's repository; the address is

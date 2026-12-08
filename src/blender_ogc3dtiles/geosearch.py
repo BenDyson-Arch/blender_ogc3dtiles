@@ -34,6 +34,8 @@ EGM96_BYTES = EGM96_ROWS * EGM96_COLS * 2
 
 
 def _get(url: str, timeout: float = 8.0) -> bytes:
+    from .online import check
+    check(url)                                       # Blender's Allow Online Access
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:      # noqa: S310 (user-set https URLs)
         return r.read()
