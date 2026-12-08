@@ -2351,3 +2351,31 @@ again and again for 20 minutes, with the 3D view asked to redraw 20 times a seco
   view layer and the 4 GB of video memory nearly full. Whether the full video memory is the cause was not
   tested. One 30 s count reached 406 redraws, with 936 tiles shown.
 - The 30 s counts straddle the 40 s views, so the three heights are not told apart.
+
+### To test: do other kinds of tilesets slow down or fill the memory?
+
+The walk above is one tileset, Google 3D Tiles: meshes with one JPEG texture each, in a tree cesium-native
+unloads by itself. It says nothing about the others, and the 0.9 GB of growth it shows is not explained.
+Three kinds are worth the same 20 minutes each, for these reasons:
+
+- **Point clouds** (3dtiled COPC and Potree streams, 3D Tiles `pnts`): no texture, but large vertex
+  attribute arrays, and tiles are added on top of their parents (`ADD` refinement) instead of replacing
+  them, so far more tiles stay loaded at once.
+- **Meshes through 3dtiled** (I3S and glTF 1.0 converted on the way, the aggregate sets): many datasets
+  under one tileset, each with its own Empty, materials and images; a walk across them opens tileset after
+  tileset, where the Google walk stays in one tree.
+- **Other photomeshes** (Lyon, Helsinki, a share link): larger textures per tile than Google's, so the video
+  memory fills sooner; whether a full video memory is what keeps this walk under 3 redraws a second is not
+  tested either.
+
+How: the same script with another library entry and three view distances that fit the dataset, alone on the
+machine, the window in front, the session unlocked; one line per 30 s with redraws, event-loop lag, working
+set, video memory and datablock counts. A leak shows as memory or datablock counts that keep rising while
+the same three views repeat; a slowdown as redraws falling between minutes 5 to 10 and 15 to 20 by more than
+the spread inside each. Run it once with the video memory free at the start, to tell the two apart.
+
+How the redraws are asked: a timer tags the 3D view for redraw 20 times a second, and Blender draws when it
+gets to it. Left alone, Blender redraws only when something changes (a tile arrives, the view moves), so a
+count without the tags measures how often tiles arrive as much as how fast the viewport is. The tags make
+the count a measure of what the viewport can do; they do not make it faster, and the event loop still
+lagged 230 ms (median) behind the timer.

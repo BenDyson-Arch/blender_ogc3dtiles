@@ -8,6 +8,26 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Globe Navigation: the planet no longer gets squashed.** After some twenty moves the Globe could come out
+  stretched along one axis, then twice as much at every further step, and *Reset Globe* only helped for a
+  while. Blender keeps an object's three scale factors in single precision, so they differ in their seventh
+  digit, and levelling the Globe after each move squared that difference. The Globe's matrix is now kept a
+  rotation with one scale whenever it is written. Reproduced and checked in a test of 50 moves, and on a
+  Globe in Blender 5.3; not yet over a long session by hand.
+- **Search place: a second try, then Nominatim.** Photon's public geocoder answers "503 Service Temporarily
+  Unavailable" now and then, and the search failed with it. The add-on now asks Photon twice, then
+  OpenStreetMap's Nominatim, and the status line says which one answered. *Fallback Geocoder* in the
+  preferences holds its address; empty turns it off.
+- **Footprints: a line says why outlines are missing.** Outlines are drawn for the datasets that have an
+  Empty, which without *Also the datasets not loaded yet (beta)* means the loaded ones only: on a large set
+  seen from far away, none. The box now says `12 of 108 outlines: tick the box below for all`, or *This set
+  gives no footprints* when the server sent none (a set made from a manifest of links, for one).
+- **The slowdown over a long session no longer shows.** In November the viewport lost a third of its
+  redraws over 20 minutes on Google 3D Tiles over Rome. Measured again on 8 December on the same walk, the
+  last five minutes redraw as often as minutes 5 to 10 (80 per 30 s both, with 20 redraws asked a second).
+  Which change removed it is not known, and the first measurement's script is lost, so the two counts do not
+  compare. Other kinds of tilesets were not measured: see
+  [Performance](/dev/performance#not-explained-yet).
 - **Library: the worldwide photomeshes in two halves by size.** The 3dtiled server now splits its
   `photomeshes-world` set at 50 km, as terrain viewers do. *3dtiled photomeshes worldwide, under 50 km*
   (`photomeshes-world-small`, 1,404 meshes on 8 December 2026) and *3dtiled photomeshes worldwide, 50 km and

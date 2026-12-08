@@ -107,8 +107,12 @@ entry: see [Raster overlays](/features/raster-overlays).
 ## Details
 
 - Places come from [Photon](https://photon.komoot.io), which searches OpenStreetMap. Only the text you
-  type is sent to it.
+  type is sent to it. Its public instance answers "503 Service Temporarily Unavailable" now and then: the
+  add-on asks it a second time, then asks [Nominatim](https://nominatim.openstreetmap.org), OpenStreetMap's
+  own search, and the status line says so (`6 place(s), from Nominatim (Photon did not answer)`). Nominatim
+  gives each place in its local name only.
 - The ground height comes from an elevation tile (by default the AWS open-data Terrain Tiles), plus
   the EGM96 geoid height, which turns a height above sea level into the height above the ellipsoid
   that 3D Tiles use. The geoid grid is a 2 MB file, downloaded once into the cache.
-- The three addresses are in the add-on preferences; a self-hosted Photon works the same.
+- The four addresses are in the add-on preferences; a self-hosted Photon works the same, and an empty
+  *Fallback Geocoder* turns the fallback off.

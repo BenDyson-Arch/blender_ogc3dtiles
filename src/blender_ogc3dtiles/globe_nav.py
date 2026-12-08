@@ -40,6 +40,8 @@ try:
 except ImportError:                                  # the test suite imports the package without Blender
     Matrix = Quaternion = Vector = None
 
+from .globe_math import level_matrices, similarity
+
 GLOBE = "OGC3D Globe"
 ORIGIN_MARK = "ogc3dtiles_globe_origin"     # on the Globe: the scene origin its transform belongs to
 FRAME_SHARE = 0.05          # the frame drawn while the mode is on: this share of the region's shorter side
@@ -455,7 +457,7 @@ class _View:
 def _set_globe(context, g, G, view=None):
     """Write the Globe's matrix. A locked camera parented to the Globe keeps its place: it is the view."""
     cam_m = view.cam.matrix_world.copy() if view is not None and view.follows_globe() else None
-    g.matrix_world = _mx(G)
+    g.matrix_world = _mx(similarity(G))              # never three scales: see globe_math
     if cam_m is not None:
         context.view_layer.update()
         view.cam.matrix_world = cam_m
@@ -644,7 +646,7 @@ def reanchor(context, anchor_world) -> bool:
     g = globe()
     if g is None or ui.is_local_origin(props) or not props.origin_valid:
         return False
-    G0 = _np(g.matrix_world)
+    G0 = similarity(_np(g.matrix_world))                   # read back from single precision: one scale again
     E0 = _E(origin_lla(props))
     W = G0 @ E0                                            # ECEF -> world; stays the same
     a = np.linalg.solve(W, np.append(np.asarray(anchor_world, dtype=np.float64), 1.0))
@@ -725,13 +727,12 @@ def level(context) -> bool:
     g = globe()
     if g is None:
         return False
-    G = _np(g.matrix_world)
-    R = G[:3, :3] / max(np.linalg.norm(G[:3, 0]), 1e-300)
-    if np.allclose(R, np.eye(3), rtol=0.0, atol=1e-12):
+    lm = level_matrices(_np(g.matrix_world))               # a rigid turn about the origin, and one scale
+    if lm is None:
         return False
-    T = _about(G[:3, 3], R.T)                              # undo the Globe's rotation about the origin
+    T, G1 = lm
     views = [v for v in _views(context) if not v.follows_globe()]      # a camera under the Globe turns with it
-    g.matrix_world = _mx(T @ G)
+    g.matrix_world = _mx(G1)
     for v in views:
         v.transform(T)
     _mark_origin(g, context.scene.ogc3dtiles)

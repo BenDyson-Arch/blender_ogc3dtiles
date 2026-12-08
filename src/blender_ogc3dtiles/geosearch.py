@@ -24,6 +24,7 @@ import zlib
 import numpy as np
 
 PHOTON_URL = "https://photon.komoot.io/api/"
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"     # the fallback when Photon does not answer
 TERRARIUM_URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 GEOID_URL = "https://raw.githubusercontent.com/CesiumGS/cesium-native/v0.59.0/data/WW15MGH.DAC"
 USER_AGENT = "blender_ogc3dtiles (place search; https://github.com/Iconem/blender_ogc3dtiles)"
@@ -104,6 +105,55 @@ def photon_search_en(query: str, endpoint: str = PHOTON_URL, limit: int = 6, tim
     local = photon_search(query, endpoint, limit, "default", timeout)
     t.join(timeout)
     return with_english(local, english)
+
+
+# ── Nominatim, when Photon does not answer ────────────────────────────────────
+def parse_nominatim(rows: list) -> list:
+    """Nominatim ``format=jsonv2`` rows → the places parse_photon gives ({label, lat, lon, kind, osm})."""
+    out = []
+    for r in rows or []:
+        try:
+            lat, lon = float(r["lat"]), float(r["lon"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        parts = [w.strip() for w in str(r.get("display_name") or "").split(",") if w.strip()]
+        name = str(r.get("name") or (parts[0] if parts else "?"))
+        where = [w for w in parts if w != name and not w.replace(" ", "").replace("-", "").isdigit()]
+        tail = ([where[0]] if where else []) + ([where[-1]] if len(where) > 1 else [])      # nearest, then country
+        label = name + (", " + ", ".join(tail) if tail else "")
+        osm = f"{str(r.get('osm_type') or '')[:1].upper()}{r.get('osm_id', '')}"
+        out.append({"label": label, "lat": lat, "lon": lon, "kind": str(r.get("type") or ""), "osm": osm})
+    return out
+
+
+def nominatim_search(query: str, endpoint: str = NOMINATIM_URL, limit: int = 6, timeout: float = 8.0) -> list:
+    q = {"q": query.strip(), "format": "jsonv2", "limit": str(int(limit))}
+    url = endpoint.rstrip("?") + ("&" if "?" in endpoint else "?") + urllib.parse.urlencode(q)
+    return parse_nominatim(json.loads(_get(url, timeout).decode("utf-8")))
+
+
+def place_search(query: str, photon: str = PHOTON_URL, fallback: str = NOMINATIM_URL, retry_s: float = 0.7,
+                 search=None, search_fallback=None, sleep=None) -> tuple:
+    """(places, the geocoder that answered: "" for Photon, else a note for the status line). Photon is asked
+    twice, a moment apart (its public instance answers 503 now and then), then the fallback once. Raises the
+    first error when nothing answers; an empty ``fallback`` turns the fallback off."""
+    import time
+    search = search or photon_search_en
+    search_fallback = search_fallback or nominatim_search
+    first = None
+    for attempt in range(2):
+        try:
+            return search(query, photon), ""
+        except Exception as e:                       # noqa: BLE001
+            first = first or e
+            if attempt == 0:
+                (sleep or time.sleep)(retry_s)
+    if fallback.strip():
+        try:
+            return search_fallback(query, fallback.strip()), "Nominatim (Photon did not answer)"
+        except Exception:                            # noqa: BLE001
+            pass
+    raise first
 
 
 # ── Terrarium elevation tiles ─────────────────────────────────────────────────

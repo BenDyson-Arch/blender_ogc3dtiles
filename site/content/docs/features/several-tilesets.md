@@ -97,7 +97,11 @@ around it: its checkbox turns the Empties and the dots on, and the arrow beside 
 settings are the tileset's own, like those of *Clipping* and *Raster overlays*: two tilesets of tilesets
 can have dots of different sizes, or one of them none. **Footprints**, ticked by default, turns the outlines
 on and off; it shows how many of the datasets have one, and is greyed out when none has. On a tileset that is
-not streaming yet, a line says so.
+not streaming yet, a line says so. An outline is drawn at a dataset's Empty, and a dataset only has one
+once a tile of it has loaded: to see every outline from far away, tick **Also the datasets not loaded yet
+(beta)**. While some are missing for that reason, a line under *Footprints* says how many show (`12 of 108
+outlines: tick the box below for all`). *This set gives no footprints* means the server sent none: 3dtiled
+gives them for its own sets, not yet for a set made from your manifest of links.
 
 The outlines of all the datasets of a tileset are one batch, built when a dataset's Empty or the list changes
 (looked at once a second) and not otherwise: measured on 1,000 datasets of 48 points each, the first build

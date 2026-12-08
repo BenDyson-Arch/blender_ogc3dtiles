@@ -86,3 +86,36 @@ def test_english_names_under_names_in_another_script():
     r = g.with_english(local, english)
     assert r[0]["label_en"] == "Amedi, Iraq"
     assert "label_en" not in r[1] and "label_en" not in r[2]      # Latin script, accents included
+
+
+def test_nominatim_rows_become_places():
+    rows = [{"lat": "45.7578137", "lon": "4.8320114", "name": "Lyon", "type": "administrative", "osm_type": "relation",
+             "osm_id": 120965, "display_name": "Lyon, Métropole de Lyon, Rhône, Auvergne-Rhône-Alpes, 69001, France"},
+            {"lat": "x", "lon": "1"}]
+    assert g.parse_nominatim(rows) == [{"label": "Lyon, Métropole de Lyon, France", "lat": 45.7578137,
+                                                "lon": 4.8320114, "kind": "administrative", "osm": "R120965"}]
+
+
+def test_place_search_retries_photon_then_falls_back():
+    calls, naps = [], []
+
+    def photon(q, url):
+        calls.append("photon")
+        if len(calls) < 2:
+            raise OSError("HTTP Error 503")
+        return [{"label": "A"}]
+
+    assert g.place_search("a", search=photon, search_fallback=None, sleep=naps.append) == ([{"label": "A"}], "")
+    assert calls == ["photon", "photon"] and naps == [0.7]
+
+    def down(q, url):
+        raise OSError("HTTP Error 503")
+
+    got = g.place_search("a", search=down, search_fallback=lambda q, url: [{"label": "B"}], sleep=naps.append)
+    assert got == ([{"label": "B"}], "Nominatim (Photon did not answer)")
+    for fallback, other in (("", lambda q, url: [{"label": "B"}]), ("https://n/search", down)):
+        try:
+            g.place_search("a", fallback=fallback, search=down, search_fallback=other, sleep=naps.append)
+            raise AssertionError("no error")
+        except OSError as e:
+            assert "503" in str(e)

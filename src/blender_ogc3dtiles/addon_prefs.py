@@ -128,6 +128,12 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "a self-hosted one). Queries are sent there when you search a place",
         default="https://photon.komoot.io/api/",
     )
+    geocoder_fallback_url: StringProperty(
+        name="Fallback geocoder",
+        description="Nominatim search endpoint, asked when the Photon geocoder does not answer twice in a row "
+                    "(OpenStreetMap's public instance, or a self-hosted one). Empty: no fallback",
+        default="https://nominatim.openstreetmap.org/search",
+    )
     terrain_tiles_url: StringProperty(
         name="Terrain tiles",
         description="Terrarium-encoded elevation tiles ({z}/{x}/{y}) used for the ground height "
@@ -340,6 +346,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         boxp.label(text="Place search (Scene Origin)", icon="VIEWZOOM")
         col = boxp.column()
         col.prop(self, "photon_url", text="Geocoder")
+        col.prop(self, "geocoder_fallback_url", text="Fallback Geocoder")
         col.prop(self, "terrain_tiles_url", text="Terrain Tiles")
         col.prop(self, "geoid_url", text="Geoid Grid")
         boxp.prop(self, "aggregate_server", text="3dtiled Server")

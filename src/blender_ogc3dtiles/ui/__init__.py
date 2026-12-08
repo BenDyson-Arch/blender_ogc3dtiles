@@ -1373,10 +1373,13 @@ def place_search(context) -> str:
         return ""
     prefs = _get_prefs(context)
     try:
-        _places.extend(geosearch.photon_search_en(q, getattr(prefs, "photon_url", geosearch.PHOTON_URL)))
+        found, via = geosearch.place_search(q, getattr(prefs, "photon_url", geosearch.PHOTON_URL),
+                                            getattr(prefs, "geocoder_fallback_url", geosearch.NOMINATIM_URL))
+        _places.extend(found)
     except Exception as e:                           # noqa: BLE001
         return f"Search failed: {e}"
-    return f"{len(_places)} place(s)" if _places else "No place found"
+    via = f", from {via}" if via else ""
+    return f"{len(_places)} place(s){via}" if _places else f"No place found{via}"
 
 
 def _on_place_query(self, context):
@@ -3290,6 +3293,13 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
                     row = b.row()
                     row.active = n_fp > 0 or st is None
                     row.prop(it, "dataset_footprints", text=f"Footprints ({n_fp})" if n_fp else "Footprints")
+                    if it.dataset_footprints and st is not None and st.get("backend") is not None and n_all:
+                        # why no outline shows: the set gives none, or only loaded datasets have an Empty to draw at
+                        n_with = sum(1 for r in TILESET_METADATA.datasets_of(st.get("url") or "") if r.get("footprint"))
+                        if not n_with:
+                            b.label(text="This set gives no footprints", icon="INFO")
+                        elif n_with > n_fp and not it.dataset_markers:
+                            b.label(text=f"{n_fp} of {n_with} outlines: tick the box below for all", icon="INFO")
                     act = getattr(bpy.context, "active_object", None)
                     if act is not None and act.get("ogc3dtiles_dataset") and act.parent is not None \
                             and st is not None and act.parent.name == st.get("root_obj"):
