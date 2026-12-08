@@ -186,15 +186,17 @@ BUILTIN_TILESETS = (
     {"name": "3dtiled open data, scans up to 20 km wide", "kind": "AGGREGATE", "url": "open",
      "agg_params": "nest=geodetic&max_km=20", "group": "3dtiled aggregate sets",
      "notes": "The open datasets up to 20 km wide: sites, monuments and city centres, without the national LiDAR"},
-    {"name": "3dtiled city photomeshes worldwide", "kind": "AGGREGATE", "url": "photomeshes-world",
+    {"name": "3dtiled photomeshes worldwide, under 50 km", "kind": "AGGREGATE", "url": "photomeshes-world-small",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
-     "notes": "Textured reality meshes of cities worldwide, from ArcGIS Online, city portals and "
-              "national servers; most are I3S layers the server streams as 3D Tiles. Many are not declared open "
+     "notes": "Textured reality meshes of sites and cities worldwide, each under 50 km on its longer side, from "
+              "ArcGIS Online, city portals and national servers; most are I3S layers the server streams as "
+              "3D Tiles. A mesh whose size the server does not know is here too. Many are not declared open "
               "data: check a dataset's licence before using it"},
-    {"name": "3dtiled city photomeshes worldwide, 3D Tiles only", "kind": "AGGREGATE", "url": "photomeshes-world",
-     "agg_params": "nest=geodetic&format=3dtiles", "group": "3dtiled aggregate sets", "content": "MESH",
-     "notes": "The city photomeshes worldwide that are 3D Tiles already: nothing is converted by the server on "
-              "the way. Many are not declared open data: check a dataset's licence before using it"},
+    {"name": "3dtiled photomeshes worldwide, 50 km and wider", "kind": "AGGREGATE", "url": "photomeshes-world-large",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "The textured reality meshes worldwide that are 50 km or more on their longer side: regions and "
+              "whole countries, the other half of the set above. Most are I3S layers the server streams as "
+              "3D Tiles. Many are not declared open data: check a dataset's licence before using it"},
     {"name": "3dtiled national and city photomeshes", "kind": "AGGREGATE", "url": "cities",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "

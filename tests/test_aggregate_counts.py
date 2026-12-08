@@ -143,5 +143,7 @@ def test_builtin_names_hold_no_count():
     assert "heritage-meshes" in sets and "openheritage3d" in sets
     # the user's choice, 2026-12-07: these public 3dtiled sets stay out of the built-in library
     assert not sets & {"aerometrex", "buildings-3d", "esri-3d", "flai", "funes"}
-    cut = next(e for e in library.BUILTIN_TILESETS if e["name"].endswith("3D Tiles only"))
-    assert cut["url"] == "photomeshes-world" and "format=3dtiles" in cut["agg_params"]
+    # the worldwide photomeshes come as 3dtiled's two halves by size (2026-12-08), not as the whole set
+    assert {"photomeshes-world-small", "photomeshes-world-large"} <= sets and "photomeshes-world" not in sets
+    halves = [e for e in library.BUILTIN_TILESETS if e["url"].startswith("photomeshes-world-")]
+    assert [e["agg_params"] for e in halves] == ["nest=geodetic"] * 2 and all("50 km" in e["name"] for e in halves)
