@@ -11,7 +11,8 @@ main branch and not in a release zip yet.
 - **Blender's Allow Online Access is honoured.** While *Preferences > System > Network > Allow Online
   Access* is off, the add-on reaches no server on the internet: **Start** refuses the entries that need one
   and names them, and place search, the library's dataset counts and the wheel download are not asked. The
-  first panel says so in red, with an **Allow** button for the same switch. Files on disk and servers on
+  first panel says so in red, with an **Allow Online Access** button that turns that Blender switch on (its
+  tooltip says so). Files on disk and servers on
   this computer still work. **If your tilesets stop starting after this update, that switch is off in your
   Blender:** turn it on. See [Installation](/guide/installation#allow-online-access).
 - **Markers for the datasets not loaded yet are on by default**, so a set's dots and footprints show from

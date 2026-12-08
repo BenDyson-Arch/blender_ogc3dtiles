@@ -9,7 +9,7 @@ description: "Stream a first tileset in five steps"
 3. For Cesium ion, paste your access token.
 4. Leave the origin mode on *Auto*: the first tileset centres the scene.
 5. Press **Start** and move around: tiles load as the camera moves, finer ones as you get closer. If Start
-   answers *Allow Online Access is off*, press **Allow** in the red line at the top of the panel
+   answers *Allow Online Access is off*, press **Allow Online Access** under the red line at the top of the panel
    ([why](/guide/installation#allow-online-access)).
 
 ## What to try next

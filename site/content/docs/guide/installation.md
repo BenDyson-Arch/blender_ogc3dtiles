@@ -50,8 +50,9 @@ Installed this way, the add-on is updated by installing a newer zip over it.
 Blender has one switch for every add-on that uses the internet: *Preferences > System > Network > Allow
 Online Access*. While it is off, the add-on asks no server on the internet: **Start** refuses the entries
 that need one and says which, *Search place* and the library's dataset counts are not asked, and the first
-panel shows *Online access is off: local files only* in red, with an **Allow** button that turns the same
-switch on. Tilesets on disk and servers on this computer (`localhost`) work either way. From a terminal,
+panel shows *Online access is off: local files only* in red, with an **Allow Online Access** button under
+it. The button turns that same Blender switch on, as its tooltip says; it is not a setting of the add-on,
+and you turn it off again in the preferences. Tilesets on disk and servers on this computer (`localhost`) work either way. From a terminal,
 `blender --online-mode` and `--offline-mode` set it for one session.
 
 ## Install the cesium-native backend

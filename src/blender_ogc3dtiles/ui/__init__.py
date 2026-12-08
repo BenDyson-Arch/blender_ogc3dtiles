@@ -1069,6 +1069,23 @@ class OGC3D_OT_TilesetRemove(Operator):
         return {"FINISHED"}
 
 
+class OGC3D_OT_AllowOnlineAccess(Operator):
+    """Turn on Preferences > System > Network > Allow Online Access: Blender's own switch for every add-on that uses the internet, not a setting of this add-on. Tilesets, overlays and place search on the internet need it. Turn it off again in the same place"""
+    bl_idname = "ogc3dtiles.allow_online_access"
+    bl_label = "Allow Online Access"
+
+    def execute(self, context):
+        import bpy as _bpy
+        context.preferences.system.use_online_access = True
+        if not _bpy.app.online_access:               # started with --offline-mode: the command line wins
+            self.report({"WARNING"}, "Blender was started with --offline-mode: online access stays off this session")
+            return {"CANCELLED"}
+        for area in context.screen.areas if context.screen else []:
+            area.tag_redraw()
+        self.report({"INFO"}, "Preferences > System > Network > Allow Online Access is now on")
+        return {"FINISHED"}
+
+
 class OGC3D_OT_StartStream(Operator):
     """Start streaming all enabled tilesets"""
     bl_idname = "ogc3dtiles.start_stream"
@@ -3221,10 +3238,10 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
 
         from .. import online
         if not online.allowed():
-            row = layout.row()
-            row.alert = True
-            row.label(text="Online access is off: local files only", icon="INTERNET_OFFLINE")
-            row.prop(context.preferences.system, "use_online_access", text="Allow", toggle=True)
+            col = layout.column(align=True)
+            col.alert = True
+            col.label(text="Online access is off: local files only", icon="INTERNET_OFFLINE")
+            col.operator("ogc3dtiles.allow_online_access", icon="INTERNET")
         ok, status = _cesium_status
         if not ok:              # the backend choice itself is in the add-on preferences
             col = layout.column(align=True)
@@ -4458,6 +4475,7 @@ _classes = [
     OGC3D_OT_ClipAdd,
     OGC3D_OT_ClipRemove,
     OGC3D_UL_ClipPolygons,
+    OGC3D_OT_AllowOnlineAccess,
     OGC3D_OT_StartStream,
     OGC3D_OT_StopStream,
     OGC3D_OT_OriginFromCursor,
