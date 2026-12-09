@@ -52,7 +52,7 @@ from ..tileset.backend import PythonBackend, make_backend, probe_cesium
 from ..tileset import budget
 from ..tileset.budget import cap_factor
 from ..tileset.native_backend import GLOBE_URL
-from .. import origin_change
+from .. import origin_change, tokens
 from ..tileset.origin import origin_lla, set_origin
 from ..tileset.traversal import (
     Tile,
@@ -188,7 +188,6 @@ def _enabled_items(props):
         it = empty if empty is not None else props.tilesets.add()
         it.name = _short_label(props.tileset_url)
         it.url = props.tileset_url.strip()
-        it.ion_token = props.cesium_ion_token
         it.max_sse = props.max_screen_space_error
         it.enabled = True
         idx = next(i for i, x in enumerate(props.tilesets) if x == it)
@@ -252,7 +251,6 @@ class OGC3D_OT_TilesetAdd(Operator):
             url = ""                    # already in the list: new, empty entry
         it = props.tilesets.add()
         it.url = url
-        it.ion_token = props.cesium_ion_token
         it.max_sse = props.max_screen_space_error
         it.name = _short_label(it.url) if it.url else f"tileset {len(props.tilesets)}"
         props.active_tileset = len(props.tilesets) - 1
@@ -291,7 +289,8 @@ def item_url(item, post: bool = False) -> str:
         return u or (f"aggregate:{value}" if value else "")   # not sent yet: Start sends it
     if kind == "ION":
         return f"ion://{item.ion_asset_id}" if item.ion_asset_id > 0 else ""
-    return resolve_url(item.url)
+    # a Google URL without its own key gets the preferences' one here, never in the entry's URL
+    return tokens.with_google_key(resolve_url(item.url))
 
 
 def stream_url(item, post: bool = False) -> str:
@@ -331,12 +330,13 @@ def _is_ion_url(url: str) -> bool:
 
 
 def item_token(item, props) -> str:
-    """The ion token, for ion entries only (older files kept ion ids in the
-    URL field): never sent as a header to other servers."""
+    """The ion token, for ion entries only (older files kept ion ids in the URL field): never sent
+    as a header to other servers. The entry's Token Override, else the preferences', else the one
+    an older version kept in the scene (tokens.ion_token)."""
     url = item_url(item)
     if not _is_ion_url(url):
         return ""
-    return item.ion_token.strip() or props.cesium_ion_token.strip()
+    return tokens.ion_token(item.ion_token, props.cesium_ion_token)
 
 
 def overlays_live_toggle(scene, item) -> None:
@@ -412,7 +412,8 @@ def _overlay_specs(item, only=None) -> list:
             from .. import scatter, water
             scatter.reset()                         # its scatter and water settings are keyed by this id
             water.reset()
-        specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url, "key": ov.key,
+        specs.append({"uid": ov.uid, "kind": ov.kind, "url": ov.url,
+                      "key": tokens.overlay_key(ov.kind, ov.key),
                       "layer": ov.layer, "style": ov.style, "matrix_set": ov.matrix_set,
                       "image_format": ov.image_format, "min_level": ov.min_level,
                       "max_level": ov.max_level,
@@ -1192,7 +1193,8 @@ def _start_item(scene, props, item) -> dict:
     """Create and start the stream for one list entry; registers it in
     ``_state`` (with ``error`` set when the start failed)."""
     from ..library import placeholder_error
-    failed = placeholder_error(item.url)             # a demo URL still waiting for the user's key: no request
+    # a demo URL still waiting for the user's key (none in the preferences either): no request
+    failed = placeholder_error(tokens.with_google_key(item.url))
     try:
         url = stream_url(item, post=True)
     except Exception as e:                           # noqa: BLE001
@@ -1216,8 +1218,8 @@ def _start_item(scene, props, item) -> dict:
             item.name = st["name"]
     except Exception as e:                           # noqa: BLE001
         import traceback
-        traceback.print_exc()
-        st["error"] = str(e)
+        print(tokens.redact(traceback.format_exc()))     # a URL in it may carry a key
+        st["error"] = tokens.friendly_error(str(e))
         st["backend"] = None
         _state["start_failed"][st["key"]] = time.monotonic()
     _state["streams"][st["key"]] = st
@@ -2460,7 +2462,7 @@ def _tick_python(scene, props, st, now) -> bool:
         if res.error:
             tile.state = TileState.FAILED
             st["failed_at"][key] = now
-            print(f"[3DTiles] {res.error}: {res.url}")
+            print(f"[3DTiles] {res.error}: {tokens.redact(res.url)}")
             changed = True
             continue
         if res.kind == "json":
@@ -2827,7 +2829,7 @@ def _put_tiles_back(scene, props, st) -> bool:
     holders = set()
     for key, rec in list(st["tiles"].items()):
         o = objs.get(rec.holder)
-        if o is None or _io.POOL_PROP in o or o.get("tile_url", key) != key:
+        if o is None or _io.POOL_PROP in o or o.get("tile_url", key) != tokens.redact_url(key):
             rt = rts.get(key)
             if rt is None:
                 return False
@@ -3541,20 +3543,20 @@ def _draw_properties(b, it, st) -> None:
         elif not value:
             b.label(text="A set name (opendata), or a manifest file", icon="INFO")
     elif it.kind == "ION":
-        b.prop(it, "ion_asset_id", text="Asset id")
-        b.prop(it, "ion_token", text="Ion Token")
-        b.operator("ogc3dtiles.library_save", icon="BOOKMARKS")
+        row = b.row(align=True)
+        row.prop(it, "ion_asset_id", text="Asset id")
+        row.operator("ogc3dtiles.library_save", text="", icon="BOOKMARKS")
     else:
         row = b.row(align=True)
         row.prop(it, "url", text="URL")
         row.operator("ogc3dtiles.tileset_browse", text="", icon="FILEBROWSER")
         row.operator("ogc3dtiles.library_save", text="", icon="BOOKMARKS")
-        if _is_ion_url(it.url.strip()):          # entries from older versions
-            b.prop(it, "ion_token", text="Ion Token")
         if it.kind == "TERRAIN":
             b.label(text="layer.json URL. Worldwide: Enter Coordinates", icon="WORLD")
     from .extras import draw_entry_tools
     draw_entry_tools(b, it)
+    from .tokens_ui import draw_entry_token
+    draw_entry_token(b, it, bpy.context.scene.ogc3dtiles, _fold_label)
     row = b.row(align=True)
     row.prop(it, "use_own_sse", text="")
     sub = row.row(align=True)
@@ -3650,8 +3652,6 @@ def _draw_overlays(b, it, st) -> None:
             ob.prop(ov, "line_width", text="Line width")
         if ov.kind == "ION":
             ob.prop(ov, "url", text="Asset id")
-        if ov.kind in ("ION", "BING", "GOOGLE"):
-            ob.prop(ov, "key", text="Key / token")
         if ov.kind in ("WMTS", "WMS", "BING", "GOOGLE"):
             ob.prop(ov, "layer", text={"WMTS": "Layer", "WMS": "Layers", "BING": "Style",
                                        "GOOGLE": "Map type"}[ov.kind])
@@ -3665,6 +3665,8 @@ def _draw_overlays(b, it, st) -> None:
             r.prop(ov, "min_level", text="Min level")
             r.prop(ov, "max_level", text="Max level")
         ob.prop(ov, "alpha", text="Opacity", slider=True)
+        from .tokens_ui import draw_overlay_token
+        draw_overlay_token(ob, ov)                   # ion, Bing, Google: the token, Token Override
         # ov.water (a water surface where the overlay shows) works but has no control here yet: see water.py
         from ..io import addon_pref
         if addon_pref("beta_scatter", False):      # beta: Scatter on colours
@@ -4586,8 +4588,9 @@ def register():
         bpy.utils.register_class(cls)
     from . import extras
     extras.register()
-    from . import origin_panel
+    from . import origin_panel, tokens_ui
     origin_panel.register()
+    tokens_ui.register()
     bpy.types.WindowManager.ogc3d_lod_cache_open = bpy.props.BoolProperty(
         name="Cache", default=False, options={"SKIP_SAVE"},
         description="Open the Cache section (it opens by itself when the cesium-native cache is too small)")
@@ -4639,7 +4642,8 @@ def unregister():
                 dm.shutdown()
             except Exception:
                 pass
-    from . import origin_panel
+    from . import origin_panel, tokens_ui
+    tokens_ui.unregister()
     origin_panel.unregister()
     from . import extras
     extras.unregister()

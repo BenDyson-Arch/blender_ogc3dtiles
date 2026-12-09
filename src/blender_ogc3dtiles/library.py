@@ -179,8 +179,9 @@ BUILTIN_TILESETS = (
     {"name": "Google Photorealistic 3D Tiles (your key)", "kind": "TILESET",
      "url": "https://tile.googleapis.com/v1/3dtiles/root.json?key=" + API_KEY_PLACEHOLDER, "group": _DEMO,
      "content": "MESH",
-     "notes": "Google's photorealistic mesh of the world. Needs your own Map Tiles API key: replace YOUR_API_KEY in "
-              "the URL with it (Google Cloud console, Map Tiles API enabled). Not open data: Google's terms apply, "
+     "notes": "Google's photorealistic mesh of the world. Needs your own Map Tiles API key (Google "
+              "Cloud console, Map Tiles API enabled): set it in Preferences > Tokens and Keys, or "
+              "replace YOUR_API_KEY in the URL with it. Not open data: Google's terms apply, "
               "including the on-screen attribution. https://developers.google.com/maps/documentation/tile/policies"},
     {"name": "3dtiled open data, city meshes", "kind": "AGGREGATE", "url": "opendata",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
@@ -404,7 +405,7 @@ def entry_from_item(item) -> dict:
 def placeholder_error(url: str) -> str:
     """The message Start reports for a URL that still holds the API key placeholder, else ""."""
     if API_KEY_PLACEHOLDER in (url or ""):
-        return f"Replace {API_KEY_PLACEHOLDER} in the URL with your Map Tiles API key"
+        return "No Google key: Preferences > Tokens and Keys"
     return ""
 
 

@@ -25,7 +25,7 @@ do. It needs the cesium-native backend.
 | IGN orthophotos, France (WMTS or WMS) | none |
 | Natural Earth II (TMS), Cesium's low-resolution world, levels 0 to 2 | none |
 | Venice 1729, Allmaps (XYZ), the map of the Image Plane below | none |
-| Google Map Tiles, Bing Maps | yours, kept in a [library file](/features/libraries-and-local-files) |
+| Google Map Tiles, Bing Maps | yours, in [Preferences > Tokens and Keys](/guide/installation#tokens-and-keys), or the overlay's own *Token Override* |
 
 Your own sources: a URL template with `{z}/{x}/{y}`, TMS, WMTS, WMS, a Cesium ion imagery asset, Bing
 Maps, Google Map Tiles. A template pasted from a browser, with `%7Bz%7D` for `{z}`, works as it is. A

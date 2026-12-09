@@ -34,6 +34,7 @@ from typing import Dict, List, Optional, Tuple
 import bpy
 
 from ..node_writes import differs, put
+from ..tokens import redact_url
 from ..tileset.origin import origin_lla
 from ..tileset.traversal import Tile, TileState, mat_mul, mat_translation
 
@@ -629,7 +630,7 @@ def import_glb_file(path: str, key: str, scene: bpy.types.Scene, root: bpy.types
             return None
         holder = bpy.data.objects.new(_short_name(key), None)
         holder.empty_display_size = 0.1
-        holder["tile_url"] = key
+        holder["tile_url"] = redact_url(key)     # saved in the .blend: no key or token
         coll.objects.link(holder)
         holder.parent = root
         holder.matrix_parent_inverse = Matrix.Identity(4)
@@ -1319,7 +1320,7 @@ def build_voxel_lookup(payload: dict, key: str, scene: bpy.types.Scene,
     sync_metadata(scene)
     voxel_lookup.add_tile(payload, key, matrix_rows, scene)
     obj = bpy.data.objects.new(_short_name(key), None)
-    obj["tile_url"] = key
+    obj["tile_url"] = redact_url(key)        # saved in the .blend: no key or token
     coll.objects.link(obj)
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
@@ -1381,7 +1382,7 @@ def build_voxel_volume(payload: dict, key: str, scene: bpy.types.Scene,
     vol.filepath = path
     vol.materials.append(voxel_volume_material(scene))
     obj = bpy.data.objects.new(_short_name(key), vol)
-    obj["tile_url"] = key
+    obj["tile_url"] = redact_url(key)        # saved in the .blend: no key or token
     coll.objects.link(obj)
     obj.parent = root
     obj.matrix_parent_inverse = Matrix.Identity(4)
@@ -2284,7 +2285,7 @@ def build_tile_from_payload(payload: dict, key: str, scene: bpy.types.Scene,
         obj = bpy.data.objects.new(_short_name(key), me)
         REBUILD_DUE[0] = True
     lap("object: new, or renamed")
-    obj["tile_url"] = key
+    obj["tile_url"] = redact_url(key)        # saved in the .blend: no key or token
     obj[SINGLE_PROP] = True
     lap("object: tile_url, single")
     feats = payload.get("features") or payload.get("instance_features")

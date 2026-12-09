@@ -6,7 +6,8 @@ description: "Stream a first tileset in five steps"
 1. Open the sidebar of the 3D viewport (**N**) and pick the **3D Tiles** tab.
 2. Press **+** to add a tileset entry and paste a `tileset.json` URL: a Cesium ion asset, Google
    Photorealistic 3D Tiles, a local file, a share link.
-3. For Cesium ion, paste your access token.
+3. For Cesium ion or Google, put your token or key once in *Preferences > Add-ons > OGC 3D Tiles > Tokens
+   and Keys* ([details](/guide/installation#tokens-and-keys)).
 4. Leave the origin mode on *Auto*: the first tileset centres the scene.
 5. Press **Start** and move around: tiles load as the camera moves, finer ones as you get closer. If Start
    answers *Allow Online Access is off*, press **Allow Online Access** under the red line at the top of the panel

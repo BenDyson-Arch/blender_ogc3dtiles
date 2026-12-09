@@ -55,6 +55,28 @@ it. The button turns that same Blender switch on, as its tooltip says; it is not
 and you turn it off again in the preferences. Tilesets on disk and servers on this computer (`localhost`) work either way. From a terminal,
 `blender --online-mode` and `--offline-mode` set it for one session.
 
+## Tokens and keys
+
+A Cesium ion token, a Google Map Tiles API key and a Bing Maps key go in *Preferences > Add-ons > OGC 3D
+Tiles > Tokens and Keys*, once for every file. They are kept with Blender's preferences, not in the .blend:
+a file you send carries none.
+
+- **Cesium ion Token**: every Cesium ion entry and ion imagery overlay uses it.
+- **Google Map Tiles API Key**: a Google Photorealistic 3D Tiles URL (`tile.googleapis.com`) with no `key=`,
+  an empty one or `key=YOUR_API_KEY` gets it when it is requested. The entry's URL stays as it is, and the
+  key is masked (`key=***`) in the messages the add-on prints and shows and in the `tile_url` kept on tile
+  objects. Google raster overlays use it too.
+- **Bing Maps Key**: Bing Maps raster overlays.
+
+An entry or an overlay can still have its own, in its folded **Token Override**, saved in the .blend; it wins
+over the preferences. A `key=` in a Google URL counts as its override.
+
+Files of older versions kept the ion token in the scene. It is still used while the preferences have none,
+and the entry says *Token: this file's (older version)* with **Copy to Preferences**. Once the preferences hold
+the same token, **Remove from File** takes it out of the .blend. The same two buttons are offered for a Token
+Override and for the key in a Google URL. Nothing is copied or removed until you click; the preferences'
+own box offers the same copy for the open file.
+
 ## Install the cesium-native backend
 
 The add-on works at once with its pure Python backend, which streams mesh tilesets. The cesium-native

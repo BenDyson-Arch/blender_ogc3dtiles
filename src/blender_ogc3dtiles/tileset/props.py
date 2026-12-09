@@ -529,8 +529,11 @@ class OverlayItem(PropertyGroup):
     kind: EnumProperty(name="Type", items=OVERLAY_KINDS, default="URL", update=_on_overlay_edit)
     url: StringProperty(name="URL", description="Service URL / template / TMS root / WMTS "
                         "or WMS endpoint; ion asset id for Cesium ion", default="", update=_on_overlay_edit)
-    key: StringProperty(name="Key / token", description="API key or access token",
+    key: StringProperty(name="Token Override",
+                        description="This overlay's own API key or access token, saved in the "
+                                    ".blend. Empty: the one of Preferences > Tokens and Keys",
                         subtype='PASSWORD', default="", update=_on_overlay_edit)
+    show_token: BoolProperty(name="Show", description="Unfold the Token Override", default=False)
     layer: StringProperty(name="Layer", description="WMTS layer / WMS layers / Bing style "
                           "(Aerial, AerialWithLabels, Road) / Google map type (satellite, roadmap)",
                           default="", update=_on_overlay_edit)
@@ -805,8 +808,12 @@ class TilesetItem(PropertyGroup):
     url: StringProperty(name="Tileset URL", description="tileset.json URL or local path", default="",
                         update=_on_item_url)
     ion_asset_id: IntProperty(name="Asset id", description="Cesium ion asset id", default=0, min=0)
-    ion_token: StringProperty(name="Ion Token", description="Cesium ion access token (only sent "
-                              "to Cesium ion)", subtype='PASSWORD', default="")
+    ion_token: StringProperty(name="Token Override",
+                              description="This entry's own Cesium ion token, saved in the "
+                                          ".blend (only sent to Cesium ion). Empty: the one of "
+                                          "Preferences > Tokens and Keys",
+                              subtype='PASSWORD', default="")
+    show_token: BoolProperty(name="Show", description="Unfold the Token Override", default=False)
     use_overlays: BoolProperty(
         name="Raster overlays",
         description="Drape raster imagery on this entry (cesium-native backend). Live",
@@ -990,8 +997,9 @@ class TilesSceneProps(PropertyGroup):
     )
 
     cesium_ion_token: StringProperty(
-        name="Cesium Ion Token",
-        description="API token for Cesium Ion assets (leave blank for open tilesets)",
+        name="Cesium ion Token (this file)",
+        description="A Cesium ion token older versions kept in the .blend. Used while "
+                    "Preferences > Tokens and Keys has none; Copy to Preferences moves it there",
         subtype='PASSWORD',
         default="",
     )

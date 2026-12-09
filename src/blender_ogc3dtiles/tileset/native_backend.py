@@ -37,6 +37,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..tokens import redact as _redact
 from . import asset_fixes
 
 _YUP_TO_ZUP = np.array([[1, 0, 0, 0],
@@ -399,7 +400,7 @@ class _GlbPreparer:
             # transposed above into row-major with translation in column 3
             return ReadyTile(key, path, list(png_files.values()), T, n_prims, rtc, up_axis)
         except Exception as exc:  # never let an exception cross into C++
-            print("[3DTiles/native] prepare failed for %s: %r" % (url, exc))
+            print(f"[3DTiles/native] prepare failed for {_redact(url)}: {exc!r}")
             return None
 
     def _direct_mesh(self, cs, model, url, key, T, up_axis):
@@ -416,7 +417,7 @@ class _GlbPreparer:
                                                        topology=not globe, textures=False)
         except Exception as exc:          # noqa: BLE001
             payload = None
-            print("[3DTiles/native] direct mesh failed for %s, using GLB: %r" % (url, exc))
+            print(f"[3DTiles/native] direct mesh failed for {_redact(url)}, using GLB: {exc!r}")
         if payload is None:
             return None
         wait_for_main()
@@ -493,13 +494,13 @@ class _GlbPreparer:
         except Exception as exc:              # noqa: BLE001
             if not self._owner._dataset_warned:
                 self._owner._dataset_warned = True
-                print("[3DTiles/native] dataset of %s: %r" % (load_result.key, exc))
+                print(f"[3DTiles/native] dataset of {_redact(load_result.key)}: {exc!r}")
         try:                                  # adaptive point size: its box, and its ADD-refined parent
             self._note_links(tile, load_result.key)
         except Exception as exc:              # noqa: BLE001
             if not self._owner._links_warned:
                 self._owner._links_warned = True
-                print("[3DTiles/native] parent of %s: %r" % (load_result.key, exc))
+                print(f"[3DTiles/native] parent of {_redact(load_result.key)}: {exc!r}")
         try:                                  # where the tile sits in the hierarchy
             level, up = 0, tile.parent
             while up is not None and level < 64:
@@ -507,14 +508,15 @@ class _GlbPreparer:
             from .feature_meta import tile_values
             self._owner.tile_info[load_result.key] = tile_values(level, tile.geometric_error)
         except Exception as exc:              # noqa: BLE001
-            print("[3DTiles/native] tile level of %s: %r" % (load_result.key, exc))
+            print(f"[3DTiles/native] tile level of {_redact(load_result.key)}: {exc!r}")
         cb = self._owner.on_main_thread_ready
         if cb is not None:
             try:
                 if cb(load_result):
                     return load_result
             except Exception as exc:          # noqa: BLE001
-                print("[3DTiles/native] main-thread build failed for %s: %r" % (load_result.key, exc))
+                print(f"[3DTiles/native] main-thread build failed for {_redact(load_result.key)}: "
+                      f"{exc!r}")
         with self._owner._lock:
             self._owner._ready.append(load_result)
         return load_result
@@ -1237,7 +1239,8 @@ class CesiumNativeBackend:
             opts.request_headers = list(options["request_headers"].items())
 
         def _on_error(details):
-            self.last_error = "%s: %s" % (details.status_code, details.message)
+            # its message names the URL, ion's with its access_token, Google's with its key
+            self.last_error = _redact(f"{details.status_code}: {details.message}")
             print("[3DTiles/native] load error " + self.last_error)
             ts = self._tileset
             if ts is None or ts.root_tile is None:

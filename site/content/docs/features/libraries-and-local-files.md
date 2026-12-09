@@ -64,8 +64,9 @@ and the open-data and photomesh [3dtiled aggregate sets](/features/several-tiles
 One public tileset of each kind the add-on streams, under *Demo samples* in the picker. None needs a key or
 a token, and each is published under a licence that allows reuse with attribution: the credit to give is in
 the entry's notes, with a link to the licence. The one exception is Google's, last in the list: its URL ends
-in `key=YOUR_API_KEY`, to replace with your own Map Tiles API key. Until you do, Start stops with *Replace
-YOUR_API_KEY in the URL with your Map Tiles API key* and sends no request.
+in `key=YOUR_API_KEY`: put your own Map Tiles API key in *Preferences > Tokens and Keys* (it is added when
+the tiles are requested, the URL keeps `YOUR_API_KEY`), or replace `YOUR_API_KEY` in the URL. Until one of
+them holds a key, Start stops with *No Google key: Preferences > Tokens and Keys* and sends no request.
 
 | Name | Type | Publisher | Licence |
 | --- | --- | --- | --- |

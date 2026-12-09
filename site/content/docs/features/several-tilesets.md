@@ -11,7 +11,7 @@ same camera: a drone scan inside the city model around it, a point cloud over a 
 | Type | Source |
 |---|---|
 | **3D Tiles** | A `tileset.json` URL, or a local path. |
-| **Cesium ion** | An asset id and your access token. The token is only sent to Cesium ion. |
+| **Cesium ion** | An asset id. The token is the one of [Preferences > Tokens and Keys](/guide/installation#tokens-and-keys), or the entry's own *Token Override*; it is only sent to Cesium ion. |
 | **WGS84 globe** | A bare globe to drape imagery on. Its *Raster overlays* box is ticked for you. |
 | **Quantized-mesh terrain** | The `layer.json` URL of a terrain server. For Cesium World Terrain, use a Cesium ion entry. |
 | **3dtiled aggregate** | Many datasets as one [tileset of tilesets](#a-3dtiled-aggregate-set), built by a 3dtiled server from a set name or a manifest file. |

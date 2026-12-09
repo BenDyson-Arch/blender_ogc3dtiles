@@ -121,6 +121,25 @@ class OGC3DTilesPreferences(AddonPreferences):
                     "downloaded and pip-installed into Blender's Python",
         default="jo-chemla/cesium-native-python",
     )
+    # ── Tokens and keys: every file, never in a .blend (tokens.py) ─────────────
+    default_ion_token: StringProperty(
+        name="Cesium ion Token",
+        description="Used by every Cesium ion entry and overlay without a Token Override of its "
+                    "own. Kept in Blender's preferences, not in the .blend: a file you share "
+                    "carries no token",
+        subtype="PASSWORD", default="", update=_save_prefs)
+    google_maps_key: StringProperty(
+        name="Google Map Tiles API Key",
+        description="Put in the key= of a Google Photorealistic 3D Tiles URL "
+                    "(tile.googleapis.com) that has none, or YOUR_API_KEY, when it is requested "
+                    "(the entry's URL is not changed), and used by Google raster overlays without "
+                    "a Token Override. Kept in Blender's preferences, not in the .blend",
+        subtype="PASSWORD", default="", update=_save_prefs)
+    bing_maps_key: StringProperty(
+        name="Bing Maps Key",
+        description="Used by Bing Maps raster overlays without a Token Override. Kept in Blender's "
+                    "preferences, not in the .blend",
+        subtype="PASSWORD", default="", update=_save_prefs)
     # ── Place search (Scene Origin > Search place) ────────────────────────────
     photon_url: StringProperty(
         name="Photon geocoder",
@@ -315,6 +334,25 @@ class OGC3DTilesPreferences(AddonPreferences):
         else:
             sub.label(text="Python-only build: the cesium-native wheel is downloaded from GitHub "
                            "(jo-chemla/cesium-native-python)", icon="URL")
+
+        # ── Tokens and keys ───────────────────────────────────────────────────
+        boxt = layout.box()
+        boxt.label(text="Tokens and Keys", icon="KEY_HLT")
+        col = boxt.column()
+        col.prop(self, "default_ion_token")
+        col.prop(self, "google_maps_key")
+        col.prop(self, "bing_maps_key")
+        props = getattr(getattr(context, "scene", None), "ogc3dtiles", None)
+        legacy = (getattr(props, "cesium_ion_token", "") or "").strip()
+        if legacy and legacy != (self.default_ion_token or "").strip():
+            row = boxt.row()                         # older versions kept the token in the .blend
+            row.label(text="The open file holds a Cesium ion token", icon="INFO")
+            op = row.operator("ogc3dtiles.token_to_prefs", text="Copy to Preferences")
+            op.source = "SCENE_ION"
+        sub = boxt.row()
+        sub.active = False
+        sub.label(text="Each tileset and overlay can override them "
+                       "(Token Override, saved in the .blend)")
 
         # ── Cache / library ───────────────────────────────────────────────────
         boxc = layout.box()

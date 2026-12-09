@@ -685,7 +685,8 @@ class OGC3D_OT_TilesetCopy(Operator):
                     url, dest, extent=extent, min_geometric_error=min_ge, ion_token=ion_token,
                     progress=progress, cancel=lambda: _export["cancel"])
             except Exception as exc:                 # noqa: BLE001
-                _export["error"] = str(exc) or exc.__class__.__name__
+                from .. import tokens
+                _export["error"] = tokens.redact(str(exc), (ion_token,)) or exc.__class__.__name__
 
         _export["thread"] = threading.Thread(target=run, name="ogc3d-export", daemon=True)
         _export["thread"].start()
