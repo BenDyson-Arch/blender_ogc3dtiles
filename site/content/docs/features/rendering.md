@@ -63,6 +63,28 @@ command-line render). *Wait for tiles in Blender renders* in the Render panel tu
 With a render border (Ctrl+B in a camera view), a stream that follows a camera loads only the tiles of
 the part that renders.
 
+### Lens shift
+
+A camera's *Shift X* and *Shift Y* move its frame off the optical axis, as a shift lens does to keep
+verticals straight. The stream loads the tiles of the shifted frame, for perspective and orthographic
+cameras. Checked on 9 December 2026 on a photomesh seen
+straight down from 500 m with a 35 mm lens at 1920 x 1080, by casting 576 rays through the frame:
+
+| Camera | Frame covered by tiles before | Now |
+|---|---|---|
+| No shift | 100 % | 100 % |
+| Shift X 0.5 (half a frame) | 63 % | 100 % |
+| Shift Y -0.28 (half a frame down) | 58 % | 100 % |
+| Shift X -0.35, Shift Y 0.2 | 77 % | 100 % |
+| Orthographic, Shift X 0.5 | 53 % | 100 % |
+
+The tiles hit are as fine in every case (105 m wide, median). Once the tiles of the first frame were in,
+the view was complete 16 s after a half-frame shift on X, 4.5 s on Y and 22 s for the diagonal one, without
+a window, and each half-size EEVEE frame, rendered from a script without a window, took 3 to 5 s and came
+out whole. Panoramic cameras have no shift. The same code reads the viewport's own projection, so a camera
+view you panned in the 3D view should load its frame too; that, an F12 render in a window and the Python
+backend were not checked.
+
 Tips:
 
 - For *Settle s*, take the time the viewport usually needs to stop changing after you jump the camera,

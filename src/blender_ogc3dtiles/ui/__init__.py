@@ -2961,7 +2961,7 @@ def _select(scene, props, st, now, backend, apply: bool, changed: bool = False) 
                                   view.viewport_width, view.viewport_height,
                                   view.fov_x, view.fov_y, dt=now - st["last_sel_t"],
                                   ortho=view.ortho_extents, faces=view.faces, offsets=offsets,
-                                  extra=view.extra, hidden=hidden)
+                                  extra=view.extra, hidden=hidden, shift=view.shift)
         if apply:
             changed_here = _apply_visibility(st, set(res.to_render), set(), now)
             _octree_links(st, backend)

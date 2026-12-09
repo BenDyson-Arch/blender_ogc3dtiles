@@ -8,11 +8,27 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **A camera's lens shift is followed.** A stream that follows a camera loaded the tiles of the frame around
+  the optical axis, whatever *Shift X* and *Shift Y* said: with a shift of half a frame, a third of the
+  render had no tiles (63 % of the frame covered on a photomesh seen from 500 m; 58 % with the shift on Y;
+  53 % with an orthographic camera). The frame is now the shifted one, for perspective and orthographic
+  cameras: 100 % covered in the same four cases. Changing the
+  shift now also makes the stream select again. See [Rendering](/features/rendering#lens-shift).
+- **Library: *3D Tiles only* now streams each mesh from its producer's own server.** *3dtiled photomeshes
+  worldwide, 3D Tiles only* asks the 3dtiled server for `direct=1`, its new parameter: the server gives the
+  list of datasets, and every tileset and tile is fetched at the producer's address, with no proxy, repair
+  or conversion in between (195 meshes on 74 hosts on 9 December 2026; before, 93 of the 195 came through
+  the server's proxy). Left out: the other formats, the old tilesets with glTF 1.0 tiles, and four hosts that
+  want a key or a referrer. Since nothing is repaired, the server's own check of the tilesets says 27 of
+  them refine from much farther than they should, and one, Basel 3D-Luftbild 2026, only shows from very
+  close. Streamed that way over Bochum, all 134 tiles came from the producer's host.
+- **Measured: a heavier point cloud, no slowdown and no leak** (837 tiles, 19.8 million points, 14 minutes,
+  9 December 2026). See [Performance](/dev/performance#measured-a-heavier-point-cloud).
 - **Measured: no slowdown and no memory leak over 14 minutes on six kinds of tilesets** (Google 3D Tiles
   over Rome and panning over Paris, a photomesh, a 3dtiled aggregate set, splats, a point cloud), on
   8 December 2026. The slow viewport of that morning's walk was the machine's state: the same walk redraws
-  five to six times as often with the video memory free and a fast network. Not covered: a heavy point
-  cloud, a walk across many datasets, a full video memory. Two Google runs loaded no tile and were run
+  five to six times as often with the video memory free and a fast network. Not covered: a walk across many
+  datasets, a full video memory. Two Google runs loaded no tile and were run
   again; the cause is not known. See [Performance](/dev/performance#measured-six-walks-of-14-minutes).
 - **Blender's Allow Online Access is honoured.** While *Preferences > System > Network > Allow Online
   Access* is off, the add-on reaches no server on the internet: **Start** refuses the entries that need one
@@ -45,11 +61,9 @@ main branch and not in a release zip yet.
   Which change removed it is not known, and the first measurement's script is lost, so the two counts do not
   compare. Other kinds of tilesets were not measured: see
   [Performance](/dev/performance#not-explained-yet).
-- **Library: the *3D Tiles only* cut of the worldwide photomeshes is back as its own entry.** *3dtiled
-  photomeshes worldwide, 3D Tiles only* is the whole `photomeshes-world` set with `format=3dtiles&upgrade=0`: the
-  meshes of every size that are 3D Tiles the add-on loads as they are, with nothing converted by the server on
-  the way. The server's new `upgrade=0` leaves out the old tilesets with glTF 1.0 tiles, which it would
-  convert (184 of 1,421 on 8 December 2026; 222 with them).
+- **Library: the *3D Tiles only* cut of the worldwide photomeshes is back as its own entry**, first as
+  `photomeshes-world` with `format=3dtiles&upgrade=0` on 8 December 2026 (the 3D Tiles, without the old ones
+  with glTF 1.0 tiles the server converts), then with `direct=1` the day after: see above.
 - **Library: the worldwide photomeshes in two halves by size.** The 3dtiled server now splits its
   `photomeshes-world` set at 50 km, as terrain viewers do. *3dtiled photomeshes worldwide, under 50 km*
   (`photomeshes-world-small`, 1,404 meshes on 8 December 2026) and *3dtiled photomeshes worldwide, 50 km and

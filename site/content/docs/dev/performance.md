@@ -2431,7 +2431,7 @@ run.
 Not shown by these runs:
 
 - The point cloud walk is too light to conclude from: 18 tiles, 1.5 GB. A point cloud of hundreds of tiles
-  needs its own run.
+  got its own run the next morning: see [below](#measured-a-heavier-point-cloud).
 - One dataset per kind, 14 minutes each. A walk across many datasets of an aggregate set, opening one after
   the other, was not done: this one stayed over one city.
 - With the video memory nearly full at the start (the morning's state), none of the five other kinds was
@@ -2441,3 +2441,29 @@ Not shown by these runs:
   the reruns after them loaded normally, and the four other walks in between were fine. No error was kept:
   the console output was not saved. The numbers above are the reruns. The script now records the backend's
   last error, so a repeat would say why.
+
+  What a test on 9 December adds: when the first request of a tileset fails (tried with a key Google
+  refuses, which answers 400), the add-on shows exactly this. The error goes to the console only, the panel
+  keeps *Connecting…* or *Streaming…*, the error count stays at 0, and the stream waits for good. So the two
+  empty runs fit a first request to Google that failed or never answered; why it would have, twice in one
+  evening and not in the runs around them, is still not known. Google's answers kept in the HTTP cache do not
+  explain it: the root tileset is not kept past its request. **Not done:** showing that error in the panel.
+
+### Measured: a heavier point cloud
+
+The morning of 9 December 2026, the same script and laptop, add-on code as the evening before, one window in
+front, session unlocked, no other Blender, 0.2 GB of video memory taken before the start. The network was
+not measured that morning. A colour aerial point cloud of a city district as 3D Tiles (Tokyo Chiyoda), the
+view at 2,070, 690 and 210 m, 40 s each, for 14 minutes.
+
+| | First third | Middle third | Last third |
+|---|---|---|---|
+| Redraws per 30 s, median (lowest to highest), 600 the most | 550 (346 to 780) | 562 (518 to 596) | 539 (525 to 594) |
+
+- 837 tile objects and 19.8 million points from minute 2 to the end.
+- Memory (working set): 3.8 to 4.0 GB from minute 2, 3.90 to 3.94 GB in the last two minutes. It repeats
+  round after round, as does the video memory (2.9 to 3.4 GB for the whole GPU).
+- No slowdown and no leak in 14 minutes.
+- **What this run does not exercise:** the same 837 tiles stayed loaded at the three distances, so it
+  measures drawing a loaded cloud, not loading and unloading one. A cloud too large to hold at once was not
+  walked.

@@ -1047,6 +1047,23 @@ NETWORK_THREADS = 0   # > 0: requests on that many threads of their own (asset_f
 _LOCK_HANDLE = []     # keeps the cache lock file open for the process lifetime
 
 
+SHIFT_NEAR = 100.0      # the near plane cesium-native's own perspective ViewState uses
+
+
+def shift_extents(hfov, vfov, sx, sy, near=1.0):
+    """(left, right, bottom, top) at ``near`` of a perspective frame of ``hfov`` x ``vfov`` radians moved by
+    (``sx``, ``sy``) half frames off the optical axis (Blender's window_matrix[0][2], [1][2])."""
+    tx, ty = math.tan(float(hfov) / 2.0) * near, math.tan(float(vfov) / 2.0) * near
+    return ((sx - 1.0) * tx, (sx + 1.0) * tx, (sy - 1.0) * ty, (sy + 1.0) * ty)
+
+
+def shifted_projection(cs, hfov, vfov, sx, sy):
+    """cesium-native's projection matrix of that off-centre frame (the extents are those at the near plane;
+    the far plane is at infinity, as in its symmetric ViewState, so the screen-space error is the same)."""
+    return cs.geometry.Transforms.create_perspective_matrix_from_extents(
+        *shift_extents(hfov, vfov, sx, sy, SHIFT_NEAR), SHIFT_NEAR, float("inf"))
+
+
 def _cache_db_path(cache_dir):
     """One sqlite file per *process*: cesium-native's SqliteCache has no busy
     timeout, so a second Blender on the same file logs 'database is locked'
@@ -1329,8 +1346,10 @@ class CesiumNativeBackend:
 
     def update_view(self, position_ecef, direction_ecef, up_ecef,
                     viewport_w, viewport_h, hfov, vfov, dt=0.0, ortho=None, faces=None, offsets=None,
-                    extra=None, hidden=()):
-        """``ortho`` = (half_width, half_height) of an orthographic frame in
+                    extra=None, hidden=(), shift=None):
+        """``shift`` = (x, y), the frame moved off the optical axis in half frames (a lens shift; ViewState.shift):
+        the view is then an off-centre frustum, so the tiles selected are those of the shifted frame.
+        ``ortho`` = (half_width, half_height) of an orthographic frame in
         metres, centred on ``position_ecef``: the binding's orthographic
         ViewState then culls with the four side planes and uses
         SSE = error * viewport_h / frame_height, independent of distance.
@@ -1353,13 +1372,14 @@ class CesiumNativeBackend:
         if fog != self._fog:
             self._tileset.options.enable_fog_culling = fog
             self._fog = fog
-        specs = [(position_ecef, direction_ecef, up_ecef, viewport_w, viewport_h, hfov, vfov, ortho, faces)]
+        specs = [(position_ecef, direction_ecef, up_ecef, viewport_w, viewport_h, hfov, vfov, ortho, faces, shift)]
         for v in extra or ():
             specs.append((v.position, v.direction, v.up, v.viewport_width, v.viewport_height, v.fov_x, v.fov_y,
-                          v.ortho_extents, v.faces))
+                          v.ortho_extents, v.faces, getattr(v, "shift", None)))
 
         def spec_views(spec, M=None):
-            pos, d0, u0, w, h, hf, vf, orth, fcs = spec
+            pos, d0, u0, w, h, hf, vf, orth, fcs, shf = spec
+            sx, sy = (float(shf[0]), float(shf[1])) if shf else (0.0, 0.0)
             pos = np.asarray(pos, np.float64)
             vp = np.asarray([w, h], np.float64)
             R = M[:3, :3] if M is not None else None
@@ -1375,9 +1395,13 @@ class CesiumNativeBackend:
                     out.append(sel.ViewState(pos, d, u, vp, math.pi / 2.0, math.pi / 2.0))
                 elif orth is not None:
                     hw, hh = float(orth[0]), float(orth[1])
-                    out.append(sel.ViewState(pos, d, u, vp, -hw, hw, -hh, hh))
+                    out.append(sel.ViewState(pos, d, u, vp, (-1.0 - sx) * hw, (1.0 - sx) * hw,
+                                             (-1.0 - sy) * hh, (1.0 - sy) * hh))
                 else:
-                    out.append(sel.ViewState(pos, d, u, vp, float(hf), float(vf)))
+                    v = sel.ViewState(pos, d, u, vp, float(hf), float(vf))
+                    if sx or sy:
+                        v = sel.ViewState(v.view_matrix, shifted_projection(self._cs, hf, vf, sx, sy), vp)
+                    out.append(v)
             return out
 
         views = [v for s in specs for v in spec_views(s)]

@@ -167,8 +167,14 @@ class CesiumCameraAdapter:
             # scale); orthographic is not, so fold the root scale in here
             p11 *= root_scale
             p00 *= root_scale
+        # the frame off the optical axis (lens shift, a panned camera view): the third column of a perspective
+        # projection, the fourth of an orthographic one
+        shift = ((float(win[0][2]), float(win[1][2])) if is_persp else (float(win[0][3]), float(win[1][3])))
+        if abs(shift[0]) < 1e-7 and abs(shift[1]) < 1e-7:
+            shift = (0.0, 0.0)
         sig = (tuple(round(v, 1) for v in pos_enu), tuple(round(v, 3) for v in fwd_enu),
-               w, hpx, round(p11, 4), is_persp, root_sig, src_sig)
+               w, hpx, round(p11, 4), is_persp, root_sig, src_sig) + (
+                   ((round(shift[0], 4), round(shift[1], 4)),) if shift != (0.0, 0.0) else ())
         if pano is not None:
             face_px, face_dirs = pano
             rot3 = inv.to_3x3()
@@ -182,7 +188,7 @@ class CesiumCameraAdapter:
         return ViewState(position=pos, direction=direction, up=up,
                          viewport_width=w, viewport_height=hpx,
                          p11=p11, p00=p00, is_persp=is_persp,
-                         frustum_planes=planes, signature=sig)
+                         frustum_planes=planes, signature=sig, shift=shift)
 
     def _source(self, props, force_camera=False, cam_override=None):
         """(view_matrix, window_matrix, width_px, height_px, is_persp,

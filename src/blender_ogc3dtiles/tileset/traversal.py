@@ -212,6 +212,11 @@ class ViewState:
     # more views selected at the same time ("Stream for" a collection of cameras): cesium-native selects for the
     # union of all of them, each at its own resolution; the Python backend uses this view only
     extra: List["ViewState"] = field(default_factory=list)
+    # the frame moved off the optical axis, in half frames (NDC): a camera's lens shift, a camera view panned in
+    # the viewport. Perspective: window_matrix[0][2], [1][2], the frame runs from (shift - 1) / p to (shift + 1) / p
+    # at unit distance. Orthographic: window_matrix[0][3], [1][3], from (-1 - shift) / p to (1 - shift) / p.
+    # cesium-native gets the off-centre frustum; the Python backend culls with ``frustum_planes``, which have it
+    shift: Tuple[float, float] = (0.0, 0.0)
     # placeholder fov of an orthographic view: both backends use the real
     # frame (the Python SSE and culling read p11 and the clip planes,
     # cesium-native gets ``ortho_extents``), so it only fills the fov

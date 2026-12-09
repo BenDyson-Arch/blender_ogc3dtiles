@@ -144,9 +144,10 @@ def test_builtin_names_hold_no_count():
     # the user's choice, 2026-12-07: these public 3dtiled sets stay out of the built-in library
     assert not sets & {"aerometrex", "buildings-3d", "esri-3d", "flai", "funes"}
     # the worldwide photomeshes come as 3dtiled's two halves by size (2026-12-08); the whole set only as its
-    # 3D Tiles only cut (the user's choice, 2026-12-08)
+    # 3D Tiles only cut (the user's choice, 2026-12-08), its members at their producers' own addresses, with
+    # nothing of the 3dtiled server in between (direct=1, the user's choice, 2026-12-09)
     assert {"photomeshes-world-small", "photomeshes-world-large"} <= sets
     whole = [e for e in library.BUILTIN_TILESETS if e["url"] == "photomeshes-world"]
-    assert [e["agg_params"] for e in whole] == ["nest=geodetic&format=3dtiles&upgrade=0"] and "3D Tiles only" in whole[0]["name"]
+    assert [e["agg_params"] for e in whole] == ["nest=geodetic&direct=1"] and "3D Tiles only" in whole[0]["name"]
     halves = [e for e in library.BUILTIN_TILESETS if e["url"].startswith("photomeshes-world-")]
     assert [e["agg_params"] for e in halves] == ["nest=geodetic"] * 2 and all("50 km" in e["name"] for e in halves)

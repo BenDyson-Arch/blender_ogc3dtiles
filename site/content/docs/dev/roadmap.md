@@ -7,9 +7,13 @@ description: "Done and planned"
   Six walks of 14 minutes on 8 December 2026 (Google over Rome and panning over Paris, a photomesh, a 3dtiled
   aggregate set, splats, a point cloud): no slowdown and no leak in any, in
   [Performance](/dev/performance#measured-six-walks-of-14-minutes).
-- [ ] Left from those walks: a heavy point cloud (the one walked held 18 tiles), a walk across many datasets
-  of an aggregate set, the same walks with the video memory nearly full at the start, and why two Google
-  runs loaded no tile at all that evening.
+- [x] A heavier point cloud walked on 9 December 2026 (837 tiles, 19.8 million points): no slowdown, no
+  leak, in [Performance](/dev/performance#measured-a-heavier-point-cloud).
+- [ ] Left from those walks: a point cloud too large to hold at once, a walk across many datasets of an
+  aggregate set, the same walks with the video memory nearly full at the start, and why two Google runs
+  loaded no tile at all that evening.
+- [ ] Show in the panel when a tileset's first request fails. Today the error goes to the console only and
+  the panel stays on *Connecting…* (found on 9 December 2026 with a refused Google key).
 - [x] Frustum culling, dynamic SSE, REPLACE gating, priority loads
 - [x] Disk cache, budgeted imports, selection preserved
 - [x] cesium-native backend against the real binding API

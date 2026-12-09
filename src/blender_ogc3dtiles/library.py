@@ -198,11 +198,13 @@ BUILTIN_TILESETS = (
               "whole countries, the other half of the set above. Most are I3S layers the server streams as "
               "3D Tiles. Many are not declared open data: check a dataset's licence before using it"},
     {"name": "3dtiled photomeshes worldwide, 3D Tiles only", "kind": "AGGREGATE", "url": "photomeshes-world",
-     "agg_params": "nest=geodetic&format=3dtiles&upgrade=0", "group": "3dtiled aggregate sets", "content": "MESH",
-     "notes": "The textured reality meshes worldwide, of every size, that are 3D Tiles this add-on loads as "
-              "they are: nothing is converted by the server on the way, and the old ones with glTF 1.0 tiles, "
-              "which the server would convert, are left out. Many are not declared open data: check a dataset's licence "
-              "before using it"},
+     "agg_params": "nest=geodetic&direct=1", "group": "3dtiled aggregate sets", "content": "MESH",
+     "notes": "The textured reality meshes worldwide, of every size, that are 3D Tiles, each streamed from its "
+              "producer's own server: the 3dtiled server gives the list of datasets only, and no tileset or tile "
+              "passes through it. Left out: the other formats, the old tilesets with glTF 1.0 tiles, and the hosts "
+              "that want a key. Nothing is repaired on the way either, so a few load from much farther than they "
+              "should, and Basel 3D-Luftbild 2026 only shows from very close. Many are not declared open data: "
+              "check a dataset's licence before using it"},
     {"name": "3dtiled national and city photomeshes", "kind": "AGGREGATE", "url": "cities",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "
