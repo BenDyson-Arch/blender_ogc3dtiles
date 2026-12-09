@@ -3330,78 +3330,60 @@ class _OGC3DSidebar:
         return hasattr(context.scene, "ogc3dtiles")
 
 
-class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
-    """Status and the buttons that act on every tileset: first in the tab, foldable."""
-    bl_label = "OGC 3D Tiles"
-    bl_idname = "OGC3D_PT_stream"
-    bl_order = 1                    # after Scene Origin
+# the status line's routine values: only what is worth reading stays in the panel (a tick error,
+# a copy's result); the counts are each tileset's, on its row of the list
+_ROUTINE_STATUS = {"", "Idle", "Connecting…", "Streaming…", "Stopped"}
 
-    @classmethod
-    def poll(cls, context):
-        return True
 
-    def draw(self, context):
-        layout = self.layout
-        scene = context.scene
-        if not hasattr(scene, "ogc3dtiles"):
-            layout.label(text="Properties not registered", icon="ERROR")
-            layout.operator("script.reload", text="Reload Scripts")
-            return
-        props = scene.ogc3dtiles
-        try:
-            from .. import globe_nav
-            globe_nav.draw_tilt_warning(layout)
-        except Exception:                                # noqa: BLE001
-            pass
-
-        from .. import online
-        if not online.allowed():
-            col = layout.column(align=True)
-            col.alert = True
-            col.label(text="Online access is off: local files only", icon="INTERNET_OFFLINE")
-            col.operator("ogc3dtiles.allow_online_access", icon="INTERNET")
-        ok, status = _cesium_status
-        if not ok:              # the backend choice itself is in the add-on preferences
-            col = layout.column(align=True)
-            col.alert = True    # Blender's red error tint
-            col.label(text=f"cesium-native-python: {status}", icon="ERROR")
-            from .. import addon_prefs as _ap
-            if _ap.wheel_install:
-                col.operator("ogc3dtiles.install_cesium_wheel", icon="IMPORT",
-                             text="Install cesium-native-python library")
-
-        box = layout.box()
-        icon = "RADIOBUT_ON" if props.is_streaming else "RADIOBUT_OFF"
-        counts = _state.get("status_counts") if props.is_streaming and _state.get("status") else None
-        if counts:                  # three cells, no icon: four-digit counts fit the sidebar's width
-            sp = box.split(factor=0.32)
-            sp.label(text=f"Visible {counts[0]}")
-            sp = sp.split(factor=0.53)
-            sp.label(text=f"Loaded {counts[1]}")
-            sp.label(text=f"Queue {counts[2]}")
-        else:
-            box.label(text=(_state.get("status") if props.is_streaming and _state.get("status")
-                            else props.status_text), icon=icon)
-        # the hint of LOD / Streaming > Cache, shown here too: that panel can be folded, and Blender has no
-        # Python call to open a registered panel. One comparison per stream unless a cache is full.
-        if _state["streams"] and _cache_hint(props) and not _python_backend_in_use(context):
-            row = box.row()
-            row.alert = True
-            row.label(text="Cache full: LOD / Streaming", icon="ERROR")     # (longer is cut in a narrow sidebar)
+def _draw_stream_controls(layout, context) -> None:
+    """What acts on every tileset, at the top of Tilesets: the warnings that stop streaming,
+    Start / Stop with Freeze and Clear All Tiles on the same row, and Max SSE under it."""
+    props = context.scene.ogc3dtiles
+    try:
+        from .. import globe_nav
+        globe_nav.draw_tilt_warning(layout)
+    except Exception:                                # noqa: BLE001
+        pass
+    from .. import online
+    if not online.allowed():
         col = layout.column(align=True)
-        big = col.row(align=True)
-        big.scale_y = 2.0           # the main action, on its own line, twice as tall
-        if not props.is_streaming:
-            big.operator("ogc3dtiles.start_stream", icon="PLAY", text="Start")
-        else:
-            big.operator("ogc3dtiles.stop_stream", icon="PAUSE", text="Stop")
-        row = col.row(align=True)
-        row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="Clear All Tiles")
-        row.operator("ogc3dtiles.freeze_tiles", icon="FREEZE", text="Freeze")
-        layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # also in LOD / Streaming
-        if any(o.type == "MESH" and "tile_url" not in o and o.users_collection
-               and any(c.name == "Frozen tiles" for c in o.users_collection) for o in context.selected_objects):
-            layout.operator("ogc3dtiles.export_frozen", icon="EXPORT")
+        col.alert = True
+        col.label(text="Online access is off: local files only", icon="INTERNET_OFFLINE")
+        col.operator("ogc3dtiles.allow_online_access", icon="INTERNET")
+    ok, status = _cesium_status
+    if not ok:              # the backend choice itself is in the add-on preferences
+        col = layout.column(align=True)
+        col.alert = True    # Blender's red error tint
+        col.label(text=f"cesium-native-python: {status}", icon="ERROR")
+        from .. import addon_prefs as _ap
+        if _ap.wheel_install:
+            col.operator("ogc3dtiles.install_cesium_wheel", icon="IMPORT",
+                         text="Install cesium-native-python library")
+    msg = props.status_text
+    if msg not in _ROUTINE_STATUS:
+        bad = msg.lower().startswith(("tick error", "copy failed"))
+        row = layout.row()
+        row.alert = bad
+        row.label(text=msg[:70], icon="ERROR" if bad else "INFO")
+    # the hint of LOD / Streaming > Cache, shown here too: that panel can be folded, and Blender has no
+    # Python call to open a registered panel. One comparison per stream unless a cache is full.
+    if _state["streams"] and _cache_hint(props) and not _python_backend_in_use(context):
+        row = layout.row()
+        row.alert = True
+        row.label(text="Cache full: LOD / Streaming", icon="ERROR")     # (longer is cut in a narrow sidebar)
+    row = layout.row(align=True)
+    row.scale_y = 1.6           # the main action
+    if not props.is_streaming:
+        row.operator("ogc3dtiles.start_stream", icon="PLAY", text="Start")
+    else:
+        row.operator("ogc3dtiles.stop_stream", icon="PAUSE", text="Stop")
+    row.operator("ogc3dtiles.freeze_tiles", icon="FREEZE", text="")
+    row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="")
+    layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # also in LOD / Streaming
+    if any(o.type == "MESH" and "tile_url" not in o and o.users_collection
+           and any(c.name == "Frozen tiles" for c in o.users_collection) for o in context.selected_objects):
+        layout.operator("ogc3dtiles.export_frozen", icon="EXPORT")
+    layout.separator(factor=0.5)
 
 
 class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
@@ -3412,11 +3394,16 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
 
     @classmethod
     def poll(cls, context):
-        return hasattr(context.scene, "ogc3dtiles")
+        return True
 
     def draw(self, context):
         layout = self.layout
+        if not hasattr(context.scene, "ogc3dtiles"):
+            layout.label(text="Properties not registered", icon="ERROR")
+            layout.operator("script.reload", text="Reload Scripts")
+            return
         props = context.scene.ogc3dtiles
+        _draw_stream_controls(layout, context)
         row = layout.row()
         row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset", rows=5)
         col = row.column(align=True)
@@ -4556,7 +4543,6 @@ _classes = [
     OGC3D_OT_ClearCache,
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
-    OGC3D_PT_StreamPanel,
     OGC3D_PT_MainPanel,
     OGC3D_PT_LodPanel,
     OGC3D_PT_DisplayPanel,
