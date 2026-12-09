@@ -155,3 +155,20 @@ def test_google_key_out_of_the_url(monkeypatch):
     assert _run(tokens_ui.OGC3D_OT_TokenRemove, context, "ITEM_GOOGLE")[0] == {"FINISHED"}
     assert it.url == GOOGLE
     assert tokens.with_google_key(it.url) == f"{GOOGLE}?key={KEY}"     # added back when streaming
+
+
+def test_a_refused_root_names_the_service(prefs):
+    """Over upstream's message for a tileset whose first request failed: Cesium ion's token and a
+    Google key are named, with where to look; anything else is upstream's text. Never the
+    address."""
+    from blender_ogc3dtiles import ui
+    ion = ("401: Received status code 401 for asset response "
+           "https://api.cesium.com/v1/assets/1/endpoint?access_token=secret-token")
+    assert ui._root_error_text(ion).startswith("Cesium ion refused the token (401)")
+    google = ("403: Received status code 403 for tileset "
+              "https://tile.googleapis.com/v1/3dtiles/root.json?key=AIzaSECRET")
+    text = ui._root_error_text(google)
+    assert text.startswith("The key was refused (403)") and "AIza" not in text
+    other = "404: Received status code 404 for tileset https://example.com/a/tileset.json?key=k"
+    assert tokens.service_refusal(other) == ""
+    assert ui._root_error_text(other) == "Did not load: HTTP 404 (not found, check the address)"

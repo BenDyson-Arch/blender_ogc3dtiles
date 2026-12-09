@@ -116,6 +116,21 @@ def redact(text, secrets=()) -> str:
     return out
 
 
+def service_refusal(text: str) -> str:
+    """A tileset's first request refused by Cesium ion (the token) or Google (the key), in words:
+    which service and where the token is. "" for any other error (online.load_error_text says
+    those). Never the address."""
+    t = redact(text)
+    m = re.search(r"status code (\d{3})", t)
+    code = int(m.group(1)) if m else 0
+    if "/v1/assets/" in t and code in (401, 403):
+        return (f"Cesium ion refused the token ({code}): check it in Preferences or the "
+                "Token Override")
+    if code in (400, 401, 403) and ("googleapis" in t or "key=" in t):
+        return f"The key was refused ({code}): check the Google key in Preferences or in the URL"
+    return ""
+
+
 def friendly_error(text: str) -> str:
     """A load error in words, from what cesium-native says ("Received status code 401 for asset
     response https://…"): which service refused and where to look. Redacted."""

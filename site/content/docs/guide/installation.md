@@ -77,6 +77,10 @@ the same token, **Remove from File** takes it out of the .blend. The same two bu
 Override and for the key in a Google URL. Nothing is copied or removed until you click; the preferences'
 own box offers the same copy for the open file.
 
+When a service refuses the token or the key, the entry's row in 3D Tiles shows the error icon and its fields
+say which service and what to check, for example *Cesium ion refused the token (401): check it in Preferences
+or the Token Override*; the tileset is tried again every 15 s.
+
 ## Install the cesium-native backend
 
 The add-on works at once with its pure Python backend, which streams mesh tilesets. The cesium-native

@@ -2920,6 +2920,15 @@ def _build_gathered(scene, props, st, backend, budget_ms: float) -> bool:
 
 
 # ---------------------------------------------------------- native
+def _root_error_text(error: str) -> str:
+    """The entry's line when its first request failed: which service refused and where to look
+    when it is Cesium ion's token or a Google key (tokens.service_refusal: the token is in the
+    preferences or the Token Override), else what online.load_error_text says. Never the
+    address."""
+    from .. import online
+    return tokens.service_refusal(error) or online.load_error_text(error)
+
+
 def _tick_native(scene, props, st, now) -> bool:
     backend, tiles = st["backend"], st["tiles"]
     changed = False
@@ -2949,8 +2958,8 @@ def _tick_native(scene, props, st, now) -> bool:
             if getattr(backend, "root_error", None):
                 # the tileset's first request failed (a refused key, a wrong address, a server that is down):
                 # say so on its entry and start it again after START_RETRY_S, as a start that failed
-                from .. import online
-                st["error"] = online.load_error_text(backend.root_error) + f", retrying every {START_RETRY_S:.0f} s"
+                st["error"] = (_root_error_text(backend.root_error)
+                               + f", retrying every {START_RETRY_S:.0f} s")
                 try:
                     backend.teardown()
                 except Exception as e:               # noqa: BLE001
@@ -3641,9 +3650,12 @@ def _draw_properties(b, it, st) -> None:
     sub = row.row(align=True)
     sub.enabled = it.use_own_sse
     sub.prop(it, "max_sse", text="Tileset Max SSE")       # over Max SSE (live), for this one
-    if st is not None:
-        if st.get("error"):
-            b.label(text=st["error"][:60], icon="ERROR")
+    if st is not None and st.get("error"):
+        import textwrap
+        col = b.column(align=True)               # a long message (refused token, retry): wrapped
+        col.alert = True
+        for i, part in enumerate(textwrap.wrap(st["error"], 38)[:3]):
+            col.label(text=part, icon="ERROR" if i == 0 else "BLANK1")
     from .. import blend
     background = blend.is_background(it, st)
     if st is not None and st.get("backend") is not None and not background and not it.use_blend \
