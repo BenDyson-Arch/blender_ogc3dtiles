@@ -201,10 +201,9 @@ BUILTIN_TILESETS = (
      "agg_params": "nest=geodetic&direct=1", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "The textured reality meshes worldwide, of every size, that are 3D Tiles, each streamed from its "
               "producer's own server: the 3dtiled server gives the list of datasets only, and no tileset or tile "
-              "passes through it. Left out: the other formats, the old tilesets with glTF 1.0 tiles, and the hosts "
-              "that want a key. Nothing is repaired on the way either, so a few load from much farther than they "
-              "should, and Basel 3D-Luftbild 2026 only shows from very close. Many are not declared open data: "
-              "check a dataset's licence before using it"},
+              "passes through it. Left out: the other formats, the old tilesets with glTF 1.0 tiles, the hosts that "
+              "want a key, and the tilesets the server found malformed, which only stream well through its "
+              "repair. Many are not declared open data: check a dataset's licence before using it"},
     {"name": "3dtiled national and city photomeshes", "kind": "AGGREGATE", "url": "cities",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Textured reality meshes published by their agencies as 3D Tiles or I3S, in Europe, Hong Kong, "

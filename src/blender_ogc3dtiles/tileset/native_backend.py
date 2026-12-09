@@ -1178,6 +1178,7 @@ class CesiumNativeBackend:
         _sweep_stale_tmpdirs()
         self._tmpdir = tempfile.mkdtemp(prefix=f"{TMP_PREFIX}{os.getpid()}_")
         self.last_error = None
+        self.root_error = None      # the tileset's own first request failed: nothing will ever load
 
     def _next_id(self):
         with self._lock:
@@ -1238,6 +1239,9 @@ class CesiumNativeBackend:
         def _on_error(details):
             self.last_error = "%s: %s" % (details.status_code, details.message)
             print("[3DTiles/native] load error " + self.last_error)
+            ts = self._tileset
+            if ts is None or ts.root_tile is None:
+                self.root_error = self.last_error
         opts.load_error_callback = _on_error
 
         u = url.strip()

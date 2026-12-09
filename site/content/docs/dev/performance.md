@@ -2447,7 +2447,8 @@ Not shown by these runs:
   keeps *Connecting…* or *Streaming…*, the error count stays at 0, and the stream waits for good. So the two
   empty runs fit a first request to Google that failed or never answered; why it would have, twice in one
   evening and not in the runs around them, is still not known. Google's answers kept in the HTTP cache do not
-  explain it: the root tileset is not kept past its request. **Not done:** showing that error in the panel.
+  explain it: the root tileset is not kept past its request. Since that day the entry shows the error and the
+  tileset is started again every 15 s, so such a run would now say why and would likely recover by itself.
 
 ### Measured: a heavier point cloud
 

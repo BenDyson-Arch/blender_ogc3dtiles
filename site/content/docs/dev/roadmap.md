@@ -12,8 +12,11 @@ description: "Done and planned"
 - [ ] Left from those walks: a point cloud too large to hold at once, a walk across many datasets of an
   aggregate set, the same walks with the video memory nearly full at the start, and why two Google runs
   loaded no tile at all that evening.
-- [ ] Show in the panel when a tileset's first request fails. Today the error goes to the console only and
-  the panel stays on *Connecting…* (found on 9 December 2026 with a refused Google key).
+- [x] The panel says when a tileset's first request fails, and the tileset is tried again every 15 s
+  (9 December 2026; before, the error went to the console only and the panel stayed on *Connecting…*).
+- [ ] Preloading: a slightly wider field of view for the tile selection, so the tiles around the frame are
+  in before the camera turns, and tiles loaded ahead along a camera path. Noted on 3 December 2026, not
+  started.
 - [x] Frustum culling, dynamic SSE, REPLACE gating, priority loads
 - [x] Disk cache, budgeted imports, selection preserved
 - [x] cesium-native backend against the real binding API

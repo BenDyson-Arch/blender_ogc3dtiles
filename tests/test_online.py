@@ -32,3 +32,11 @@ def test_check_raises_only_offline_and_only_for_the_internet(monkeypatch):
         online.check("https://example.org/a")
     with pytest.raises(online.Offline):                   # place search asks nothing
         geosearch._get("https://photon.komoot.io/api/?q=x")
+
+
+def test_a_failed_first_request_is_said_without_the_address():
+    t = online.load_error_text("200: Received status code 400 for tileset https://tile.example.com/root.json?key=SECRET")
+    assert t == "Did not load: HTTP 400 (refused, check the key or the address)"
+    assert "SECRET" not in online.load_error_text("0: could not resolve https://h.example/t.json?key=SECRET now")
+    assert online.load_error_text("503: Received status code 503 for tileset x") == "Did not load: HTTP 503 (server error)"
+    assert online.load_error_text("") == "Did not load"

@@ -2034,6 +2034,10 @@ def stream_tick(context) -> bool:
     _tick_cap(props, now, pending)
     _state["status"] = f"Visible {visible}  Loaded {loaded}  Queue {pending}"   # per tileset: on its entry
     _state["status_counts"] = (visible, loaded, pending)
+    failed = [st["error"] for st in _state["streams"].values() if st.get("backend") is None and st.get("error")]
+    if failed and len(failed) == len(_state["streams"]):     # nothing streams: say why instead of three zeros
+        _state["status"] = failed[0].split(", retrying")[0][:80]
+        _state["status_counts"] = None
     _state["counts"] = (loaded, pending)
     _state["pending_total"] = pending
     _state["last_tick_t"] = now
@@ -2840,6 +2844,18 @@ def _tick_native(scene, props, st, now) -> bool:
         c = backend.root_center_ecef()
         if c is None:
             st["pending"] = 0
+            if getattr(backend, "root_error", None):
+                # the tileset's first request failed (a refused key, a wrong address, a server that is down):
+                # say so on its entry and start it again after START_RETRY_S, as a start that failed
+                from .. import online
+                st["error"] = online.load_error_text(backend.root_error) + f", retrying every {START_RETRY_S:.0f} s"
+                try:
+                    backend.teardown()
+                except Exception as e:               # noqa: BLE001
+                    print(f"[3DTiles] stream teardown: {e}")
+                st["backend"] = None
+                _state["start_failed"][st["key"]] = time.monotonic()
+                return True
             return False
         if _origin_waits(props, st, c, backend.root_radius_m(), now):
             st["pending"] = 0

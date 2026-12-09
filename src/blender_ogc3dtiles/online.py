@@ -57,3 +57,21 @@ def needs_online(kind: str, url: str, overlays=(), server: str = "") -> bool:
     elif is_remote(url):
         return True
     return any(k in _ONLINE_KINDS or is_remote(u) for k, u in overlays)
+
+
+def load_error_text(error: str) -> str:
+    """What the panel says when a tileset's first request failed, from cesium-native's message ("Received
+    status code 400 for tileset https://…"): the HTTP status when there is one, never the address, whose query
+    can hold a key."""
+    import re
+    e = str(error or "")
+    m = re.search(r"status code (\d{3})", e)
+    if m:
+        code = int(m.group(1))
+        why = {400: "refused, check the key or the address", 401: "not authorised, check the key or token",
+               403: "forbidden, check the key or token", 404: "not found, check the address",
+               429: "too many requests"}.get(code, "server error" if code >= 500 else "")
+        return f"Did not load: HTTP {code}" + (f" ({why})" if why else "")
+    e = re.sub(r"https?://\S+", "", e)                    # no address in the panel
+    e = re.sub(r"^\d+:\s*", "", e).strip(" :.-")
+    return "Did not load" + (f": {e[:80]}" if e else "")

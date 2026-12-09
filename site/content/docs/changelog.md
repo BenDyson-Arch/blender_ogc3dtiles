@@ -17,11 +17,18 @@ main branch and not in a release zip yet.
 - **Library: *3D Tiles only* now streams each mesh from its producer's own server.** *3dtiled photomeshes
   worldwide, 3D Tiles only* asks the 3dtiled server for `direct=1`, its new parameter: the server gives the
   list of datasets, and every tileset and tile is fetched at the producer's address, with no proxy, repair
-  or conversion in between (195 meshes on 74 hosts on 9 December 2026; before, 93 of the 195 came through
-  the server's proxy). Left out: the other formats, the old tilesets with glTF 1.0 tiles, and four hosts that
-  want a key or a referrer. Since nothing is repaired, the server's own check of the tilesets says 27 of
-  them refine from much farther than they should, and one, Basel 3D-Luftbild 2026, only shows from very
-  close. Streamed that way over Bochum, all 134 tiles came from the producer's host.
+  or conversion in between (before, 93 of the 195 3D Tiles meshes came through the server's proxy). Left
+  out: the other formats, the old tilesets with glTF 1.0 tiles, four hosts that want a key or a referrer,
+  and the tilesets the server's own check found malformed, which only stream well through its repair (28 of
+  the 195: 27 that refine from much farther than they should, and Basel 3D-Luftbild 2026, which only shows
+  from very close). That leaves 167 meshes on 63 hosts on 9 December 2026. Streamed that way over Bochum, all 134 tiles
+  came from the producer's host.
+- **A tileset whose first request fails says so, and is tried again.** With a refused key, a wrong address
+  or a server that is down, the panel stayed on *Connecting…* or *Streaming…* for good and the error went to
+  the console only. The entry now shows the error icon and a line such as *Did not load: HTTP 400 (refused,
+  check the key or the address)*, the status line says the same when nothing else streams, and the tileset
+  is started again every 15 s, as a start that fails at once already was. The address is never shown: its
+  query can hold a key. Checked without a window with a key Google refuses; not seen in a window.
 - **Measured: a heavier point cloud, no slowdown and no leak** (837 tiles, 19.8 million points, 14 minutes,
   9 December 2026). See [Performance](/dev/performance#measured-a-heavier-point-cloud).
 - **Measured: no slowdown and no memory leak over 14 minutes on six kinds of tilesets** (Google 3D Tiles
