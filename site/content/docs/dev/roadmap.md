@@ -9,14 +9,22 @@ description: "Done and planned"
   [Performance](/dev/performance#measured-six-walks-of-14-minutes).
 - [x] A heavier point cloud walked on 9 December 2026 (837 tiles, 19.8 million points): no slowdown, no
   leak, in [Performance](/dev/performance#measured-a-heavier-point-cloud).
-- [ ] Left from those walks: a point cloud too large to hold at once, a walk across many datasets of an
-  aggregate set, the same walks with the video memory nearly full at the start, and why two Google runs
-  loaded no tile at all that evening.
 - [x] The panel says when a tileset's first request fails, and the tileset is tried again every 15 s
   (9 December 2026; before, the error went to the console only and the panel stayed on *Connecting…*).
 - [ ] Preloading: a slightly wider field of view for the tile selection, so the tiles around the frame are
   in before the camera turns, and tiles loaded ahead along a camera path. Noted on 3 December 2026, not
   started.
+- [ ] Keep tiles while orbiting, so that turning around a site does not unload and reload them. A switch
+  exists in the code and is off: it costs 16 GB on an orbit until hidden tiles free their Blender images.
+- [ ] Camera import from a STAC collection or a COLMAP file: oriented photographs placed as cameras in the
+  georeferenced scene, over a tileset. Noted on 5 December 2026 as important, for later.
+- [ ] An image from a URL template with deformable UVs, to warp onto any mesh, instead of an Image Plane.
+  For later.
+- [ ] Voxel tiles on the tile pool. For later, no need yet.
+- [ ] Globe Navigation (beta): scale back to 1:1 by itself before a render (a button today). Not tried yet:
+  Lock Camera to View, orthographic views, quad view, the Cycles viewport, trackpads, clip boxes and
+  overlays after a re-anchor.
+- [ ] Requests to other projects: see [Upstream](/dev/upstream#still-open-opened-by-us).
 - [x] Frustum culling, dynamic SSE, REPLACE gating, priority loads
 - [x] Disk cache, budgeted imports, selection preserved
 - [x] cesium-native backend against the real binding API
@@ -24,7 +32,6 @@ description: "Done and planned"
 - [x] Raster overlays (cesium-native) draped on tiles, and a WGS84 globe
 - [x] Gaussian splat tiles (`KHR_gaussian_splatting`, SPZ) as Blender 5.3 splats
 - [x] `pnts` point clouds on the native path (Angkor tilesets verified)
-- [ ] `pnts` / `i3dm` on the pure Python path
 - [ ] Point clouds drawn by the add-on's own GPU calls in the viewport, outside EEVEE and Cycles, as the
   Point Cloud Visualizer add-on does: far more points on screen. Such points exist only in the viewport: no
   render, no material nodes, no clipping or blending through them. An optional viewport mode, not started.
