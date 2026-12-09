@@ -141,6 +141,7 @@ def test_builtin_names_hold_no_count():
         assert not re.search(r"\(\d[\d,]*|\d+ (datasets|city meshes)", e["name"]), e["name"]
     sets = {e["url"] for e in library.BUILTIN_TILESETS if e.get("kind") == "AGGREGATE"}
     assert "heritage-meshes" in sets and "openheritage3d" in sets
+    assert "iconem-public" in sets and "iconem-full" not in sets and "iconem" not in sets   # only the public projects
     # the user's choice, 2026-12-07: these public 3dtiled sets stay out of the built-in library
     assert not sets & {"aerometrex", "buildings-3d", "esri-3d", "flai", "funes"}
     # the worldwide photomeshes come as 3dtiled's two halves by size (2026-12-08); the whole set only as its

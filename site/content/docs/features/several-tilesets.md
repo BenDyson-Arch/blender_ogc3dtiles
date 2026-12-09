@@ -186,12 +186,14 @@ entry of type **3dtiled aggregate** asks it for one. Its **Set** field takes eit
   well through its repair (28 that day). `direct=1` goes in **Parameters** for the same cut
   of another set. Two milder cuts keep the server in between: `format=3dtiles` keeps the 3D Tiles, and
   `upgrade=0` leaves out the old ones with glTF 1.0 tiles, which the server converts. The third set is `cities`, the
-  meshes their agencies publish (58). Four more sets are listed,
+  meshes their agencies publish (58). Five more sets are listed,
   outside the server's `open` set: `restricted-meshes`, I3S city meshes whose licence limits use (54);
   `splats-world`, Gaussian splat tilesets from ArcGIS Online, not declared open data (146); `japan-pointclouds`,
   colour aerial point clouds of Tokyo, Shizuoka and the Noto peninsula, CC BY 4.0 (109); `vendor-meshes`, demo
   meshes from vendors (Skyline, Maxar and others), not declared open data (320); `heritage-meshes`, georeferenced
-  meshes of monuments and archaeological sites, most licences not stated (35). One more cut of `open` is
+  meshes of monuments and archaeological sites, most licences not stated (35); `iconem-public`, the heritage
+  sites scanned by Iconem whose projects are public on app.iconem.com, most of them Potree point clouds,
+  © Iconem (99 on 9 December 2026). One more cut of `open` is
   listed: `pointclouds-world`, point clouds worldwide, most of them I3S layers from ArcGIS Online (FEMA's,
   Puerto Rico's, Poland's, Spain's; 401). Check a dataset's licence before using it.
 

@@ -240,6 +240,13 @@ BUILTIN_TILESETS = (
               "Palmyra, Pompeii, Rapa Nui, Segovia, Kyoto from air photos of 1946 to 2020. Most are I3S layers "
               "from ArcGIS Online that the server streams as 3D Tiles. Most licences are not stated: check a "
               "dataset's licence before using it"},
+    {"name": "3dtiled Iconem public projects", "kind": "AGGREGATE", "url": "iconem-public",
+     "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets",
+     "notes": "Heritage sites scanned by Iconem, from the projects that are public on app.iconem.com: Leptis "
+              "Magna, Kerma and Meroe in Sudan, Iraqi Kurdistan, Armenian monasteries, Amphipolis, the Umayyad "
+              "Mosque of Damascus, Palmyra, Carthage, the Sacre-Coeur in Paris. Most are Potree point clouds the "
+              "server streams as 3D Tiles, with a few meshes. Copyright Iconem: ask before any use beyond "
+              "viewing. https://app.iconem.com"},
     {"name": "3dtiled vendor demo meshes", "kind": "AGGREGATE", "url": "vendor-meshes",
      "agg_params": "nest=geodetic", "group": "3dtiled aggregate sets", "content": "MESH",
      "notes": "Reality meshes published as demos by vendors (Skyline, Maxar and others), as 3D Tiles or I3S. "

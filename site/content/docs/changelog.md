@@ -8,6 +8,11 @@ main branch and not in a release zip yet.
 
 ## Unreleased
 
+- **Library: Iconem's public projects.** A new entry under *3dtiled aggregate sets*, *3dtiled Iconem public
+  projects* (set `iconem-public`): the heritage sites scanned by Iconem whose projects are public on
+  app.iconem.com, 99 datasets in 24 projects on 9 December 2026 (Leptis Magna, Sudan, Iraqi Kurdistan,
+  Armenia, Amphipolis, Damascus, Carthage, the Sacré-Cœur). Most are Potree point clouds the 3dtiled server
+  streams as 3D Tiles. © Iconem.
 - **A camera's lens shift is followed.** A stream that follows a camera loaded the tiles of the frame around
   the optical axis, whatever *Shift X* and *Shift Y* said: with a shift of half a frame, a third of the
   render had no tiles (63 % of the frame covered on a photomesh seen from 500 m; 58 % with the shift on Y;
