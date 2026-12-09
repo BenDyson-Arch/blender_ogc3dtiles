@@ -3,8 +3,11 @@ title: "LOD / Streaming"
 description: "How fine the tiles are, how fast they come in, and which camera decides"
 ---
 
-The **LOD / Streaming** panel decides three things: which view the tiles are selected for, how
-detailed they get, and how fast they are brought into Blender.
+The **LOD / Streaming** panel decides which view the tiles are selected for and how detailed they get,
+and shows the tile bounds and the statistics. How fast they are brought into Blender depends on the
+computer more than on the scene: those settings are in the add-on preferences (*Preferences > Add-ons >
+OGC 3D Tiles > Performance*, and *Cache* for the disk cache), the same for every file. The panel's
+**Performance and Cache…** button opens them.
 
 ## Stream for: which camera decides
 
@@ -90,7 +93,10 @@ under it is fine enough and stays.
 - To see the levels on screen, colour the tiles by *Tile*, then *Level* or *Error*, in
   [Nodes: Metadata](/features/nodes-metadata#colour-by-level-of-detail).
 
-## Concurrent Requests and Viewport Performance: how fast
+## Performance: how fast
+
+In *Preferences > Add-ons > OGC 3D Tiles > Performance*, for this computer and every file. A .blend saved
+by an older version keeps the values it had in its scene, unused.
 
 - **Concurrent Requests** (20 by default, per tileset): how many tiles are requested at the same time.
   With cesium-native it counts tile loads in flight, download and decoding, and changes live; 20 is
@@ -99,7 +105,7 @@ under it is fine enough and stays.
 
 What costs what, with figures, is on the [Performance](/dev/performance) page.
 
-*Viewport Performance*, a folded section after *Cache*, sets how much the viewport does at each step of the streaming
+The next settings decide how much the viewport does at each step of the streaming
 loop (an update and a redraw of the view). Renders are not affected: a converged render waits for every
 tile whatever these are.
 
@@ -124,26 +130,24 @@ tile whatever these are.
   ([Performance](/dev/performance#fewer-larger-steps)).
 
 - **Tile materials from a template** (on by default): a textured tile starts from a copy of a finished
-  material of its tileset and only takes its own image, about 3 ms less per tile. It is an add-on
-  preference, so it applies to every scene; see the [Performance](/dev/performance#tile-materials-from-a-template)
+  material of its tileset and only takes its own image, about 3 ms less per tile. See the [Performance](/dev/performance#tile-materials-from-a-template)
   page for how a template is matched. Point tiles coloured by their own colours have templates too.
 
 - **Decoded textures (more memory)** (off by default): JPEG textures handed to Blender as the pixels
   cesium-native already decoded, in a TIFF without compression. Blender reads one in 1.8 ms at the tile's first
   draw instead of decoding the JPEG on its main thread (6.7 ms at 1024 px), but it takes about 4 MB of memory
-  instead of 0.2 MB: some 4 GB more for 1,000 tiles. Also an add-on preference; it applies to tiles loaded
-  from then on.
+  instead of 0.2 MB: some 4 GB more for 1,000 tiles. It applies to tiles loaded from then on.
 
 ## Max points / vertices (beta)
 
-In *Viewport Performance*. A ceiling, in millions, on what is shown across all tilesets. Over it, every tileset is streamed
-coarser until the view fits, and the panel shows by how much (*SSE x1.50*). Detail returns when there
+In *Performance*. A ceiling, in millions, on what is shown across all tilesets. Over it, every tileset is
+streamed coarser until the view fits, and LOD / Streaming shows by how much (*SSE x1.50*). Detail returns when there
 is room. 0, the default, means no ceiling. The coarsest tiles of a tileset are always shown, so a
 ceiling below their size cannot be met.
 
 ## Tile materials: Lighter tiles or Instant switches
 
-In *Viewport Performance*. Blender goes through a material again each time nodes are added to it or taken
+In *Performance*. Blender goes through a material again each time nodes are added to it or taken
 out, and *Color correction* and *Terrain blending* work through nodes in the tile materials. With a
 thousand tiles loaded, ticking one of those boxes freezes the viewport for 4 to 7 s (Blender 5.3, an
 RTX A1000 laptop).
@@ -193,16 +197,18 @@ outline: they are blended without writing depth.
 
 ## Cache
 
-The section is open by default. It holds the disk cache and its bin, and:
+In the add-on preferences: **Disk cache** and its bin under *Cache, local tilesets, library*, and in
+*Performance*:
 
 - **cesium-native cache MB**: memory for tiles that are loaded but no longer shown, so that coming
   back to a view is instant. It is not a ceiling on what is shown: tiles in view are never dropped.
   It is memory of the computer (RAM), not of the graphics card. cesium-native counts the decoded textures
   in it, about 0.6 MB per Google tile, so the default of 512 MB holds about 900 of them: one view over a
   city. When the cache is full and tiles are unloaded as they leave the view (20 or more in 10 seconds), a
-  hint shows under the setting. A bigger cache keeps those tiles, so orbiting a place stops loading them
+  hint shows in LOD / Streaming, and *Cache full* at the top of Tilesets, each with a button to the
+  preferences. A bigger cache keeps those tiles, so orbiting a place stops loading them
   again; it also means more of Blender's memory (about 1 GB more at 1,024 MB) and slower updates while
   streaming (a third to a half longer, measured). See [Performance](/dev/performance#round-9).
-- With the pure Python backend: *Max Tiles*, *Foveation cone*, *Edge SSE relax*, *Detail falloff* and
-  *Max distance*.
-- Build time while navigating, the disk cache, and statistics per tileset.
+- With the pure Python backend: *Max Tiles / tileset* (Performance). *Foveation cone*, *Edge SSE relax*,
+  *Detail falloff* and *Max distance* choose what is selected, so they stay in the scene: LOD / Streaming's
+  folded *Pure Python Backend* section.

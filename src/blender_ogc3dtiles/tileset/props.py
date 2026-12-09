@@ -58,6 +58,49 @@ def _on_global_sse(self, context):
         pass
 
 
+# ── per-machine settings: in the add-on preferences, read and written through the scene ──
+# Concurrent Requests, the caches and the build budgets depend on the computer, not on the scene:
+# they live in the add-on preferences (addon_prefs, "Performance" and "Cache"). The scene keeps a
+# property of the same name whose get / set go to the preferences, so every ``props.<name>`` keeps
+# working; a value an older .blend stored stays in it, unused. Outside Blender (tests) the get
+# returns the default.
+PREF_BACKED = ("max_concurrent_requests", "native_cache_mb", "use_disk_cache", "imports_per_tick",
+               "nav_build_ms", "gather_ms", "idle_batches", "max_elements_m", "tile_shaders",
+               "max_loaded_tiles")
+
+
+def _prefs():
+    try:
+        from ..addon_prefs import _get_prefs
+        return _get_prefs(bpy.context)
+    except Exception:          # noqa: BLE001 — preferences not registered (tests)
+        return None
+
+
+def _pref_backed(name: str, default, items=None):
+    """get / set of a scene property whose value lives in the add-on preferences. ``items``: an
+    EnumProperty's identifiers, whose get / set take an index."""
+    def get(self):
+        prefs = _prefs()
+        value = getattr(prefs, name, default) if prefs is not None else default
+        return items.index(value) if items is not None and value in items else value
+
+    def put(self, value):
+        prefs = _prefs()
+        if prefs is not None:
+            setattr(prefs, name, items[value] if items is not None else value)
+    return {"get": get, "set": put}
+
+
+TILE_SHADERS = [
+    ("ALWAYS", "Instant switches", "In every tile when it loads, doing nothing until a box is ticked. "
+                                   "Ticking a box is immediate; tiles cost a little more to draw"),
+    ("ON_USE", "Lighter tiles", "Only when a box is ticked. Tiles draw at their fastest; ticking or "
+                                "unticking a box on many loaded tiles freezes the viewport for a "
+                                "few seconds"),
+]
+
+
 def _on_concurrent_requests(self, context):
     try:
         from ..ui import _state
@@ -1106,11 +1149,12 @@ class TilesSceneProps(PropertyGroup):
                     "(download and decoding), live; 20 is its own default. Python backend: "
                     "parallel downloads, applied at the next Start",
         default=20, min=1, max=64, update=_on_concurrent_requests,
+        **_pref_backed("max_concurrent_requests", 20),
     )
     max_loaded_tiles: IntProperty(
         name="Max Loaded Tiles",
         description="Evict least-recently-wanted hidden tiles beyond this count",
-        default=500, min=10, max=5000,
+        default=500, min=10, max=5000, **_pref_backed("max_loaded_tiles", 500),
     )
     load_distance: FloatProperty(
         name="Load Distance (m)",
@@ -1144,7 +1188,7 @@ class TilesSceneProps(PropertyGroup):
                     "a view is instant. Tiles in view are never dropped, even far over the "
                     "limit. Counts cesium-native's own copy in RAM, not Blender's meshes or "
                     "GPU memory. Applies at the next Start",
-        default=512, min=0, soft_max=8192,
+        default=512, min=0, soft_max=8192, **_pref_backed("native_cache_mb", 512),
     )
     detail_falloff: FloatProperty(
         name="Detail Falloff (m)",
@@ -1159,7 +1203,7 @@ class TilesSceneProps(PropertyGroup):
         description="Tiles built per 50 ms tick of the streaming loop (update and draw of the "
                     "viewport): lower keeps the UI smoother while loading, higher fills the view "
                     "faster. Converged renders wait for every tile whatever it is. Live",
-        default=4, min=1, max=16,
+        default=4, min=1, max=16, **_pref_backed("imports_per_tick", 4),
     )
     max_elements_m: FloatProperty(
         name="Max points / vertices (millions)",
@@ -1167,13 +1211,14 @@ class TilesSceneProps(PropertyGroup):
                     "Over it, every tileset is streamed coarser (its SSE is multiplied) until "
                     "the view fits; detail returns when there is room. 0 = no cap. Live",
         default=0.0, min=0.0, soft_max=100.0, step=50, precision=1,
+        **_pref_backed("max_elements_m", 0.0),
     )
     nav_build_ms: FloatProperty(
         name="Build budget while navigating (ms)",
         description="While the view moves (and 0.3 s after), tile building gets this many "
                     "milliseconds per tick instead of the Imports / tick budget, so orbiting "
                     "stays fluid; loading catches up once the view rests. 0 = no change",
-        default=8.0, min=0.0, max=200.0,
+        default=8.0, min=0.0, max=200.0, **_pref_backed("nav_build_ms", 8.0),
     )
     gather_ms: FloatProperty(
         name="Gather tiles for (ms)",
@@ -1184,6 +1229,7 @@ class TilesSceneProps(PropertyGroup):
                     "every step. While the view moves, tiles are gathered for 150 ms whatever this says. "
                     "Renders are not affected",
         default=0.0, min=0.0, max=2000.0, step=1000, precision=0,
+        **_pref_backed("gather_ms", 0.0),
     )
     idle_batches: BoolProperty(
         name="Longer steps while idle",
@@ -1192,7 +1238,7 @@ class TilesSceneProps(PropertyGroup):
                     "the last ones (up to five times the Imports / tick budget): the view fills faster "
                     "and updates about twice a second. A click, the wheel or a key brings the short steps "
                     "back; moving the mouse does not",
-        default=True,
+        default=True, **_pref_backed("idle_batches", True),
     )
     auto_relight: BoolProperty(
         name="Shared shader nodes",
@@ -1540,13 +1586,8 @@ class TilesSceneProps(PropertyGroup):
         description="When the nodes of Color correction and Terrain blending are put in the tile materials. "
                     "Blender goes through a material again each time nodes are added to it: seconds of frozen "
                     "viewport for a thousand tiles. Applies to the tiles that load from now on",
-        items=[
-            ("ALWAYS", "Instant switches", "In every tile when it loads, doing nothing until a box is ticked. "
-                                           "Ticking a box is immediate; tiles cost a little more to draw"),
-            ("ON_USE", "Lighter tiles", "Only when a box is ticked. Tiles draw at their fastest; ticking or "
-                                        "unticking a box on many loaded tiles freezes the viewport for a few seconds"),
-        ],
-        default="ALWAYS",
+        items=TILE_SHADERS,
+        **_pref_backed("tile_shaders", "ALWAYS", [k for k, _n, _d in TILE_SHADERS]),
     )
     view_source: EnumProperty(
         name="Stream for",
@@ -1634,7 +1675,7 @@ class TilesSceneProps(PropertyGroup):
     use_disk_cache: BoolProperty(
         name="Disk cache",
         description="Keep unwrapped GLBs in %LOCALAPPDATA%/blender_ogc3dtiles/cache",
-        default=True,
+        default=True, **_pref_backed("use_disk_cache", True),
     )
 
     # --- Tile bounds (debug overlay, tile_bounds.py) ---

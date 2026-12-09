@@ -25,5 +25,6 @@ description: "Stream a first tileset in five steps"
   [Nodes: Material Shader](/features/nodes-material) and [Nodes: Compositor](/features/nodes-compositor).
 - **A render**: [Rendering](/features/rendering) waits for the tiles of each frame.
 
-If the interface stutters while tiles pour in, lower *Imports / tick*. Every panel is described in
+If the interface stutters while tiles pour in, lower *Imports / tick* (*Preferences > Add-ons > OGC 3D Tiles
+> Performance*). Every panel is described in
 [The sidebar](/guide/sidebar).

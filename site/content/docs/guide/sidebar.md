@@ -18,7 +18,7 @@ colour, with its legend), and the Statistics table.
 |---|---|
 | **Scene Origin** | First: one line saying where the Blender origin sits on the globe and where it comes from (the scene's georeference, a tileset, a place, typed coordinates, or not set yet), and **Change…**, which opens the choices. The exact coordinates, Origin at 3D Cursor, Origin to Sun Position and Reset Origin are in its folded *Advanced* section. |
 | **Tilesets** | At the top, what acts on every tileset: **Start** / **Stop**, with **Freeze** (snowflake) and **Clear All Tiles** (bin) on the same row, and *Max SSE (live)* under it; a tick error or the result of a copy shows above them. Then the tileset list, each entry with its own counts, *visible/loaded/queued*, and the selected tileset's fields. Below: its **Clipping** and its **Raster overlays** (overlays first on a globe, a terrain or an Image Plane), each in a box with the checkbox that switches it on. In the Clipping box the mode comes first, then the list, then the two switches; **Clip to viewport region (Alt+B)** applies to all tilesets. The Raster overlays box starts with an **Opacity** for all its overlays, then *Raster detail px* above the list. |
-| **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Viewport Performance*, with the points / vertices cap; *Statistics*, a table with a row per tileset, the total first, in two blocks: the tiles shown (eye), loaded (tick) and queued (hourglass); then, under a double rule, the vertices (points included), triangles, textures and their megapixels (Mpx) of the tiles shown (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once). |
+| **LOD / Streaming** | *Stream for* first, then Max SSE, tile bounds, a folded *Pure Python Backend* section (with that backend only), the cache-full hint when there is one, and a folded *Statistics* section: a table with a row per tileset, the total first, in two blocks: the tiles shown (eye), loaded (tick) and queued (hourglass); then, under a double rule, the vertices (points included), triangles, textures and their megapixels (Mpx) of the tiles shown (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once). **Performance and Cache…** opens the add-on preferences, where the settings of the computer are. |
 | **Nodes: Geometry** | Shared geometry nodes, demo graphs, relation lines, and a folded *Point Clouds* section: point display, radius, adaptive size. |
 | **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |
 | **Nodes: Metadata** | Read feature metadata, colour tiles by a property, elevation, tile or tileset, voxel display. |
@@ -29,23 +29,22 @@ colour, with its legend), and the Statistics table.
 The backend (cesium-native or pure Python) is chosen in the add-on preferences, in the folded *Developer*
 section.
 
-## LOD / Streaming
+## LOD / Streaming and the preferences
 
 Defaults: Max SSE 8 px, 20 concurrent requests, 4 imports per tick.
 
-**Max points / vertices (M, beta)**, in *Viewport Performance*, caps what is shown, all tilesets together. Over the cap every
-tileset is streamed coarser (its SSE is multiplied, and the panel shows by how much) until the view
+What depends on the computer rather than on the scene is in the add-on preferences, the same for every
+file: *Preferences > Add-ons > OGC 3D Tiles > Performance* holds Concurrent Requests, cesium-native cache
+MB, Imports / tick, Build ms while navigating, Gather tiles for ms, Longer steps while idle, **Max points /
+vertices (M, beta)**, Tile materials, Tile materials from a template, Decoded textures and, for the pure
+Python backend, Max Tiles / tileset; *Cache, local tilesets, library* holds Disk cache and its bin. The
+scene keeps Max SSE, Stream for, the tile bounds and the pure Python backend's foveation, detail falloff
+and max distance, which choose what is shown. See [LOD / Streaming](/features/lod-streaming).
+
+**Max points / vertices (M, beta)** caps what is shown, all tilesets together. Over the cap every
+tileset is streamed coarser (its SSE is multiplied, and LOD / Streaming shows by how much) until the view
 fits; detail returns when there is room. 0, the default, means no cap. The coarsest tiles of a tileset
 are always shown, so a cap below their size cannot be met.
-
-*Viewport Performance* holds Imports / tick and the build time while navigating: how much tile building
-each step of the viewport loop does. Renders wait for every tile whatever they are.
-
-*Cache*, open by default, holds the disk cache, and:
-
-- with cesium-native, its cache size in MB. This is memory for tiles that are loaded but no longer
-  shown; it is not a cap on what is shown.
-- with the pure Python backend, Max Tiles, foveation, detail falloff and max distance.
 
 ## The four node rows
 

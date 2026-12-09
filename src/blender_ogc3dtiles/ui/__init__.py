@@ -3010,11 +3010,9 @@ def _tick_native(scene, props, st, now) -> bool:
     batch = []
     live = st.setdefault("live", {})
     freed_now = backend.pop_freed()
-    if freed_now or st.get("unload_times"):         # for the hint under the cache setting (budget.cache_too_small)
+    if freed_now or st.get("unload_times"):         # the cache-full hint (budget.cache_too_small)
         from ..tileset.budget import note_unloads
         note_unloads(st.setdefault("unload_times", []), now, len(freed_now))
-        if not st.get("cache_hint_shown"):
-            _open_cache_on_hint(props, st, now)
     for key in freed_now:
         # a tile freed and loaded again in the same update is rebuilt (inside
         # backend.tick) before we get here: this free is for the object that
@@ -3372,7 +3370,8 @@ def _draw_stream_controls(layout, context) -> None:
     if _state["streams"] and _cache_hint(props) and not _python_backend_in_use(context):
         row = layout.row()
         row.alert = True
-        row.label(text="Cache full: LOD / Streaming", icon="ERROR")     # (longer is cut in a narrow sidebar)
+        row.label(text="Cache full", icon="ERROR")
+        _prefs_button(row, "Preferences")
     row = layout.row(align=True)
     row.scale_y = 1.6           # the main action
     if not props.is_streaming:
@@ -3778,10 +3777,7 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
         layout = self.layout
         props = context.scene.ogc3dtiles
         _draw_view_source(layout, props)
-        col = layout.column(align=True)
-        col.label(text="Settings")
-        col.prop(props, "max_screen_space_error", text="Max SSE (live)")
-        col.prop(props, "max_concurrent_requests", text="Concurrent Requests")
+        layout.prop(props, "max_screen_space_error", text="Max SSE (live)")
         col = layout.column(align=True)
         col.prop(props, "tile_bounds", text="Tile bounds")
         if props.tile_bounds != "OFF":
@@ -3791,69 +3787,39 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 row.prop(props, "tile_bounds_color", text="")
             row.prop(props, "tile_bounds_width", text="Width")
             row.prop(props, "tile_bounds_depth", text="", icon="HIDE_ON")
-        n_out = 0 if _python_backend_in_use(context) else _cache_hint(props)
-        wm = context.window_manager
-        if hasattr(wm, "ogc3d_lod_cache_open"):      # open state on a property: the hint can open it
-            sub_h, sub = layout.panel_prop(wm, "ogc3d_lod_cache_open")
-        else:
-            sub_h, sub = layout.panel("ogc3d_lod_cache", default_closed=True)
-        sub_h.label(text="Cache", icon="ERROR" if n_out else "NONE")
-        if sub:
-            if _python_backend_in_use(context):     # the pure Python traversal only
-                sub.prop(props, "max_loaded_tiles", text="Max Tiles / tileset")
+        python = _python_backend_in_use(context)
+        if python:                                   # the pure Python traversal: what it selects
+            sub_h, sub = layout.panel("ogc3d_lod_python", default_closed=True)
+            sub_h.label(text="Pure Python Backend")
+            if sub:
                 row = sub.row(align=True)
                 row.prop(props, "foveated_cone", text="Foveation cone")
                 row.prop(props, "foveated_relaxation", text="Edge SSE relax")
                 sub.prop(props, "detail_falloff", text="Detail Falloff m")
                 sub.prop(props, "load_distance", text="Max Distance m")
-            else:
-                sub.prop(props, "native_cache_mb", text="cesium-native cache MB")
-                if n_out:
-                    col = sub.column(align=True)
-                    col.label(text=f"Cache full: {n_out} tiles unloaded in 10 s", icon="INFO")
-                    col.label(text="as they left the view. A bigger cache keeps")
-                    col.label(text="them: more memory (RAM), slower updates.")
-            row = sub.row(align=True)
-            row.prop(props, "use_disk_cache", text="Disk cache")
-            row.operator("ogc3dtiles.clear_cache", icon="TRASH", text="")
-        # how much tile building the viewport loop does per tick: viewport only, renders wait for every tile
-        perf_h, perf = layout.panel("ogc3d_lod_viewport_perf", default_closed=True)
-        perf_h.label(text="Viewport Performance")
-        if perf:
-            col = perf.column(align=True)
-            col.prop(props, "imports_per_tick", text="Imports / tick")
-            col.prop(props, "nav_build_ms", text="Build ms while navigating")
-            col.prop(props, "gather_ms", text="Gather tiles for ms")
-            perf.prop(props, "idle_batches")
-            col.prop(props, "max_elements_m", text="Max points / vertices (M, beta)")
-            perf.prop(props, "tile_shaders")
-            ad = context.preferences.addons.get(__package__.rpartition(".")[0])
-            if ad is not None and hasattr(ad.preferences, "material_templates"):
-                perf.prop(ad.preferences, "material_templates")     # an add-on preference: every scene
-            if ad is not None and hasattr(ad.preferences, "decoded_textures"):
-                perf.prop(ad.preferences, "decoded_textures", text="Decoded textures (more memory)")
-            if props.max_elements_m > 0 and props.is_streaming:
-                perf.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
-                                f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
+        n_out = 0 if python else _cache_hint(props)
+        if n_out:
+            col = layout.column(align=True)
+            col.label(text=f"Cache full: {n_out} tiles unloaded in 10 s", icon="INFO")
+            col.label(text="as they left the view. A bigger cache keeps")
+            col.label(text="them: more memory (RAM), slower updates.")
+            _prefs_button(col, "cesium-native cache MB…")
+        if props.max_elements_m > 0 and props.is_streaming:
+            layout.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
+                              f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
         # counted only while this section is open, at most once a second
         st_h, st_b = layout.panel("ogc3d_lod_stats", default_closed=True)
         st_h.label(text="Statistics")
         if st_b:
             _draw_stats(st_b)
+        # Concurrent Requests, the caches and the build budgets: per computer, in the preferences
+        _prefs_button(layout, "Performance and Cache…")
 
 
-def _open_cache_on_hint(props, st, now) -> None:
-    """The first time a stream's cache is found too small, its sub-panel opens to show the hint, once per stream:
-    closed again, it stays closed (its header keeps a warning icon while the hint holds)."""
-    from ..tileset.budget import cache_too_small
-    used = (st.get("stats") or {}).get("bytes") or 0
-    if not cache_too_small(used, st.get("cache_mb", props.native_cache_mb), st.get("unload_times") or [], now):
-        return
-    st["cache_hint_shown"] = True
-    try:
-        bpy.context.window_manager.ogc3d_lod_cache_open = True
-    except (AttributeError, TypeError):
-        pass
+def _prefs_button(layout, text: str) -> None:
+    """The add-on preferences, opened at this add-on: Performance, Cache, Tokens and Keys."""
+    op = layout.operator("preferences.addon_show", text=text, icon="PREFERENCES")
+    op.module = __package__.rpartition(".")[0]
 
 
 def _cache_hint(props) -> int:
@@ -4591,9 +4557,6 @@ def register():
     from . import origin_panel, tokens_ui
     origin_panel.register()
     tokens_ui.register()
-    bpy.types.WindowManager.ogc3d_lod_cache_open = bpy.props.BoolProperty(
-        name="Cache", default=False, options={"SKIP_SAVE"},
-        description="Open the Cache section (it opens by itself when the cesium-native cache is too small)")
     if not bpy.app.background and not bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.register(_eye_tick, first_interval=1.0, persistent=True)
     if _clip_depsgraph_watch not in bpy.app.handlers.depsgraph_update_post:
@@ -4615,8 +4578,6 @@ def register():
 
 
 def unregister():
-    if hasattr(bpy.types.WindowManager, "ogc3d_lod_cache_open"):
-        del bpy.types.WindowManager.ogc3d_lod_cache_open
     if bpy.app.timers.is_registered(_eye_tick):
         bpy.app.timers.unregister(_eye_tick)
     if _clip_depsgraph_watch in bpy.app.handlers.depsgraph_update_post:

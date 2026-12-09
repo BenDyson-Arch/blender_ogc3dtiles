@@ -12,7 +12,7 @@ measuring is done is on the [Architecture](/dev/architecture#measuring-it) page.
 | Change | Effect, on a walk through the Iconem datasets over Google 3D Tiles |
 |---|---|
 | **Solid** shading while tiles load | 460 redraws per 30 s instead of 160, no gap over 0.3 s, 60 % more tiles built. Textures are what Material Preview waits for. |
-| Lower **Imports / tick** (LOD / Streaming > Viewport Performance) | At 1 instead of 4: 30 % more redraws, 40 % fewer tiles per second. |
+| Lower **Imports / tick** (add-on preferences > Performance) | At 1 instead of 4: 30 % more redraws, 40 % fewer tiles per second. |
 | **Solid**, *Color: Texture*, to orbit | The tiles keep their textures. Drawing one frame of Rome over Google 3D Tiles, 899 tiles shown, 2.31 M faces, 1,959 materials, 233 Mpx of textures: 3.5 ms (13 ms while orbiting) against 377 ms (393 ms) in Material Preview. Switch back to Material Preview to look. A smaller texture limit (Preferences > Viewport, 512 px: 354 ms; 256 px: 283 ms) changes Material Preview much less: most of its cost is not the texels. |
 | Navigate | While the view moves the build budget is already the small one (*Build ms while navigating*, 8 ms). |
 | Higher **Max SSE** | Fewer and coarser tiles: everything above scales with the number of tiles. |
@@ -466,7 +466,7 @@ Each step that changes tiles is followed by Blender's update and by a redraw: 50
 the step built. A step limited to 48 ms of building leaves most of the time to them. While no click, wheel
 or key event has come for half a second (mouse motion counted too at first, see
 [below](#mouse-motion-and-the-longer-steps)) and the view is at rest, a step now builds for as long as Blender took
-after the last ones, up to five times the *Imports / tick* budget (*Longer steps while idle*, Viewport
+after the last ones, up to five times the *Imports / tick* budget (*Longer steps while idle*, add-on preferences >
 Performance). Each change alone, one run each, against 4,031 to 4,082 tiles before:
 
 | | Tiles built | Blender's updates | Shown at the end of each view |
@@ -652,7 +652,7 @@ of this section.
 ### Fewer, larger steps
 
 Since each step that changes a tile is followed by an update and a redraw, building the tiles of several steps
-together looked like a saving. *Gather tiles for ms* (Viewport Performance) does it: tiles that finish loading
+together looked like a saving. *Gather tiles for ms* (add-on preferences > Performance) does it: tiles that finish loading
 are queued, nothing changes in Blender (such a step takes a few ms and still asks cesium-native for the next
 tiles), and every so often they are built, shown and hidden together. Over Rome, 120 s, one or two runs each:
 
@@ -1701,7 +1701,7 @@ read, decode and hand the tile over again all the same, and the hand-over costs 
 And the objects kept would sit in the dependency graph: 40 to 80 tiles are unloaded a second, so 5 s is 200 to
 400 objects more, 6 to 12 ms on each of the 800 to 900 updates of a run. **Recommendation: no keep-alive.**
 
-The setting that ends the churn exists: *cesium-native cache MB* (LOD / Streaming). At 2,048 MB the builds are
+The setting that ends the churn exists: *cesium-native cache MB* (add-on preferences > Performance). At 2,048 MB the builds are
 2 to 3.5 times fewer and the view is fuller at the end (485 to 513 tiles shown and 180 to 235 still to load,
 against 242 to 336 and 433 to 532). The price is the cadence: 930 to 1,240 hidden tiles then stay in the
 dependency graph, Blender's update doubles (53 to 58 ms against 25) and the view is redrawn half as often.
@@ -2293,7 +2293,7 @@ The first textured tile of a tileset gets its material built node by node and dr
 that is on (clip, color correction, terrain blending). A copy of it is kept. Each later tile starts from a
 copy of that copy (0.2 ms) and takes its own image. The settings still run on it and find their nodes in
 place. Voxels, tiles with metadata, and scenes with Shared shader nodes, X-ray or Shadeless are built the
-long way, and so is every tile when *Tile materials from a template* is off (LOD / Streaming > Viewport
+long way, and so is every tile when *Tile materials from a template* is off (add-on preferences > Performance
 Performance; also in Preferences > Developer). Point tiles, splat tiles and tiles without a texture have
 templates of their own, and a tileset's raster overlays have their nodes in its templates.
 

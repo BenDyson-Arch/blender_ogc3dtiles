@@ -174,7 +174,7 @@ on screen, Blender 5.3, orbiting view:
 | stopped, Rendered (EEVEE) | 147 ms |
 
 The knobs: *Imports / tick* is the build budget when the view rests
-(12 ms per import); *Build ms while navigating* (LOD / Streaming > Viewport Performance)
+(12 ms per import); *Build ms while navigating* (add-on preferences > Performance)
 is the budget while the view moves and 0.3 s after, so orbiting stays fluid
 and loading catches up when you stop; Solid shading draws fastest; with
 raster overlays, *Raster detail* trades imagery resolution for fewer
