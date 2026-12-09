@@ -130,9 +130,9 @@ def is_google_entry(it) -> bool:
     return it.kind == "TILESET" and tokens.is_google_url(it.url)
 
 
-def draw_entry_token(layout, it, props, fold_label) -> None:
+def draw_entry_token(layout, it, props) -> None:
     """Under an ion or Google entry's address: where its token comes from when that needs
-    saying, and the folded Token Override. ``fold_label``: the sidebar's fold header."""
+    saying, and the folded Token Override."""
     if is_ion_entry(it):
         src = tokens.ion_token_source(it.ion_token, props.cesium_ion_token)
         if not src:
@@ -151,9 +151,9 @@ def draw_entry_token(layout, it, props, fold_label) -> None:
             _prefs_button(row)
     else:
         return
-    box = layout.box()
-    fold_label(box.row(align=True), it, "show_token", "Token Override", "KEY_HLT")
-    if not it.show_token:
+    from . import _fold
+    box = _fold(layout, it, "show_token", "Token Override", "KEY_HLT")
+    if box is None:
         return
     if is_ion_entry(it):
         box.prop(it, "ion_token", text="Token")
@@ -185,10 +185,9 @@ def draw_overlay_token(layout, ov) -> None:
         row.label(text={"ION": "No Cesium ion token", "BING": "No Bing key",
                         "GOOGLE": "No Google key"}[ov.kind], icon="ERROR")
         _prefs_button(row)
-    box = layout.box()
-    from . import _fold_label
-    _fold_label(box.row(align=True), ov, "show_token", "Token Override", "KEY_HLT")
-    if ov.show_token:
+    from . import _fold
+    box = _fold(layout, ov, "show_token", "Token Override", "KEY_HLT")
+    if box is not None:
         box.prop(ov, "key", text="Token")
         if ov.key.strip():
             _file_token_row(box, ov.key.strip(), tokens.PREFS[ov.kind], "OVERLAY",

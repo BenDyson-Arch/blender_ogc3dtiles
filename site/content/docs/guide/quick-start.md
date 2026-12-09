@@ -15,7 +15,7 @@ description: "Stream a first tileset in five steps"
 
 ## What to try next
 
-- **Imagery**: tick *Raster overlays* and add OpenStreetMap or Esri World Imagery from the bookmark
+- **Imagery**: tick *Raster Overlays* and add OpenStreetMap or Esri World Imagery from the bookmark
   button. See [Raster overlays](/features/raster-overlays).
 - **Somewhere else**: Scene Origin, **Change…** > *Search for a Place*, type a city. See
   [Scene origin](/features/scene-origin).

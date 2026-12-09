@@ -15,7 +15,8 @@ on meshes, point clouds and Gaussian splats.
 
 1. Draw the shape: a Circle or Plane mesh, a polyline or a closed curve in Top view for an outline,
    or a Cube for a box.
-2. Select it, select the tileset in the list, tick **Clipping** and press **+**. Ticking *Clipping* on an
+2. Select it, select the tileset in the 3D Tiles list, tick **Clipping** (a fold under the tileset's fields)
+   and press **+**. Ticking *Clipping* on an
    entry with no clip object adds an empty row: pick the object in it, or press **+**, which fills it.
 
 In the box the mode comes first, then the list, then the two switches (*Also cut in Solid view and exports*,
@@ -54,8 +55,8 @@ box gets slow on a large scene. Point clouds and splats always lose the cut poin
 ## Viewport region (Alt+B)
 
 Blender's clipping region (Alt+B) only cuts in Solid and Wireframe shading; EEVEE ignores it.
-**Clip to viewport region**, the third row of a tileset's *Clipping* box, makes Material Preview and
-Rendered honour it too. It is one setting for every tileset, whichever tileset's box you tick it in. Drag a region with Alt+B to clip, press Alt+B again to clear. It is on by default.
+**Clip to viewport region**, the third row of a tileset's *Clipping* fold, makes Material Preview and
+Rendered honour it too. It is one setting for every tileset, whichever tileset's fold you tick it in. Drag a region with Alt+B to clip, press Alt+B again to clear. It is on by default.
 
 The region comes from the largest 3D viewport, and F12 renders use the region that viewport last had.
 

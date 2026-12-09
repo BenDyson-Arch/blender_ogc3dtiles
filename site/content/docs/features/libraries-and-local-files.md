@@ -110,7 +110,7 @@ Almería (36.8388, -2.4611). The city photomeshes are best seen from a landmark 
 3.0633). An entry cannot carry a starting view; its notes give the town.
 
 An entry's notes (what it holds, its licence and credit, where to set the origin) show as the tooltip of its
-row in the picker and, once it is added, behind the info button (**i**) beside **Type** in its **Properties**: the
+row in the picker and, once it is added, behind the info button (**i**) beside **Type** in **3D Tiles**: the
 tooltip shows them, a click opens them in a popup. They are saved with the scene.
 
 The thirteen that need no key load in Blender 5.3; a view of one completes in 0.3 s to 13 s.

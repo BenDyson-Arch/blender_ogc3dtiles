@@ -3388,7 +3388,9 @@ def _draw_stream_controls(layout, context) -> None:
 
 
 class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
-    bl_label = "Tilesets"
+    """Data: what acts on every tileset at the top, then its two sections, 3D Tiles and Raster
+    Overlays, each a list with the selected entry's settings under it."""
+    bl_label = "Data"
     bl_idname = "OGC3D_PT_main"
     bl_order = 1
     bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
@@ -3397,103 +3399,181 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
     def poll(cls, context):
         return True
 
+    def draw_header(self, context):
+        self.layout.label(text="", icon="OUTLINER_COLLECTION")
+
     def draw(self, context):
         layout = self.layout
         if not hasattr(context.scene, "ogc3dtiles"):
             layout.label(text="Properties not registered", icon="ERROR")
             layout.operator("script.reload", text="Reload Scripts")
             return
-        props = context.scene.ogc3dtiles
         _draw_stream_controls(layout, context)
+
+
+def _active_entry(context):
+    """(tileset entry, its stream or None) of the list's selection, or (None, None)."""
+    props = context.scene.ogc3dtiles
+    if not 0 <= props.active_tileset < len(props.tilesets):
+        return None, None
+    it = props.tilesets[props.active_tileset]
+    return it, (_state["streams"].get(it.uid) if it.uid else None)
+
+
+def _fold(layout, data, show: str, text: str, icon: str = "NONE", use: str = ""):
+    """A folded part of a section, Blender's own fold (a layout panel, its open state in ``show``),
+    with the checkbox ``use`` in its header when it is something to switch on. Returns the layout to
+    draw in, greyed while unticked; None when folded."""
+    head, body = layout.panel_prop(data, show)
+    if use:
+        head.prop(data, use, text="")
+    head.label(text=text, icon=icon)
+    if body is not None and use:
+        body.active = bool(getattr(data, use))
+    return body
+
+
+def _list_buttons(row, add: str, remove: str, library: str):
+    """The column beside a list, the same for both sections: add, remove, then the library."""
+    col = row.column(align=True)
+    col.operator(add, icon="ADD", text="")
+    col.operator(remove, icon="REMOVE", text="")
+    col.separator()
+    col.operator(library, icon="BOOKMARKS", text="")
+    return col
+
+
+LIST_ROWS = 4                           # both lists of Data
+
+
+class _DataSection(_OGC3DSidebar):
+    bl_parent_id = "OGC3D_PT_main"
+
+    @classmethod
+    def poll(cls, context):
+        return hasattr(context.scene, "ogc3dtiles")
+
+
+class OGC3D_PT_DataTiles(_DataSection, Panel):
+    """3D Tiles: the tileset list, and the selected tileset's settings under it."""
+    bl_label = "3D Tiles"
+    bl_idname = "OGC3D_PT_data_tiles"
+    bl_order = 0
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon="MESH_GRID")
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.ogc3dtiles
         row = layout.row()
-        row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset", rows=5)
-        col = row.column(align=True)
-        col.operator("ogc3dtiles.tileset_add", icon="ADD", text="")
-        col.operator("ogc3dtiles.tileset_remove", icon="REMOVE", text="")
-        col.separator()
-        col.operator("ogc3dtiles.library_add", icon="BOOKMARKS", text="")
+        row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset",
+                          rows=LIST_ROWS)
+        col = _list_buttons(row, "ogc3dtiles.tileset_add", "ogc3dtiles.tileset_remove",
+                            "ogc3dtiles.library_add")
         col.separator()
         col.operator("ogc3dtiles.setup_copy", icon="COPYDOWN", text="")
         col.operator("ogc3dtiles.setup_paste", icon="PASTEDOWN", text="")
-        if 0 <= props.active_tileset < len(props.tilesets):
-            it = props.tilesets[props.active_tileset]
-            st = _state["streams"].get(it.uid) if it.uid else None
-            from .. import blend
-            background = blend.is_background(it, st)
-            b = layout.box()                         # foldable like the boxes under it, with nothing to switch on
-            _fold_label(b.row(align=True), it, "show_properties", "Properties", "PROPERTIES")
-            if it.show_properties:
-                _draw_properties(b, it, st)
-            # per tileset, each in its own box so they read as things to switch on
-            # imagery first on what is only there to carry it (a plane, a globe, a terrain)
-            for box in (("overlays", "clipping") if it.kind in ("PLANE", "GLOBE", "TERRAIN")
-                        else ("clipping", "overlays")):
-                b = layout.box()
-                if box == "clipping":
-                    body = _fold_header(b, it, "use_clipping", "show_clipping",
-                                        f"Clipping ({len(it.clip_polygons)})" if it.clip_polygons else "Clipping",
-                                        "SHADING_BBOX")
-                    if body is not None:
-                        _draw_clipping(body, it, st, props)
-                else:                   # raster overlays draped on this tileset (cesium-native backend)
-                    body = _fold_header(b, it, "use_overlays", "show_overlays",
-                                        f"Raster overlays ({len(it.overlays)})" if it.overlays else "Raster overlays",
-                                        "TEXTURE")
-                    if body is not None:
-                        _draw_overlays(body, it, st)
-            body = _fold_header(layout.box(), it, "use_color", "show_color", "Color correction", "FCURVE")
+        it, st = _active_entry(context)
+        if it is None:
+            if not props.tilesets:           # nothing to set up yet: say how to add an entry
+                row = layout.row(align=True)                 # the two buttons' own icons, inline
+                row.alignment = "LEFT"
+                row.label(text="Add a tileset first:", icon="ERROR")
+                row.label(text="", icon="ADD")
+                row.label(text="or")
+                row.label(text="", icon="BOOKMARKS")
+            else:
+                layout.label(text="Select an entry of the list", icon="INFO")
+            return
+        _draw_properties(layout.column(), it, st)
+        body = _fold(layout, it, "show_clipping",
+                     f"Clipping ({len(it.clip_polygons)})" if it.clip_polygons else "Clipping",
+                     "SHADING_BBOX", "use_clipping")
+        if body is not None:
+            _draw_clipping(body, it, st, props)
+        _draw_markers(layout, it, st, props)
+        from .. import blend
+        if blend.enabled() and (it.use_blend or blend.is_background(it, st)):
+            body = _fold(layout, it, "show_blend", "Terrain Blending (beta)", "MOD_OCEAN",
+                         "use_blend")
             if body is not None:
-                _draw_color(body, it, st, props)
-            n_ds = len(st.get("datasets") or ()) if st is not None else 0
-            from ..tileset.feature_meta import TILESET_METADATA
-            n_all = len(TILESET_METADATA.datasets_of(st.get("url") or "")) if st is not None else 0
-            if it.kind == "AGGREGATE" or n_ds or n_all:      # only a tileset of tilesets has datasets to mark
-                b = layout.box()        # the tileset's own settings
-                b = _fold_header(b, it, "dataset_empties", "show_markers",
-                                 f"Markers - datasets locations ({n_ds})" if n_ds else "Markers - datasets locations",
-                                 "PINNED")
-                if b is not None:
-                    b.prop(it, "dataset_marker_px", text="Dot radius (px)")
-                    from .. import dataset_footprints
-                    n_fp = dataset_footprints.count(props, st) if st is not None else 0
-                    row = b.row()
-                    row.active = n_fp > 0 or st is None
-                    row.prop(it, "dataset_footprints", text=f"Footprints ({n_fp})" if n_fp else "Footprints")
-                    if it.dataset_footprints and st is not None and st.get("backend") is not None and n_all:
-                        # why no outline shows: the set gives none, or only loaded datasets have an Empty to draw at
-                        n_with = sum(1 for r in TILESET_METADATA.datasets_of(st.get("url") or "") if r.get("footprint"))
-                        if not n_with:
-                            b.label(text="This set gives no footprints", icon="INFO")
-                        elif n_with > n_fp and not it.dataset_markers:
-                            b.label(text=f"{n_fp} of {n_with} outlines: tick the box below for all", icon="INFO")
-                    act = getattr(bpy.context, "active_object", None)
-                    if act is not None and act.get("ogc3dtiles_dataset") and act.parent is not None \
-                            and st is not None and act.parent.name == st.get("root_obj"):
-                        row = b.row(align=True)      # the dataset whose Empty is active: its tileset's address
-                        row.label(text=act.name[:40], icon="EMPTY_AXIS")
-                        row.operator("ogc3dtiles.dataset_url_copy", text="Copy URL", icon="COPYDOWN")
-                    b.prop(it, "dataset_markers",
-                           text=f"Also the {n_all - n_ds} datasets not loaded yet (beta)" if n_all > n_ds
-                           else "Also the datasets not loaded yet (beta)")
-                    if st is None or st.get("backend") is None:
-                        b.label(text="Start streaming: markers appear with the tiles", icon="INFO")
-            if blend.enabled() and (it.use_blend or background):
-                body = _fold_header(layout.box(), it, "use_blend", "show_blend", "Terrain blending (beta)", "MOD_OCEAN")
-                if body is not None:
-                    _draw_blend(body, it, st, props)
-            elif blend.enabled():                    # a dataset: the box is on the terrain it blends into
-                host = next((t for t in props.tilesets if t.use_blend and t != it), None)
-                if host is not None:
-                    layout.label(text=f"Blends into {host.name[:32]}", icon="MOD_OCEAN")
-        elif not props.tilesets:           # nothing to set up yet: say how to add an entry
-            row = layout.row(align=True)                 # the two buttons' own icons, inline
-            row.alignment = "LEFT"
-            row.label(text="Add a tileset first:", icon="ERROR")
-            row.label(text="", icon="ADD")
-            row.label(text="or")
-            row.label(text="", icon="BOOKMARKS")
-        else:
-            layout.label(text="Select an entry of the list", icon="INFO")
+                _draw_blend(body, it, st, props)
+        elif blend.enabled():                    # a dataset: the switch is on its terrain
+            host = next((t for t in props.tilesets if t.use_blend and t != it), None)
+            if host is not None:
+                layout.label(text=f"Blends into {host.name[:32]}", icon="MOD_OCEAN")
+
+
+class OGC3D_PT_DataOverlays(_DataSection, Panel):
+    """Raster Overlays: the selected tileset's overlays, the selected overlay's settings under them,
+    and the tileset's Color Correction."""
+    bl_label = "Raster Overlays"
+    bl_idname = "OGC3D_PT_data_overlays"
+    bl_order = 1
+
+    @classmethod
+    def poll(cls, context):
+        return hasattr(context.scene, "ogc3dtiles") and _active_entry(context)[0] is not None
+
+    def draw_header(self, context):
+        it, _st = _active_entry(context)
+        self.layout.prop(it, "use_overlays", text="")
+        self.layout.label(text="", icon="TEXTURE")
+
+    def draw(self, context):
+        layout = self.layout
+        props = context.scene.ogc3dtiles
+        it, st = _active_entry(context)
+        sub = layout.row()
+        sub.active = False
+        sub.label(text=f"On {it.name[:40]}")         # the tileset of the 3D Tiles list they drape
+        _draw_overlays(layout, it, st)
+        layout.separator(type="LINE")             # the tileset's grading, apart from its overlays
+        body = _fold(layout, it, "show_color", "Color Correction", "FCURVE", "use_color")
+        if body is not None:
+            row = body.row()
+            row.active = False                       # (color_correct: after the overlay mixes)
+            row.label(text="The whole tileset: its texture and every overlay")
+            _draw_color(body, it, st, props)
+
+
+def _draw_markers(layout, it, st, props) -> None:
+    """Markers of the datasets of a tileset of tilesets: a fold of 3D Tiles."""
+    n_ds = len(st.get("datasets") or ()) if st is not None else 0
+    from ..tileset.feature_meta import TILESET_METADATA
+    n_all = len(TILESET_METADATA.datasets_of(st.get("url") or "")) if st is not None else 0
+    if not (it.kind == "AGGREGATE" or n_ds or n_all):      # only a tileset of tilesets has datasets
+        return
+    b = _fold(layout, it, "show_markers", f"Markers ({n_ds})" if n_ds else "Markers", "PINNED",
+              "dataset_empties")
+    if b is None:
+        return
+    b.prop(it, "dataset_marker_px", text="Dot radius (px)")
+    from .. import dataset_footprints
+    n_fp = dataset_footprints.count(props, st) if st is not None else 0
+    row = b.row()
+    row.active = n_fp > 0 or st is None
+    row.prop(it, "dataset_footprints", text=f"Footprints ({n_fp})" if n_fp else "Footprints")
+    if it.dataset_footprints and st is not None and st.get("backend") is not None and n_all:
+        # why no outline shows: the set gives none, or only loaded datasets have an Empty to draw at
+        n_with = sum(1 for r in TILESET_METADATA.datasets_of(st.get("url") or "")
+                     if r.get("footprint"))
+        if not n_with:
+            b.label(text="This set gives no footprints", icon="INFO")
+        elif n_with > n_fp and not it.dataset_markers:
+            b.label(text=f"{n_fp} of {n_with} outlines: tick the box below for all", icon="INFO")
+    act = getattr(bpy.context, "active_object", None)
+    if act is not None and act.get("ogc3dtiles_dataset") and act.parent is not None \
+            and st is not None and act.parent.name == st.get("root_obj"):
+        row = b.row(align=True)      # the dataset whose Empty is active: its tileset's address
+        row.label(text=act.name[:40], icon="EMPTY_AXIS")
+        row.operator("ogc3dtiles.dataset_url_copy", text="Copy URL", icon="COPYDOWN")
+    b.prop(it, "dataset_markers",
+           text=f"Also the {n_all - n_ds} datasets not loaded yet (beta)" if n_all > n_ds
+           else "Also the datasets not loaded yet (beta)")
+    if st is None or st.get("backend") is None:
+        b.label(text="Start streaming: markers appear with the tiles", icon="INFO")
 
 
 def _draw_properties(b, it, st) -> None:
@@ -3555,12 +3635,12 @@ def _draw_properties(b, it, st) -> None:
     from .extras import draw_entry_tools
     draw_entry_tools(b, it)
     from .tokens_ui import draw_entry_token
-    draw_entry_token(b, it, bpy.context.scene.ogc3dtiles, _fold_label)
+    draw_entry_token(b, it, bpy.context.scene.ogc3dtiles)
     row = b.row(align=True)
     row.prop(it, "use_own_sse", text="")
     sub = row.row(align=True)
     sub.enabled = it.use_own_sse
-    sub.prop(it, "max_sse", text="Tileset Max SSE")
+    sub.prop(it, "max_sse", text="Tileset Max SSE")       # over Max SSE (live), for this one
     if st is not None:
         if st.get("error"):
             b.label(text=st["error"][:60], icon="ERROR")
@@ -3569,30 +3649,6 @@ def _draw_properties(b, it, st) -> None:
     if st is not None and st.get("backend") is not None and not background and not it.use_blend \
             and it.kind != "PLANE":                  # (a plane's button is next to its Height)
         b.operator("ogc3dtiles.match_heights", icon="TRIA_DOWN_BAR")
-
-
-def _fold_label(row, it, show: str, text: str, icon: str = "NONE") -> None:
-    """The name of a box and its arrow: a click on either folds or unfolds it, as on a Blender panel header."""
-    left = row.row(align=True)
-    left.alignment = "LEFT"
-    left.prop(it, show, text=text, icon=icon, emboss=False, toggle=True)
-    right = row.row(align=True)
-    right.alignment = "RIGHT"
-    right.prop(it, show, text="", icon="TRIA_DOWN" if getattr(it, show) else "TRIA_LEFT", emboss=False)
-
-
-def _fold_header(b, it, use: str, show: str, text: str, icon: str = "NONE"):
-    """The first row of a box: its checkbox, its icon and name, and an arrow that folds it, ticked or not, as a
-    Blender panel with a checkbox in its header. Returns the layout to draw the content in, greyed while the
-    box is unticked; None when folded."""
-    row = b.row(align=True)
-    row.prop(it, use, text="")
-    _fold_label(row, it, show, text, icon)
-    if not getattr(it, show):
-        return None
-    col = b.column()
-    col.active = bool(getattr(it, use))
-    return col
 
 
 def _draw_color(b, it, st, props) -> None:
@@ -3619,62 +3675,72 @@ def _draw_color(b, it, st, props) -> None:
         b.label(text="Applies while streaming", icon="INFO")
 
 
-def _draw_overlays(b, it, st) -> None:
-    """Overlay list + the selected overlay's fields, inside the tileset box."""
-    b.prop(it, "overlay_opacity", text="Opacity", slider=True)
-    b.prop(it, "overlay_detail_px", text="Raster detail px")
-    row = b.row()
-    row.template_list("OGC3D_UL_Overlays", "", it, "overlays", it, "active_overlay", rows=2)
-    col = row.column(align=True)
-    col.operator("ogc3dtiles.overlay_add", icon="ADD", text="")
-    col.operator("ogc3dtiles.overlay_remove", icon="REMOVE", text="")
-    col.operator("ogc3dtiles.overlay_library", icon="BOOKMARKS", text="")
-    if 0 <= it.active_overlay < len(it.overlays):
-        ov = it.overlays[it.active_overlay]
-        ob = b.box()
-        ob.prop(ov, "kind", text="Type")
-        if ov.kind in ("URL", "TMS", "WMTS", "WMS", "BING"):
-            ob.prop(ov, "url", text="URL")
-        if ov.kind == "GEOJSON":
-            row = ob.row(align=True)
-            row.prop(ov, "url", text="File / URL")
-            row.operator("ogc3dtiles.overlay_browse", text="", icon="FILEBROWSER")
-            # the two swatches on one row, each under its own name: a colour with an opacity shows it as a
-            # checkerboard in the right half of its swatch (Blender's drawing of a colour that has alpha)
-            row = ob.row()                           # not aligned: a gap keeps the two swatches apart
-            col = row.column(align=True)
-            col.label(text="Fill")
-            col.prop(ov, "geojson_color", text="")
-            col = row.column(align=True)
-            col.label(text="Stroke")
-            col.prop(ov, "geojson_stroke", text="")
-            ob.prop(ov, "line_width", text="Line width")
-        if ov.kind == "ION":
-            ob.prop(ov, "url", text="Asset id")
-        if ov.kind in ("WMTS", "WMS", "BING", "GOOGLE"):
-            ob.prop(ov, "layer", text={"WMTS": "Layer", "WMS": "Layers", "BING": "Style",
-                                       "GOOGLE": "Map type"}[ov.kind])
-        if ov.kind == "WMTS":
-            ob.prop(ov, "style", text="Style")
-            ob.prop(ov, "matrix_set", text="Matrix set")
-        if ov.kind in ("WMTS", "WMS"):
-            ob.prop(ov, "image_format", text="Format")
-        if ov.kind in ("URL", "TMS", "WMTS", "WMS"):
-            r = ob.row(align=True)
-            r.prop(ov, "min_level", text="Min level")
-            r.prop(ov, "max_level", text="Max level")
-        ob.prop(ov, "alpha", text="Opacity", slider=True)
-        from .tokens_ui import draw_overlay_token
-        draw_overlay_token(ob, ov)                   # ion, Bing, Google: the token, Token Override
-        # ov.water (a water surface where the overlay shows) works but has no control here yet: see water.py
-        from ..io import addon_pref
-        if addon_pref("beta_scatter", False):      # beta: Scatter on colours
-            from .. import scatter as _scatter
-            _scatter.draw(ob, ov)
-        if st is not None and st.get("mode") == "python":
-            ob.label(text="Overlays need the cesium-native backend", icon="INFO")
-        elif st is not None:
-            ob.label(text="Changes apply live", icon="INFO")
+def _draw_overlays(layout, it, st) -> None:
+    """Raster Overlays: Opacity and Raster detail px of all the tileset's overlays, the list, and
+    the selected overlay's settings under it."""
+    col = layout.column()
+    col.active = it.use_overlays
+    col.prop(it, "overlay_opacity", text="Opacity (all)", slider=True)
+    col.prop(it, "overlay_detail_px", text="Raster detail px")
+    row = layout.row()
+    row.template_list("OGC3D_UL_Overlays", "", it, "overlays", it, "active_overlay", rows=LIST_ROWS)
+    _list_buttons(row, "ogc3dtiles.overlay_add", "ogc3dtiles.overlay_remove",
+                  "ogc3dtiles.overlay_library")
+    if not 0 <= it.active_overlay < len(it.overlays):
+        if not it.overlays:
+            row = layout.row(align=True)
+            row.alignment = "LEFT"
+            row.label(text="Add imagery:", icon="INFO")
+            row.label(text="", icon="ADD")
+            row.label(text="or")
+            row.label(text="", icon="BOOKMARKS")
+        return
+    ov = it.overlays[it.active_overlay]
+    ob = layout.column()
+    ob.active = it.use_overlays
+    ob.prop(ov, "kind", text="Type")
+    if ov.kind in ("URL", "TMS", "WMTS", "WMS", "BING"):
+        ob.prop(ov, "url", text="URL")
+    if ov.kind == "GEOJSON":
+        row = ob.row(align=True)
+        row.prop(ov, "url", text="File / URL")
+        row.operator("ogc3dtiles.overlay_browse", text="", icon="FILEBROWSER")
+        # the two swatches on one row, each under its own name: a colour with an opacity shows it as a
+        # checkerboard in the right half of its swatch (Blender's drawing of a colour that has alpha)
+        row = ob.row()                           # not aligned: a gap keeps the two swatches apart
+        col = row.column(align=True)
+        col.label(text="Fill")
+        col.prop(ov, "geojson_color", text="")
+        col = row.column(align=True)
+        col.label(text="Stroke")
+        col.prop(ov, "geojson_stroke", text="")
+        ob.prop(ov, "line_width", text="Line width")
+    if ov.kind == "ION":
+        ob.prop(ov, "url", text="Asset id")
+    if ov.kind in ("WMTS", "WMS", "BING", "GOOGLE"):
+        ob.prop(ov, "layer", text={"WMTS": "Layer", "WMS": "Layers", "BING": "Style",
+                                   "GOOGLE": "Map type"}[ov.kind])
+    if ov.kind == "WMTS":
+        ob.prop(ov, "style", text="Style")
+        ob.prop(ov, "matrix_set", text="Matrix set")
+    if ov.kind in ("WMTS", "WMS"):
+        ob.prop(ov, "image_format", text="Format")
+    if ov.kind in ("URL", "TMS", "WMTS", "WMS"):
+        r = ob.row(align=True)
+        r.prop(ov, "min_level", text="Min level")
+        r.prop(ov, "max_level", text="Max level")
+    ob.prop(ov, "alpha", text="Opacity", slider=True)
+    from .tokens_ui import draw_overlay_token
+    draw_overlay_token(ob, ov)                   # ion, Bing, Google: the token, Token Override
+    # ov.water (a water surface where the overlay shows) works but has no control here yet: see water.py
+    from ..io import addon_pref
+    if addon_pref("beta_scatter", False):      # beta: Scatter on colours
+        from .. import scatter as _scatter
+        _scatter.draw(ob, ov)
+    if st is not None and st.get("mode") == "python":
+        ob.label(text="Overlays need the cesium-native backend", icon="INFO")
+    elif st is not None:
+        ob.label(text="Changes apply live", icon="INFO")
 
 
 def _draw_view_source(layout, props) -> None:
@@ -4512,6 +4578,8 @@ _classes = [
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
     OGC3D_PT_MainPanel,
+    OGC3D_PT_DataTiles,
+    OGC3D_PT_DataOverlays,
     OGC3D_PT_LodPanel,
     OGC3D_PT_DisplayPanel,
     OGC3D_PT_MaterialsPanel,

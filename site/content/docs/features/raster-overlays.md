@@ -10,7 +10,7 @@ do. It needs the cesium-native backend.
 
 ## Add one
 
-1. Select a tileset and tick **Raster overlays** in its box.
+1. Select a tileset in **3D Tiles** and tick **Raster Overlays**, the section under it in the Data panel.
 2. Press the **bookmark button** under + / - and pick a preset (type a few letters to narrow the list down),
    or press **+** and fill in a source.
 
@@ -71,7 +71,7 @@ map at level 14 gives a terrain tile 200 m wide an image of about 32 x 47 pixels
 Scatter on colours is a beta feature: tick **Scatter on colours** under *Beta features* in the add-on
 preferences to show it.
 
-An overlay can serve as a mask: tick **Scatter on colours (mask)**, the folded section at the bottom of its box
+An overlay can serve as a mask: tick **Scatter on colours (mask)**, the folded section under the overlay's settings
 (unticked by default), and every tile that gets the overlay also gets objects where the overlay shows the colour of a class. Trees on the forest class of a
 land-cover map, low shrubs on its rangeland, for instance. Tiles streamed later are scattered too, and a finer
 image of the overlay replaces the coarser one on each tile.

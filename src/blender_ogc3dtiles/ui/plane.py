@@ -205,7 +205,7 @@ def area_needed(it, st) -> bool:
 
 
 def draw(layout, it, st) -> None:
-    """The plane's own settings, in the entry's Properties box."""
+    """The plane's own settings, under the entry's Type in 3D Tiles."""
     layout.row().prop(it, "plane_shape", expand=True)
     row = layout.row(align=True)
     row.prop(it, "plane_height")
@@ -213,10 +213,9 @@ def draw(layout, it, st) -> None:
         row.operator("ogc3dtiles.match_heights", text="", icon="TRIA_DOWN_BAR")
     if not area_needed(it, st):
         return
-    from . import _fold_label
-    box = layout.box()
-    _fold_label(box.row(align=True), it, "show_plane_area", "Area, degrees", "SELECT_SET")
-    if not it.show_plane_area:
+    from . import _fold
+    box = _fold(layout, it, "show_plane_area", "Area, degrees", "SELECT_SET")
+    if box is None:
         return
     col = box.column(align=True)
     row = col.row(align=True)

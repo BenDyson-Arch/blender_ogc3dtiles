@@ -60,7 +60,7 @@ fade into the terrain.
 
 1. Add the dataset and the background to the list: a *WGS84 globe*, a *Quantized-mesh terrain*, Cesium
    World Terrain, Google Photorealistic 3D Tiles or Bing.
-2. Select the background. Under *Color correction*, tick **Terrain blending (beta)**. The box only
+2. Select the background. In 3D Tiles, tick **Terrain Blending (beta)**. The fold only
    shows on an entry of type *WGS84 globe* or *Quantized-mesh terrain*, and on any tileset whose root
    volume is more than 1000 km in radius once it streams (Google, Bing, Cesium World Terrain). A Cesium
    ion entry shows it before the first Start too, since it may be a terrain. A tileset of tilesets is never
