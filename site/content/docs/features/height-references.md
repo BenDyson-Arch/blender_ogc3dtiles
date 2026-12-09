@@ -53,7 +53,7 @@ Mapterhorn keep each source survey's own datum; Re:Earth Terrain serves both, an
 `elevation` one; PLATEAU terrain is in ellipsoid heights.
 
 The add-on moves nothing by itself: a dataset is shown where its tileset says it is. The one place it uses
-the geoid is *Search place*, to turn the ground's height above sea level into the `h_WGS84` of the scene origin.
+the geoid is *Search for a Place*, to turn the ground's height above sea level into the `h_WGS84` of the scene origin.
 
 ## Match Height to Terrain
 

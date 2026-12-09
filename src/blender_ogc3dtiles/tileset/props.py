@@ -421,9 +421,9 @@ def _on_origin_text(self, context):
 # in ──────────
 LOCATION_CHOICES = [
     ("GEOREF", "Use Scene Georeference",
-     "The scene's georeference (its SRID, crs x and crs y, or a GeoTools anchor): the origin "
-     "follows it, and with a CRS each tileset is fitted to its map projection. Nothing is written "
-     "to it while it is followed", 0),
+     "The scene's georeference (its SRID, crs x and crs y, or the anchor point of the scene's "
+     "project): the origin follows it, and with a CRS each tileset is fitted to its map "
+     "projection. Nothing is written to it while it is followed", 0),
     ("AUTO", "Centre on First Tileset",
      "Centre on the first tileset; later starts keep the origin when the new tileset is within "
      "'Reuse within' of it", 1),
@@ -466,9 +466,8 @@ def _set_location_choice(self, value):
 
 
 CRS_CHOICES = [
-    ("SCENE", "Scene CRS", "The scene's projected CRS (BlenderGIS's SRID, or a GeoTools project's "
-                           "CRS); "
-     "latitude / longitude when it has none"),
+    ("SCENE", "Scene CRS", "The scene's projected CRS (its SRID, or the CRS of the scene's "
+     "project); latitude / longitude when it has none"),
     ("LATLON", "Latitude / Longitude", "WGS84 degrees"),
     ("EPSG", "Other CRS", "A projected CRS typed as an EPSG code"),
 ]
@@ -1037,7 +1036,8 @@ class TilesSceneProps(PropertyGroup):
     origin_epsg: StringProperty(
         name="EPSG", description="A projected CRS as an EPSG code (7856, or EPSG:7856), for "
                                  "Coordinates In. "
-                                 "Needs pyproj, or BlenderGIS for WGS84 UTM and Web Mercator",
+                                 "Needs pyproj (WGS84 UTM and Web Mercator also work without it "
+                                 "when a GIS add-on's own maths is there)",
         default="")
     origin_mode: EnumProperty(
         name="Origin",
@@ -1077,14 +1077,11 @@ class TilesSceneProps(PropertyGroup):
     origin_valid: BoolProperty(default=False, options={'HIDDEN'})
     use_scene_georef: BoolProperty(
         name="Use Scene Georeference",
-        description="When the scene has a georeference (BlenderGIS's SRID, crs x, crs y, or a "
-                    "GeoTools "
-                    "project), put the scene origin there; with a CRS, fit each tileset's root "
-                    "Empty to "
-                    "that map projection: rotation, scale and offset, so tiles line up with "
-                    "BlenderGIS "
-                    "and GeoTools imports. Needs pyproj, or BlenderGIS able to reproject the CRS "
-                    "offline",
+        description="When the scene has a georeference (its SRID, crs x and crs y, or the anchor "
+                    "point of the scene's project), put the scene origin there; with a CRS, fit "
+                    "each tileset's root Empty to that map projection: rotation, scale and offset, "
+                    "so tiles line up with data other tools placed in it. Needs pyproj, or a GIS "
+                    "add-on able to reproject the CRS offline",
         default=True, update=_on_use_scene_georef)
 
     # --- LOD / traversal ---

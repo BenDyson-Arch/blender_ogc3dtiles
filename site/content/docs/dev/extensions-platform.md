@@ -71,7 +71,7 @@ and the wheel download are not asked. Files on disk and servers on this computer
 desktop app) still work. Not covered: a stream that is running when the preference is switched off keeps
 loading until Stop.
 
-One download sits closer to 5.2 than the rest: the EGM96 geoid grid of *Search place*, a fixed 2 MB file
+One download sits closer to 5.2 than the rest: the EGM96 geoid grid of *Search for a Place*, a fixed 2 MB file
 fetched once into the cache the first time a place is picked (from cesium-native's repository; the address is
 in the preferences). It is data, not code. Without it the search still works, and the origin's height is
 then the height above sea level, not corrected to the ellipsoid. It is **not bundled, on purpose** (decided 8 December 2026): 2 MB in a 0.2 MB zip is

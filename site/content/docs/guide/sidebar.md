@@ -16,9 +16,9 @@ colour, with its legend), and the Statistics table.
 
 | Panel | What is in it |
 |---|---|
+| **Scene Origin** | First: one line saying where the Blender origin sits on the globe and where it comes from (the scene's georeference, a tileset, a place, typed coordinates, or not set yet), and **Change…**, which opens the choices. The exact coordinates, Origin at 3D Cursor, Origin to Sun Position and Reset Origin are in its folded *Advanced* section. |
 | **OGC 3D Tiles** | Status line (tiles visible, loaded and queued, all tilesets together), Start / Stop, Freeze and Clear All Tiles: what acts on every tileset. Each entry of the tileset list shows its own three counts, *visible/loaded/queued*. |
 | **Tilesets** | The tileset list and the selected tileset's fields. Below: its **Clipping** and its **Raster overlays** (overlays first on a globe, a terrain or an Image Plane), each in a box with the checkbox that switches it on. In the Clipping box the mode comes first, then the list, then the two switches; **Clip to viewport region (Alt+B)** applies to all tilesets. The Raster overlays box starts with an **Opacity** for all its overlays, then *Raster detail px* above the list. |
-| **Scene Origin** | Where the Blender origin sits on the globe. |
 | **LOD / Streaming** | *Stream for* first, then the settings (Max SSE, concurrent requests), tile bounds, and three folded sections: *Cache*; *Viewport Performance*, with the points / vertices cap; *Statistics*, a table with a row per tileset, the total first, in two blocks: the tiles shown (eye), loaded (tick) and queued (hourglass); then, under a double rule, the vertices (points included), triangles, textures and their megapixels (Mpx) of the tiles shown (counted only while it is open, once a second, from the tiles' own meshes, so discs, splats and scattered objects are not in it; an overlay image shared by many tiles counts once). |
 | **Nodes: Geometry** | Shared geometry nodes, demo graphs, relation lines, and a folded *Point Clouds* section: point display, radius, adaptive size. |
 | **Nodes: Material** | Shared shader nodes, back-face handling, a button that opens a tile's own material. |

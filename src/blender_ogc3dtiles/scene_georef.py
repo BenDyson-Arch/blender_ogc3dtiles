@@ -431,7 +431,8 @@ def _refresh(scene, props, streams, can_restart: bool) -> str:
     if geo is not None and not _same_place(origin_lla(props), geo.origin):
         if can_restart:
             return "restart"
-        _live.update(geo=None, why="the GeoScene origin moved: applies at the next Start")
+        _live.update(geo=None,
+                     why="the scene georeference's origin moved: applies at the next Start")
     for st in streams.values():
         _apply(scene, props, st)
     return "refit"

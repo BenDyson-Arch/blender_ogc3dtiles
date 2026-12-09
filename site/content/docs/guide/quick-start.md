@@ -16,7 +16,7 @@ description: "Stream a first tileset in five steps"
 
 - **Imagery**: tick *Raster overlays* and add OpenStreetMap or Esri World Imagery from the bookmark
   button. See [Raster overlays](/features/raster-overlays).
-- **Somewhere else**: Scene Origin, mode *Search place*, type a city. See
+- **Somewhere else**: Scene Origin, **Change…** > *Search for a Place*, type a city. See
   [Scene origin](/features/scene-origin).
 - **Less or more detail**: *Max SSE* in LOD / Streaming. Lower is finer and heavier; 8 is the default.
 - **A cut**: add a mesh or a curve to a tileset's *Clipping* list. See [Clipping](/features/clipping).

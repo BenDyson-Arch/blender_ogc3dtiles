@@ -1411,7 +1411,7 @@ def _decide_origin(props, center_ecef, radius_m=None):
         # centre, which is no origin. Keep whatever origin is set, else the
         # lat/lon/h in the panel (use Custom to pick the place of interest)
         print("[3DTiles] Global tileset: origin kept at "
-              f"{props.origin_lat:.4f}, {props.origin_lon:.4f} (set a Custom origin to move)")
+              f"{props.origin_lat:.4f}, {props.origin_lon:.4f} (Scene Origin > Change… to move)")
         props.origin_valid = True
         _state["origin_set"] = True
         for other in _state["streams"].values():
@@ -3334,7 +3334,7 @@ class OGC3D_PT_StreamPanel(_OGC3DSidebar, Panel):
     """Status and the buttons that act on every tileset: first in the tab, foldable."""
     bl_label = "OGC 3D Tiles"
     bl_idname = "OGC3D_PT_stream"
-    bl_order = 0
+    bl_order = 1                    # after Scene Origin
 
     @classmethod
     def poll(cls, context):
@@ -3565,7 +3565,7 @@ def _draw_properties(b, it, st) -> None:
         if _is_ion_url(it.url.strip()):          # entries from older versions
             b.prop(it, "ion_token", text="Ion Token")
         if it.kind == "TERRAIN":
-            b.label(text="layer.json URL. Worldwide: set a Custom origin", icon="WORLD")
+            b.label(text="layer.json URL. Worldwide: Enter Coordinates", icon="WORLD")
     from .extras import draw_entry_tools
     draw_entry_tools(b, it)
     row = b.row(align=True)
@@ -3775,111 +3775,6 @@ def _draw_clipping(b, it, st, props) -> None:
         r3d, _ = find_view3d()
         if r3d is not None and r3d.use_clip_planes:
             b.label(text="Region active (Alt+B clears it)", icon="MOD_BOOLEAN")
-
-
-class OGC3D_PT_OriginPanel(_OGC3DSidebar, Panel):
-    bl_label = "Scene Origin"
-    bl_idname = "OGC3D_PT_origin"
-    bl_order = 1
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="ORIENTATION_GLOBAL")
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.ogc3dtiles
-        _draw_scene_georef(layout, context, props)
-        layout.prop(props, "origin_mode", text="Mode")
-        if props.origin_mode == "SEARCH":
-            row = layout.row(align=True)
-            row.prop(props, "place_query", text="", icon="VIEWZOOM")
-            row.operator("ogc3dtiles.place_search", text="", icon="FILE_REFRESH")
-            if _places:
-                box = layout.box()
-                col = box.column(align=True)
-                for i, pl in enumerate(_places):
-                    op = col.operator("ogc3dtiles.place_pick", text=pl["label"],
-                                      icon="PINNED" if pl["label"] == props.origin_place else "UNPINNED")
-                    op.index = i
-                    if pl.get("label_en"):           # the name in English under one in another script
-                        op = col.operator("ogc3dtiles.place_pick", text=pl["label_en"], icon="BLANK1")
-                        op.index = i
-            if props.place_status:
-                layout.label(text=props.place_status, icon="INFO")
-            if props.origin_place:
-                layout.label(text=props.origin_place, icon="WORLD")
-        if props.origin_mode == "DATASET":
-            layout.prop(props, "origin_dataset", text="", icon="EMPTY_SINGLE_ARROW")
-            if props.place_status:
-                layout.label(text=props.place_status, icon="INFO")
-            _draw_pending(layout, context.scene, True)
-        col = layout.column()
-        col.enabled = props.origin_mode == "CUSTOM"
-        col.prop(props, "origin_lat", text="Latitude °")
-        col.prop(props, "origin_lon", text="Longitude °")
-        col.prop(props, "origin_height", text="Height m")
-        col.prop(props, "origin_entry_in", text="Paste In")
-        if props.origin_entry_in == "EPSG":
-            col.prop(props, "origin_epsg", text="EPSG")
-        from ..tileset.props import entry_projection
-        proj, _crs = entry_projection(props)
-        col.prop(props, "origin_text", text="",
-                 placeholder="Paste easting, northing[, height]" if proj is not None
-                 else "Paste lat, lon, height (exact)")
-        if props.origin_text_status:
-            col.label(text=props.origin_text_status, icon="INFO")
-        _draw_pending(col, context.scene, False)
-        row = layout.row()
-        if props.origin_valid and is_local_origin(props):
-            row.label(text="Local tileset (not georeferenced)", icon="CHECKMARK")
-        else:
-            row.label(text="Origin set" if props.origin_valid else "Origin not set yet",
-                      icon="CHECKMARK" if props.origin_valid else "INFO")
-        row.operator("ogc3dtiles.origin_reset", text="", icon="FILE_REFRESH")
-        if props.origin_valid and not is_local_origin(props):
-            layout.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
-            layout.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
-        _draw_write_georef(layout, context, props)
-
-
-def _draw_scene_georef(layout, context, props) -> None:
-    """BlenderGIS / GeoTools georeference (scene_georef): shown when the scene has one, with the
-    checkbox that follows it and one line saying where it comes from and whether it is used."""
-    from .. import scene_georef
-    scene = context.scene
-    found = scene_georef.detect(scene)
-    if found is None:               # why an origin was not written as one: at the panel's foot
-        return
-    box = layout.box()
-    box.prop(props, "use_scene_georef")
-    what, problem = scene_georef.status(scene, props)
-    col = box.column(align=True)
-    col.active = props.use_scene_georef and not problem
-    col.label(text=what, icon="ERROR" if problem and props.use_scene_georef else "WORLD")
-    if problem and props.use_scene_georef:
-        col.label(text=problem)
-    elif props.use_scene_georef:
-        for line in scene_georef.details(scene, props):
-            col.label(text=line)
-
-
-def _draw_write_georef(layout, context, props) -> None:
-    """Why the origin the add-on set was not written as the scene's georeference, if it was not
-    (scene_georef.adopt writes it by itself)."""
-    from .. import scene_georef
-    why = scene_georef.note(context.scene)
-    if why:
-        layout.label(text="Not written as the georeference: " + why, icon="INFO")
-
-
-def _draw_pending(layout, scene, dataset: bool) -> None:
-    """Move Origin Here… for coordinates or a dataset held until the move is confirmed."""
-    p = origin_change.pending(scene)
-    if p is None or bool(p.get("dataset")) != dataset:
-        return
-    row = layout.row(align=True)
-    row.operator("ogc3dtiles.origin_apply", text="Move Origin Here…", icon="CHECKMARK")
-    row.operator("ogc3dtiles.origin_cancel", text="", icon="X")
 
 
 class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
@@ -4663,7 +4558,6 @@ _classes = [
     OGC3D_UL_Tilesets,
     OGC3D_PT_StreamPanel,
     OGC3D_PT_MainPanel,
-    OGC3D_PT_OriginPanel,
     OGC3D_PT_LodPanel,
     OGC3D_PT_DisplayPanel,
     OGC3D_PT_MaterialsPanel,
@@ -4706,6 +4600,8 @@ def register():
         bpy.utils.register_class(cls)
     from . import extras
     extras.register()
+    from . import origin_panel
+    origin_panel.register()
     bpy.types.WindowManager.ogc3d_lod_cache_open = bpy.props.BoolProperty(
         name="Cache", default=False, options={"SKIP_SAVE"},
         description="Open the Cache section (it opens by itself when the cesium-native cache is too small)")
@@ -4757,6 +4653,8 @@ def unregister():
                 dm.shutdown()
             except Exception:
                 pass
+    from . import origin_panel
+    origin_panel.unregister()
     from . import extras
     extras.unregister()
     from . import plane
