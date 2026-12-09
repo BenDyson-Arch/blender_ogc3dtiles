@@ -32,7 +32,7 @@ section.
 
 ## LOD / Streaming
 
-Defaults: Max SSE 8 px, 20 concurrent requests, 4 imports per tick.
+Defaults: Max SSE 8 px, 64 concurrent requests, 4 imports per tick.
 
 **Max points / vertices (M, beta)**, in *Viewport Performance*, caps what is shown, all tilesets together. Over the cap every
 tileset is streamed coarser (its SSE is multiplied, and the panel shows by how much) until the view

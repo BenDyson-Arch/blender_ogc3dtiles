@@ -69,6 +69,7 @@ EVICT_PERIOD_S = 2.0
 EVICT_GRACE_S = 10.0       # never evict something the traversal wanted recently
 RETRY_AFTER_S = 5.0
 START_RETRY_S = 15.0       # re-try a tileset whose start failed (bad URL, offline …)
+PYTHON_MAX_CONCURRENT = 64  # Python backend: parallel downloads (a thread each) at most
 
 # ── Cached backend probe ──────────────────────────────────────────────────────
 _cesium_status: tuple = (False, "Not checked yet")
@@ -1266,8 +1267,8 @@ def _start_stream(scene, props, st, choice, cache) -> None:
         if not bpy.app.background:
             fit_clip_range(root_r)
         st["download_mgr"] = TileDownloadManager(
-            max_concurrent=props.max_concurrent_requests, token=st["token"], cache=cache,
-            direct_mesh=addon_pref("direct_mesh", True))
+            max_concurrent=min(PYTHON_MAX_CONCURRENT, props.max_concurrent_requests),
+            token=st["token"], cache=cache, direct_mesh=addon_pref("direct_mesh", True))
         st["mode"] = "python"
         _add_root_bbox(scene, st)
     else:
