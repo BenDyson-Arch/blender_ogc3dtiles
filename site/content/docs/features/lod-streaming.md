@@ -90,6 +90,21 @@ under it is fine enough and stays.
 - To see the levels on screen, colour the tiles by *Tile*, then *Level* or *Error*, in
   [Nodes: Metadata](/features/nodes-metadata#colour-by-level-of-detail).
 
+## Progress in the viewport
+
+While tiles stream, the 3D viewport says so in its top-left corner, under Blender's own text, as Cycles
+shows its samples there:
+
+```
+3D Tiles · Loading 38 / 120 tiles · 2 tilesets
+3D Tiles · Cache 312 / 1024 MB
+```
+
+then `3D Tiles · 120 tiles · 2 tilesets` once nothing is pending. *Loading* counts the tiles built and those
+still queued or downloading; *Cache* is cesium-native's tile data in memory against the *cesium-native cache*
+size the tilesets run with (the Python backend has no such figure). The text goes with the viewport's
+overlays or its *Text Info* overlay, as Blender's own. The sidebar's status is unchanged.
+
 ## Concurrent Requests and Viewport Performance: how fast
 
 - **Concurrent Requests** (20 by default, per tileset): how many tiles are requested at the same time.

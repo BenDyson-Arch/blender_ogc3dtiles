@@ -1696,6 +1696,8 @@ class OGC3D_OT_StopStream(Operator):
         for st in _state["streams"].values():
             _teardown_stream(st, remove_objects=False)
         context.scene.ogc3dtiles.status_text = "Stopped"
+        from . import viewport_status
+        viewport_status.clear()
         return {"FINISHED"}
 
 
@@ -2041,6 +2043,8 @@ def stream_tick(context) -> bool:
     _state["counts"] = (loaded, pending)
     _state["pending_total"] = pending
     _state["last_tick_t"] = now
+    from . import viewport_status
+    viewport_status.update(props, _state["streams"], loaded, pending)    # the viewport's top-left
     if changed:
         _state["last_change_t"] = now
     # Disable in Renders, kept back while tiles stream (io, "tile visibility"): written when this step rebuilds
@@ -4550,8 +4554,9 @@ def register():
     from . import plane
     for cls in plane.classes:
         bpy.utils.register_class(cls)
-    from . import extras
+    from . import extras, viewport_status
     extras.register()
+    viewport_status.register()
     bpy.types.WindowManager.ogc3d_lod_cache_open = bpy.props.BoolProperty(
         name="Cache", default=False, options={"SKIP_SAVE"},
         description="Open the Cache section (it opens by itself when the cesium-native cache is too small)")
@@ -4603,7 +4608,8 @@ def unregister():
                 dm.shutdown()
             except Exception:
                 pass
-    from . import extras
+    from . import extras, viewport_status
+    viewport_status.unregister()
     extras.unregister()
     from . import plane
     for cls in reversed(plane.classes):
