@@ -1076,8 +1076,9 @@ cache, the time for each view to be complete:
 
 With a slow server it does fill a view sooner, now that Blender's side is quicker: 16 s instead of 22 at the same
 setting, and instead of 27 to 30 with today's defaults. It needs *Concurrent Requests* raised: at 20 it changes
-nothing, here or on a fast server (over Rome, 4,920 tiles built in 120 s with it against 4,917 without). The port is in the code, off (`native_backend.NETWORK_THREADS`); it
-is Ben's idea and design.
+nothing, here or on a fast server (over Rome, 4,920 tiles built in 120 s with it against 4,917 without). It is
+Ben's idea and design, and is on (`native_backend.NETWORK_THREADS`), with its pool following *Concurrent
+Requests*.
 
 ### Tried, did not help
 

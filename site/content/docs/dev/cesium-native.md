@@ -187,9 +187,12 @@ The binding needs no change to lift this. Python can subclass `IAssetAccessor` a
 `asset_fixes.make_network_threads_accessor`) does the following:
 
 - It calls the curl accessor with an `AsyncSystem` on a `NativeTaskProcessor` of its own: 64 threads, more
-  when Concurrent Requests asks, up to 512. A new pool replaces the old one when the setting changes.
-- One Python thread per request waits on the curl future (`Future.wait` releases the GIL) and resolves the
-  tileset's promise. The binding's continuations cannot call Python.
+  when the tilesets' *Concurrent Requests* (plus 20 per raster overlay) ask, up to 512. A new pool takes the
+  requests when the setting changes; the old one is shut down after its last answer.
+- Two Python threads hand the answers back: they look at the pending curl futures every 5 ms
+  (`Future.is_ready`, about 0.2 µs each) and resolve the tileset's promise of each one that is done. The
+  binding's continuations cannot call Python, so something has to wait in Python; a thread per request did it
+  first. While nothing is pending the two threads sleep.
 
 He measured, with a 300 ms round trip: 32 requests/s on 10 threads and 165 on 64 (38 KB responses); in a
 second run, 191 on 64 and 634 on 256.
@@ -199,10 +202,9 @@ not fill the view faster. Blender's side has got quicker since, and it was measu
 server that answers each request after 300 ms
 ([Performance](/dev/performance#requests-on-threads-of-their-own)): with *Concurrent Requests* at 64 a view of a
 city photomesh is complete after 16 s with Ben's accessor (64 requests in flight) against 22 s with the default
-one (16 in flight), and 27 to 30 s with today's defaults. At the default 20 requests, or on a fast server, it
-changes nothing. A port without the live resizing is in `asset_fixes.make_network_threads_accessor`, off unless
-`native_backend.NETWORK_THREADS` is set; Ben plans a pull request for the whole of it, which will come in under
-his name.
+one (16 in flight), and 27 to 30 s with today's defaults. At 20 requests, or on a fast server, it changes
+nothing. It is on, in `asset_fixes.make_network_threads_accessor`; `native_backend.NETWORK_THREADS = False`
+puts the requests back on the task processor's threads.
 
 A Python `ITileExcluder` pays the same lock: `update_view_group` releases the GIL and each `should_exclude` takes
 it back, once per tile visited ([Performance](/dev/performance#the-box-excluder)). The *keep* modes of a clip box

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import threading
+import time
 import zlib
 from urllib.parse import unquote_to_bytes
 
@@ -318,32 +319,133 @@ def make_network_file_accessor(cs, inner):
 
 
 # ── requests on threads of their own ─────────────────────────────────────────────────────────
-# Ben Dyson's idea and design (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental,
-# asset_fixes.make_network_threads_accessor; issue 6 on jo-chemla/blender_ogc3dtiles), ported here without its
-# live resizing. cesium-native's CurlAssetAccessor runs each request as one blocking curl_easy_perform inside
-# AsyncSystem.runInWorkerThread: a request holds a thread of the task processor for its whole round trip, and
-# those threads also decode tiles. With one thread per core, no more requests are in flight than there are
-# cores, whatever Concurrent Requests says. Here the requests run on a task processor of their own (its
-# threads sleep in curl), and a waiting Python thread hands each answer back to the tileset's AsyncSystem: the
-# binding's continuations cannot call Python, and Future.wait releases the GIL.
-#   Off unless native_backend.NETWORK_THREADS is set: see the Performance page for when it helps.
-def make_network_threads_accessor(cs, inner, threads: int):
-    """``inner`` (the curl accessor) with its GET requests on ``threads`` threads of their own."""
-    aio = cs.async_
-    tp = aio.NativeTaskProcessor(int(threads))
-    system = aio.AsyncSystem(tp)
+# Ben Dyson's idea and design
+# (https://github.com/BenDyson-Arch/blender_ogc3dtiles/tree/experimental,
+# asset_fixes.make_network_threads_accessor; issue 6 on jo-chemla/blender_ogc3dtiles).
+# cesium-native's CurlAssetAccessor runs each request as one blocking curl_easy_perform inside
+# AsyncSystem.runInWorkerThread: a request holds a thread of the task processor for its whole round
+# trip, and those threads also decode tiles. With one thread per core, no more requests are in
+# flight than there are cores, whatever Concurrent Requests says. Here the requests run on a task
+# processor of their own (its threads sleep in curl, each keeps its curl handle, so connections are
+# reused).
+#   Its size follows the loads the tilesets allow (network_threads_for): at least NETWORK_THREADS,
+# at most NETWORK_THREADS_MAX. ``resize`` makes a new pool for the requests from then on; the old
+# one is shut down once its last request is answered.
+#   A request's answer has to reach the tileset's own AsyncSystem: a promise of that system,
+# resolved from Python, since the binding's continuations cannot call Python. A fixed pool of
+# WAITERS threads (_Waiters) looks at the pending futures every WAIT_SWEEP_S and resolves the
+# promises of those that are done, instead of a thread per request. Future.is_ready costs ~0.2 us,
+# so 256 requests in flight cost ~10 ms of CPU a second, and the hand-back adds WAIT_SWEEP_S / 2 on
+# average to a round trip. With nothing pending the waiters sleep.
+NETWORK_THREADS = 64
+NETWORK_THREADS_MAX = 512
+WAITERS = 2
+WAIT_SWEEP_S = 0.005
 
-    def bridge(future, promise):
-        try:
-            promise.resolve(future.wait())
-        except Exception as exc:          # noqa: BLE001
-            promise.reject(str(exc))
+
+def network_threads_for(demand: int) -> int:
+    """Threads for ``demand`` requests in flight, within NETWORK_THREADS and NETWORK_THREADS_MAX."""
+    return max(NETWORK_THREADS, min(NETWORK_THREADS_MAX, int(demand)))
+
+
+def _hand_back(future, promise, done=None) -> None:
+    try:
+        promise.resolve(future.wait())          # the future is done: wait() returns at once
+    except Exception as exc:      # noqa: BLE001
+        promise.reject(str(exc))
+    finally:
+        if done is not None:
+            done()
+
+
+class _Waiters:
+    """``n`` threads, started at the first request, that resolve each promise once its request's
+    future is done. ``add`` gives the requests to the threads in turn; no request waits behind a
+    slower one."""
+
+    def __init__(self, n: int = WAITERS, sweep_s: float = WAIT_SWEEP_S):
+        self.sweep_s = sweep_s
+        self.lists = [[] for _ in range(n)]
+        self.cond = threading.Condition()
+        self.next = 0
+        self.threads = []
+
+    def add(self, future, promise, done=None) -> None:
+        with self.cond:
+            if not self.threads:
+                for i in range(len(self.lists)):
+                    t = threading.Thread(target=self._run, args=(i,), name=f"ogc3d-net-wait-{i}",
+                                         daemon=True)
+                    t.start()
+                    self.threads.append(t)
+            self.lists[self.next].append((future, promise, done))
+            self.next = (self.next + 1) % len(self.lists)
+            self.cond.notify_all()
+
+    def pending(self) -> int:
+        with self.cond:
+            return sum(len(x) for x in self.lists)
+
+    def _run(self, i: int) -> None:
+        mine = self.lists[i]
+        while True:
+            with self.cond:
+                while not mine:
+                    self.cond.wait()
+                ready, left = [], []
+                for e in mine:
+                    (ready if e[0].is_ready() else left).append(e)
+                mine[:] = left
+            for future, promise, done in ready:
+                _hand_back(future, promise, done)
+            if not ready:
+                time.sleep(self.sweep_s)
+
+
+_WAITERS = _Waiters()
+
+
+class _NetPool:
+    """A task processor of its own for the requests, the AsyncSystem on it, and its requests in
+    flight."""
+
+    def __init__(self, aio, threads):
+        self.threads = int(threads)
+        self.tp = aio.NativeTaskProcessor(self.threads)
+        self.system = aio.AsyncSystem(self.tp)
+        self.inflight = 0
+        self.retired = False
+        self.lock = threading.Lock()
+
+    def done(self):
+        with self.lock:
+            self.inflight -= 1
+            last = self.retired and self.inflight == 0
+        if last:
+            self.shutdown()
+
+    def shutdown(self):
+        # off the calling thread: shutdown() joins the pool's threads (all idle by now)
+        threading.Thread(target=self.tp.shutdown, name="ogc3d-net-retire", daemon=True).start()
+
+
+def make_network_threads_accessor(cs, inner, threads: int = NETWORK_THREADS):
+    """``inner`` (the curl accessor) with its GET requests on threads of their own (see above);
+    ``resize(demand)`` changes the pool live."""
+    aio = cs.async_
+    state = {"pool": _NetPool(aio, network_threads_for(threads))}
 
     class NetworkThreads(aio.IAssetAccessor):
         def get(self, async_system, url, headers):
-            future = inner.get(system, url, headers)
+            while True:                          # a pool retired meanwhile takes no new request
+                pool = state["pool"]
+                with pool.lock:
+                    if not pool.retired:
+                        pool.inflight += 1
+                        break
+            future = inner.get(pool.system, url, headers)
             promise = async_system.create_promise_asset_request()
-            threading.Thread(target=bridge, args=(future, promise), daemon=True).start()
+            _WAITERS.add(future, promise, pool.done)
             return promise.future
 
         def request(self, async_system, verb, url, headers, payload):
@@ -352,6 +454,27 @@ def make_network_threads_accessor(cs, inner, threads: int):
         def tick(self):
             inner.tick()
 
+        def threads(self) -> int:
+            return state["pool"].threads
+
+        def resize(self, demand) -> int:
+            """Main thread: a pool of network_threads_for(demand) threads for the requests from
+            now on."""
+            n = network_threads_for(demand)
+            old = state["pool"]
+            if n == old.threads:
+                return n
+            new = _NetPool(aio, n)
+            _KEEP.extend((new.tp, new.system))   # cesium-native may still hold its futures
+            state["pool"] = new
+            with old.lock:
+                old.retired = True
+                idle = old.inflight == 0
+            if idle:
+                old.shutdown()
+            return n
+
     accessor = NetworkThreads()
-    _KEEP.extend((accessor, tp, system))    # alive as long as cesium-native may call
+    # alive as long as cesium-native may call it (see make_network_file_accessor)
+    _KEEP.extend((accessor, state["pool"].tp, state["pool"].system))
     return accessor
