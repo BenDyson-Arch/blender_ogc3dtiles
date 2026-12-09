@@ -2988,9 +2988,25 @@ def _select(scene, props, st, now, backend, apply: bool, changed: bool = False) 
         st["last_sel_t"] = now
     s = st["stats"]
     waiting = backend.ready_count() if hasattr(backend, "ready_count") else 0
-    st["pending"] = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0)) + waiting
+    queued = int(s.get("worker_queue", 0)) + int(s.get("main_queue", 0))
+    st["pending"] = queued + _in_flight(s, queued, getattr(backend, "_max_loads", 0)) + waiting
     st["main_wait"] = int(s.get("main_queue", 0)) + waiting
     return changed_here
+
+
+def _in_flight(stats, queued, cap=0) -> int:
+    """Tile loads under way (requested, decoding) besides the queues: cesium-native's queues only
+    hold loads not started yet, so with many loads allowed they are often empty while tiles are
+    still coming. From its load progress, loaded / (loaded + loading + queued) in %; at most
+    ``cap``, the loads allowed (the progress of the first steps, a few tiles in, is coarse)."""
+    p = float(stats.get("progress", 100.0) or 0.0)
+    if p >= 100.0:
+        return 0
+    if p <= 0.0:
+        return 1
+    loaded = int(stats.get("loaded", 0))
+    n = max(1, int(round(loaded * (100.0 / p - 1.0))) - queued)
+    return min(n, int(cap)) if cap and cap > 0 else n
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
