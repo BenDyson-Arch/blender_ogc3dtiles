@@ -3513,11 +3513,9 @@ class OGC3D_PT_DataTiles(_DataSection, Panel):
         row = layout.row()
         row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset",
                           rows=LIST_ROWS)
-        col = _list_buttons(row, "ogc3dtiles.tileset_add", "ogc3dtiles.tileset_remove",
-                            "ogc3dtiles.library_add")
-        col.separator()
-        col.operator("ogc3dtiles.setup_copy", icon="COPYDOWN", text="")
-        col.operator("ogc3dtiles.setup_paste", icon="PASTEDOWN", text="")
+        # Copy Setup / Paste Setup: in Blender's Edit menu (and its F3 search), few need them
+        _list_buttons(row, "ogc3dtiles.tileset_add", "ogc3dtiles.tileset_remove",
+                      "ogc3dtiles.library_add")
         it, st = _active_entry(context)
         if it is None:
             if not props.tilesets:           # nothing to set up yet: say how to add an entry

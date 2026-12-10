@@ -53,11 +53,11 @@ Ion, globe and terrain entries need the cesium-native backend.
 
 ### Copy the whole list to another scene
 
-Two buttons beside the list, under the bookmark:
+Two commands at the bottom of Blender's **Edit** menu, also found by name with F3:
 
-- **Copy Setup** puts the whole list on the clipboard as JSON text: every tileset with its raster overlays,
+- **Copy 3D Tiles Setup** puts the whole list on the clipboard as JSON text: every tileset with its raster overlays,
   clips, color correction and blend settings, the scene origin, and where the 3D viewport looks from.
-- **Paste Setup** adds the tilesets of such a text to the list, in this scene or on another machine. The
+- **Paste 3D Tiles Setup** adds the tilesets of such a text to the list, in this scene or on another machine. The
   origin, the shared settings and the view come along when the list is empty. A clip object the scene does not have is
   made again from the copied mesh (up to 100 vertices; a larger one is passed by name only).
 
