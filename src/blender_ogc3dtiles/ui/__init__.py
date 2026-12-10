@@ -3420,6 +3420,14 @@ def _draw_stream_controls(layout, context) -> None:
         row = layout.row()
         row.alert = bad
         row.label(text=msg[:70], icon="ERROR" if bad else "INFO")
+    # no tileset streams, each for a reason it says on its entry (upstream's stream_tick): the first
+    # reason here too, as upstream's status box did, which this panel replaces
+    if props.is_streaming and _state.get("status") and _state.get("status_counts", ()) is None:
+        import textwrap
+        col = layout.column(align=True)
+        col.alert = True
+        for i, part in enumerate(textwrap.wrap(str(_state["status"]), 36)[:2]):
+            col.label(text=part, icon="ERROR" if i == 0 else "BLANK1")
     row = layout.row(align=True)
     row.scale_y = 1.6           # the main action
     if not props.is_streaming:
