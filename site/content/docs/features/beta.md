@@ -5,9 +5,9 @@ description: "The phases timeline and other experiments"
 
 ## Globe navigation
 
-A section of the sidebar's *Scene Origin* panel, *Globe Navigation (beta)*, that is never folded, for moving around a whole planet without the view
+A folded section of the sidebar's *Scene Origin* panel, *Globe Navigation (beta)*, for moving around a whole planet without the view
 running out of precision or of clipping range. Press **Globe Navigation**; a thin blue frame around the 3D
-view shows it is on, and the same button stops it.
+view shows it is on, and the same button stops it. Its tooltip lists the gestures below.
 
 ![Globe navigation over Tokyo on Google Photorealistic 3D Tiles: the thin blue frame around the 3D view and the label at the bottom show it is on](/img/globe_nav_frame.jpg)
 

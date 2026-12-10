@@ -791,6 +791,14 @@ class OGC3D_OT_GlobeNav(Operator):
     bl_idname = "ogc3dtiles.globe_nav"
     bl_label = "Globe Navigation"
 
+    @classmethod
+    def description(cls, context, properties):
+        # the how-to, one gesture per line, as the panel showed it before
+        return ("Navigate like a globe, until clicked again\n"
+                "Wheel: zoom about the cursor\n"
+                "Middle drag: orbit around the point\n"
+                "Shift + middle drag: grab the globe")
+
     def invoke(self, context, event):
         if _nav["active"]:
             _nav["active"] = False                         # the running instance ends on its next event
@@ -1191,11 +1199,7 @@ class OGC3D_PT_GlobeNav(Panel):
         g = globe()
         if g is None:
             return
-        col = layout.column(align=True)
-        col.label(text="Wheel: zoom about the cursor")
-        col.label(text="Middle drag: orbit around the point")
-        col.label(text="Shift + middle drag: grab the globe")
-        s = globe_scale(g)
+        s = globe_scale(g)                            # how to navigate: in the button's tooltip
         col = layout.column(align=True)                     # one value, typed either way: ×0.01 is 1:100
         for label, name in (("World scale ×", "ogc3d_globe_scale_x"), ("World scale 1:", "ogc3d_globe_scale_n")):
             split = col.split(factor=0.45, align=True)      # the label apart: inside a narrow field it is dropped

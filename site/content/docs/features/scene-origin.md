@@ -4,27 +4,36 @@ description: "Where the Blender origin sits on the globe, and how to move it to 
 ---
 
 3D Tiles are positioned on the globe; Blender works best near its own origin. The **Scene Origin**
-panel, first in the sidebar, says which point of the globe the Blender origin stands on. Every tileset
+panel, under Start / Stop at the top of the sidebar, says which point of the globe the Blender origin
+stands on. Every tileset
 shares it, with X to the east, Y to the north, Z up, in metres.
 
-The panel is one line and a button. The line says where the origin comes from: *Georeference · EPSG:7856*,
-*Centred on a tileset*, a place's name, *Entered coordinates*, or *Not set: the first tileset sets it*. Its
-tooltip gives the origin in full (and the georeference's details); a click on it, or
-**Change…**, opens the choices below with the fields of the one chosen. The folded **Advanced** section
-holds the rest: *Origin at a Dataset*, the exact *Latitude*, *Longitude* and *Height* (editable under *Enter
-Coordinates*), **Origin at 3D Cursor**, **Origin to Sun Position** and **Reset Origin**.
+At rest the panel is three lines:
+
+- where the origin comes from, with **Change…** beside it: *Georeference · EPSG:7856*, *Centred on a
+  tileset*, a place's name, *Entered coordinates*, or *Not set: the first tileset sets it*. Its tooltip
+  gives the origin in full (and the georeference's details);
+- **Coordinates**, folded: the origin's latitude, longitude and height, the 3D cursor's, the cursor in
+  ECEF (metres from the centre of the Earth), and how the east, north and up axes map onto Blender's
+  X, Y and Z;
+- **Globe Navigation (beta)**, folded: see [Globe navigation](/features/beta).
+
+**Change…** (or a click on the line) opens the source as one row of buttons, **Georef** (only when the
+scene has a georeference), **Tileset**, **Place** and **Coordinates**, then the fields of the one chosen,
+then the origin actions: **Origin at a Dataset**, **Origin at 3D Cursor**, **Origin to Sun Position** and
+**Reset Origin**. A choice that would move the origin asks first.
 
 | Choice | The origin is |
 |---|---|
-| **Use Scene Georeference** | Shown when the scene has one: see [below](#blendergis-georeference). |
-| **Centre on First Tileset** | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Reuse within* km of it (10 km by default; the field is in the Globe Navigation section while Globe Navigation is on); otherwise the scene is re-centred. *Reuse Within (km)* shows under the choice. |
-| **Search for a Place** | A place found by name. |
-| **Enter Coordinates** | The coordinates you paste: latitude, longitude[, height], or easting, northing in a projected CRS (*Paste In*). The exact fields of *Advanced* hold the current origin, so switching from another choice keeps it where it is. |
-| **Origin at a Dataset** (in *Advanced*) | The centre of a dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name. |
+| **Georef** (Use Scene Georeference) | Shown when the scene has one: see [below](#blendergis-georeference). |
+| **Tileset** (Centre on First Tileset) | The centre of the first tileset of the list that is ticked, visible (its eye in the list) and has a place. A tileset further down, a hidden one and a global one (Google, a terrain layer, the bare globe) wait up to 10 s for those before them to say where they are. A later Start keeps it when the new tileset is within *Reuse within* km of it (10 km by default; the field is in the Globe Navigation section while Globe Navigation is on); otherwise the scene is re-centred. *Reuse Within (km)* shows under the choice. |
+| **Place** (Search for a Place) | A place found by name. |
+| **Coordinates** (Enter Coordinates) | The coordinates you paste: latitude, longitude[, height], or easting, northing in a projected CRS (*Paste In*). The exact *Latitude*, *Longitude* and *Height* fields under it hold the current origin, so switching from another choice keeps it where it is. |
+| **Origin at a Dataset** (with the actions) | The centre of a dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name. |
 
-The origin is saved in the .blend. *Reset Origin* (in *Advanced*) forgets it.
+The origin is saved in the .blend. *Reset Origin* (under *Change…*) forgets it.
 
-**Origin at 3D Cursor** (in *Advanced*) puts the origin where the 3D cursor is: its position becomes the
+**Origin at 3D Cursor** (under *Change…*) puts the origin where the 3D cursor is: its position becomes the
 latitude, longitude and ellipsoid height of the exact fields, the cursor goes back to 0 and the view keeps looking at the same
 place. A running stream restarts there. Place the cursor on a tile with Shift+Right-click, for instance to
 render a spot far from the first origin without the precision loss of large coordinates.
@@ -40,8 +49,8 @@ render a spot far from the first origin without the precision loss of large coor
 ## The sun of a date and a time
 
 Blender's own [Sun Position](https://extensions.blender.org/add-ons/sun-position/) extension places a Sun
-light from a latitude, a longitude, a date and a time. **Origin to Sun Position**, in the panel's
-*Advanced* section, gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
+light from a latitude, a longitude, a date and a time. **Origin to Sun Position**, under the panel's
+*Change…*, gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
 (X east, Y north, Z up). It enables the extension when it is installed and not enabled, and adds a Sun
 light when the scene has none.
 
@@ -62,7 +71,7 @@ by less than a hundredth of a degree.
 
 ## Precision
 
-Blender keeps the three exact fields (*Advanced*) in single precision: at longitude 150 the step between two
+Blender keeps the three exact fields (under *Coordinates* in *Change…*) in single precision: at longitude 150 the step between two
 representable values is about 1.5 x 10^-5 degrees, up to 0.7 m on the ground. The add-on
 therefore keeps the exact origin in a scene property (`ogc3dtiles_origin`, three doubles) and
 places tiles and cameras from it. It is written whenever the add-on picks an origin (Centre on First Tileset, Search for a
@@ -210,7 +219,7 @@ The origin is put on the ground, so the ground sits near z = 0.
 ## Dataset
 
 A tileset that gathers other tilesets gives each of them a named Empty (cesium-native backend). Click
-**Origin at a Dataset** in the panel's *Advanced* section, then the field: it lists the datasets loaded so far in this session, and typing
+**Origin at a Dataset** under the panel's *Change…*, then the field: it lists the datasets loaded so far in this session, and typing
 filters them. Pick one and the origin goes to its centre, at its height plus the Empty's Location Z; a
 running stream restarts there. A dataset far from the
 view has not loaded yet, so it is not in the list until you have been near it.

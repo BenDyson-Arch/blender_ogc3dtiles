@@ -4510,36 +4510,6 @@ def _view_all_nodes(context, area):
         pass
 
 
-class OGC3D_PT_CoordPanel(_OGC3DSidebar, Panel):
-    bl_label = "Coordinate Info"
-    bl_idname = "OGC3D_PT_coord"
-    bl_order = 9
-    bl_options = {"DEFAULT_CLOSED"}
-
-    def draw(self, context):
-        layout = self.layout
-        box = layout.box()
-        col = box.column(align=True)
-        col.label(text="ENU ↔ Blender XYZ:  E→X  N→Y  U→Z")
-        col.label(text="Tile Empty = ENU·T_tile·RTC (Y-up)")
-        scene = context.scene
-        if not hasattr(scene, "ogc3dtiles"):
-            return
-        props = scene.ogc3dtiles
-        cursor = scene.cursor.location
-        try:
-            from ..tileset.traversal import blender_to_ecef
-            lat, lon, h = origin_lla(props)
-            x, y, z = blender_to_ecef(tuple(cursor), lat, lon, h)
-            clat, clon, ch = ecef_to_geodetic(x, y, z)
-            layout.separator()
-            layout.label(text=f"Origin: {lat:.5f}°, {lon:.5f}°, {h:.1f}m")
-            layout.label(text=f"Cursor: {clat:.6f}°, {clon:.6f}°, {ch:.1f}m")
-            layout.label(text=f"ECEF: {x:.0f}  {y:.0f}  {z:.0f}")
-        except Exception:
-            pass
-
-
 # ── Registration ──────────────────────────────────────────────────────────────
 _classes = [
     OGC3D_OT_OpenNodes,
@@ -4581,7 +4551,6 @@ _classes = [
     phases.OGC3D_OT_PhasesBuild,
     phases.OGC3D_OT_PhaseFromStrokes,
     OGC3D_PT_RenderPanel,
-    OGC3D_PT_CoordPanel,
 ]
 
 

@@ -1,11 +1,15 @@
-"""Scene Origin: first panel of the sidebar, quiet until asked.
+"""Scene Origin: under the Start / Stop strip, quiet until asked.
 
-One line says where the origin comes from (the scene's georeference, a tileset, a place, typed
-coordinates, or nothing yet); its tooltip has the numbers. **Change…** opens the choices
-(``tileset.props.LOCATION_CHOICES``, through ``origin_change.OGC3D_OT_LocationChoose``, which asks
-first when something would move) and the fields of the one chosen. The exact latitude, longitude
-and height, Origin at a Dataset, Origin at 3D Cursor, Reset Origin and Origin to Sun Position are
-in the folded *Advanced* section."""
+At rest, three lines: where the origin comes from (the scene's georeference, a tileset, a place,
+typed coordinates, or nothing yet; its tooltip has the numbers) with **Change…**, the folded
+*Coordinates*, and the folded *Globe Navigation (beta)* (``globe_nav.OGC3D_PT_GlobeNav``).
+
+**Change…** opens the source as one segmented row (Georef, when the scene has one, Tileset, Place,
+Coordinates: ``tileset.props.LOCATION_CHOICES`` through ``origin_change.OGC3D_OT_LocationChoose``,
+which asks first when something would move), the fields of the one chosen, and the origin actions:
+Origin at a Dataset, Origin at 3D Cursor, Origin to Sun Position, Reset Origin. *Coordinates* shows
+the origin, the 3D cursor, its ECEF and the ENU axes, and why an origin was not written as the
+scene's georeference, if it was not."""
 from __future__ import annotations
 
 import bpy
@@ -83,12 +87,15 @@ class OGC3D_OT_OriginInfo(Operator):
         return {"FINISHED"}
 
 
-def _choice_button(layout, props, ident: str) -> None:
+# the source row of Change…: short names, the full name and what it does are in the tooltip
+SOURCES = (("GEOREF", "Georef"), ("AUTO", "Tileset"), ("SEARCH", "Place"),
+           ("CUSTOM", "Coordinates"))
+
+
+def _choose(layout, props, ident: str, text: str, icon: str = "NONE") -> None:
     """A Location choice as a button: OGC3D_OT_LocationChoose asks first when it moves the
     origin."""
-    from ..tileset.props import LOCATION_CHOICES
-    name = next(n for k, n, _d, _v in LOCATION_CHOICES if k == ident)
-    op = layout.operator("ogc3dtiles.location_choose", text=name,
+    op = layout.operator("ogc3dtiles.location_choose", text=text, icon=icon,
                          depress=props.location_choice == ident)
     op.choice = ident
 
@@ -102,16 +109,17 @@ def draw_pending(layout, scene) -> None:
     row.operator("ogc3dtiles.origin_cancel", text="", icon="X")
 
 
-def _draw_choice(layout, context, props) -> None:
+def _draw_change(layout, context, props) -> None:
+    """Change…: the source as one segmented row, the chosen source's fields, then the actions."""
     from .. import scene_georef
     scene = context.scene
     found = scene_georef.detect(scene)
-    col = layout.column(align=True)
-    shown = (("GEOREF",) if found is not None else ()) + ("AUTO", "SEARCH", "CUSTOM")
-    if props.location_choice not in shown:           # Origin at a Dataset, chosen under Advanced
-        shown += (props.location_choice,)
-    for ident in shown:
-        _choice_button(col, props, ident)
+    shown = [(i, t) for i, t in SOURCES if i != "GEOREF" or found is not None]
+    # one row; with Georef too, two by two, so that "Coordinates" fits the sidebar's usual width
+    row = layout.grid_flow(row_major=True, columns=2 if len(shown) > 3 else len(shown),
+                           even_columns=True, align=True)
+    for ident, text in shown:
+        _choose(row, props, ident, text)
     body = layout.column()
     choice = props.location_choice
     if choice == "GEOREF":
@@ -152,23 +160,13 @@ def _draw_choice(layout, context, props) -> None:
                   else "Paste lat, lon, height (exact)")
         if props.origin_text_status:
             body.label(text=props.origin_text_status, icon="INFO")
-
-
-def _draw_advanced(layout, context, props) -> None:
-    from .. import scene_georef
-    scene = context.scene
-    head, body = layout.panel("ogc3d_origin_advanced", default_closed=True)
-    head.label(text="Advanced")
-    if body is None:
-        return
-    _choice_button(body.column(align=True), props, "DATASET")
-    col = body.column(align=True)
-    col.enabled = props.location_choice == "CUSTOM"     # typed only under Enter Coordinates
-    col.prop(props, "origin_lat", text="Latitude °")
-    col.prop(props, "origin_lon", text="Longitude °")
-    col.prop(props, "origin_height", text="Height m")
+        col = body.column(align=True)                # the exact values, typed here only
+        col.prop(props, "origin_lat", text="Latitude °")
+        col.prop(props, "origin_lon", text="Longitude °")
+        col.prop(props, "origin_height", text="Height m")
     placed = props.origin_valid and not _ui().is_local_origin(props)
-    col = body.column(align=True)
+    col = layout.column(align=True)
+    _choose(col, props, "DATASET", "Origin at a Dataset", "EMPTY_SINGLE_ARROW")
     sub = col.row(align=True)
     sub.enabled = placed
     sub.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
@@ -178,7 +176,45 @@ def _draw_advanced(layout, context, props) -> None:
     sub = col.row(align=True)
     sub.enabled = props.origin_valid
     sub.operator("ogc3dtiles.origin_reset", icon="FILE_REFRESH")
-    why = scene_georef.note(scene)                   # the reference is written by itself
+
+
+def coordinate_rows(props, cursor) -> list:
+    """(name, value) rows of the Coordinates fold: the origin, the 3D cursor and its ECEF."""
+    from ..tileset.origin import origin_lla
+    from ..tileset.traversal import blender_to_ecef, ecef_to_geodetic
+    if not props.origin_valid:
+        return [("Origin", "Not set")]
+    lat, lon, h = origin_lla(props)
+    x, y, z = blender_to_ecef(tuple(cursor), lat, lon, h)
+    clat, clon, ch = ecef_to_geodetic(x, y, z)
+    return [("Origin", f"{lat:.6f}°, {lon:.6f}°"), ("", f"{h:.2f} m"),
+            ("Cursor", f"{clat:.6f}°, {clon:.6f}°"), ("", f"{ch:.2f} m"),
+            ("ECEF", f"{x:.0f}  {y:.0f}"), ("", f"{z:.0f}")]   # the cursor's, in metres
+
+
+def _draw_coordinates(layout, context, props) -> None:
+    """The Coordinates fold: what Coordinate Info showed, and why an origin was not written as the
+    scene's georeference, if it was not (it is written by itself)."""
+    from .. import scene_georef
+    scene = context.scene
+    head, body = layout.panel("ogc3d_origin_coordinates", default_closed=True)
+    head.label(text="Coordinates", icon="EMPTY_AXIS")
+    if body is None:
+        return
+    col = body.column(align=True)
+    try:
+        rows = coordinate_rows(props, scene.cursor.location)
+    except Exception:                                # noqa: BLE001
+        rows = []
+    for name, value in rows:
+        split = col.split(factor=0.25, align=True)
+        split.label(text=name)
+        split.label(text=value)
+    sub = body.column(align=True)
+    sub.active = False
+    sub.label(text="ENU to Blender: E→X  N→Y  U→Z")
+    sub.label(text="Tile Empty = ENU·T_tile·RTC (Y-up)")
+    why = scene_georef.note(scene)
     if why:
         body.label(text="Not written as the georeference: " + why, icon="INFO")
 
@@ -204,19 +240,22 @@ class OGC3D_PT_OriginPanel(Panel):
         props = scene.ogc3dtiles
         wm = context.window_manager
         text, alert = origin_summary(scene, props)
-        row = layout.row(align=True)
-        left = row.row(align=True)
+        # the button keeps its width (about 4.5 UI units) and a long line is clipped, not the button
+        region = context.region
+        unit = 20.0 * context.preferences.system.ui_scale
+        width = region.width - 2.0 * unit if region is not None else 0.0
+        factor = min(0.75, max(0.4, 1.0 - 4.5 * unit / width)) if width > 0 else 0.65
+        split = layout.split(factor=factor)
+        left = split.row(align=True)
         left.alignment = "LEFT"
         left.alert = alert
         left.operator("ogc3dtiles.origin_info", text=text, emboss=False,
                       icon="ERROR" if alert else "NONE")
-        right = row.row(align=True)
-        right.alignment = "RIGHT"
-        right.prop(wm, EDIT_PROP, text="Change…", toggle=True)
+        split.prop(wm, EDIT_PROP, text="Change…", toggle=True)
         draw_pending(layout, scene)
         if getattr(wm, EDIT_PROP, False):
-            _draw_choice(layout, context, props)
-        _draw_advanced(layout, context, props)
+            _draw_change(layout, context, props)
+        _draw_coordinates(layout, context, props)
 
 
 classes = (OGC3D_OT_OriginInfo, OGC3D_PT_OriginPanel)
