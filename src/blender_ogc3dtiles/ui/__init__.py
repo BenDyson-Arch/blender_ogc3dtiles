@@ -3374,13 +3374,6 @@ def _draw_stream_controls(layout, context) -> None:
         row = layout.row()
         row.alert = bad
         row.label(text=msg[:70], icon="ERROR" if bad else "INFO")
-    # the hint of LOD / Streaming > Cache, shown here too: that panel can be folded, and Blender has no
-    # Python call to open a registered panel. One comparison per stream unless a cache is full.
-    if _state["streams"] and _cache_hint(props) and not _python_backend_in_use(context):
-        row = layout.row()
-        row.alert = True
-        row.label(text="Cache full", icon="ERROR")
-        _prefs_button(row, "Preferences")
     row = layout.row(align=True)
     row.scale_y = 1.6           # the main action
     if not props.is_streaming:
@@ -3875,13 +3868,6 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
                 row.prop(props, "foveated_relaxation", text="Edge SSE relax")
                 sub.prop(props, "detail_falloff", text="Detail Falloff m")
                 sub.prop(props, "load_distance", text="Max Distance m")
-        n_out = 0 if python else _cache_hint(props)
-        if n_out:
-            col = layout.column(align=True)
-            col.label(text=f"Cache full: {n_out} tiles unloaded in 10 s", icon="INFO")
-            col.label(text="as they left the view. A bigger cache keeps")
-            col.label(text="them: more memory (RAM), slower updates.")
-            _prefs_button(col, "cesium-native cache MB…")
         if props.max_elements_m > 0 and props.is_streaming:
             layout.label(text=f"Shown: {_state.get('cap_total', 0) / 1e6:.2f} M   "
                               f"SSE x{_state.get('cap_factor', 1.0):.2f}", icon="INFO")
@@ -3901,7 +3887,9 @@ def _prefs_button(layout, text: str) -> None:
 
 
 def _cache_hint(props) -> int:
-    """Tiles unloaded in the last 10 s by a stream whose cesium-native cache is full, or 0 (budget.cache_too_small)."""
+    """Tiles unloaded in the last 10 s by a stream whose cesium-native cache is full, or 0
+    (budget.cache_too_small). Shown only in the preferences, next to the cache size: a full cache
+    is how it is meant to work."""
     from ..tileset.budget import cache_too_small
     now = time.monotonic()
     worst = 0

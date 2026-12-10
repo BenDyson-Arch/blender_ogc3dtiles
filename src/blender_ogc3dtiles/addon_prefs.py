@@ -70,6 +70,22 @@ def _save_prefs(_self, context):
     context.preferences.is_dirty = True
 
 
+def _draw_cache_use(layout, context) -> None:
+    """Under the cache size, while a stream's cache is at its limit: what happens then, in a neutral
+    line. It is how the cache is meant to work, like a noise threshold, not a fault."""
+    try:
+        from . import ui
+        props = getattr(context.scene, "ogc3dtiles", None)
+        n = ui._cache_hint(props) if props is not None and ui._state["streams"] else 0
+    except Exception:                                # noqa: BLE001
+        return
+    if n:
+        row = layout.row()
+        row.active = False
+        row.label(text=f"At its limit: the least recently seen tiles are unloaded first "
+                       f"({n} in the last 10 s)")
+
+
 class OGC3DTilesPreferences(AddonPreferences):
     bl_idname = __package__
 
@@ -425,6 +441,7 @@ class OGC3DTilesPreferences(AddonPreferences):
         col = boxf.column()
         col.prop(self, "max_concurrent_requests", text="Concurrent Requests")
         col.prop(self, "native_cache_mb", text="cesium-native cache MB")
+        _draw_cache_use(col, context)
         col.separator()
         col.prop(self, "imports_per_tick", text="Imports / tick")
         col.prop(self, "nav_build_ms", text="Build ms while navigating")

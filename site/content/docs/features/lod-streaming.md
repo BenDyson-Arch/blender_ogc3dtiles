@@ -205,10 +205,10 @@ In the add-on preferences: **Disk cache** and its bin under *Cache, local tilese
   back to a view is instant. It is not a ceiling on what is shown: tiles in view are never dropped.
   It is memory of the computer (RAM), not of the graphics card. cesium-native counts the decoded textures
   in it, about 0.6 MB per Google tile, so the default of 512 MB holds about 900 of them: one view over a
-  city. When the cache is full and tiles are unloaded as they leave the view (20 or more in 10 seconds), a
-  hint shows in LOD / Streaming, and *Cache full* at the top of Tilesets, each with a button to the
-  preferences. A bigger cache keeps those tiles, so orbiting a place stops loading them
-  again; it also means more of Blender's memory (about 1 GB more at 1,024 MB) and slower updates while
+  city. A full cache is normal: it is how the cache works, not a fault. Once it is at its limit, the tiles
+  seen least recently are unloaded first as others leave the view, and the preferences say so under the
+  cache size (*At its limit: …*, with how many in the last 10 seconds). A bigger cache keeps those tiles,
+  so orbiting a place stops loading them again; it also means more of Blender's memory (about 1 GB more at 1,024 MB) and slower updates while
   streaming (a third to a half longer, measured). See [Performance](/dev/performance#round-9).
 - With the pure Python backend: *Max Tiles / tileset* (Performance). *Foveation cone*, *Edge SSE relax*,
   *Detail falloff* and *Max distance* choose what is selected, so they stay in the scene: LOD / Streaming's
