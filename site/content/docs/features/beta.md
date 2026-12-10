@@ -84,7 +84,7 @@ The distances are one setting for the scene, and they are live.
 
 ![A point cloud of the Geghard monastery over Cesium World Terrain. With Keep terrain below off, third row, the ground between the points is cut away](/img/terrain_blend_geghard.jpg)
 
-- **What stays of each.** *Color tiles by > Tileset* (Nodes: Material > Metadata) gives every tileset one color: it
+- **What stays of each.** *Color tiles by > Tileset* (3D Tiles > Shading > Metadata) gives every tileset one color: it
   shows at once where the dataset ends and the terrain starts.
 - **Why not lower the terrain, or cut it with a clipping polygon?** Both were tried. A terrain is not a
   constant height away from a dataset: over the Giza plateau, Cesium World Terrain is between 38 m under
@@ -143,5 +143,5 @@ Off by default, under *Preferences > Add-ons > OGC 3D Tiles > Beta features*:
   metres toward the viewer to *Behind* metres away; an outline that wraps around a corner
   needs a stroke per face. *Build class grid* then treats both like any other volume.
   Checked with generated strokes, not yet with hand-drawn ones.
-- **Material controls.** The sliders of the shared shader nodes, in the Nodes: Material panel. See
+- **Material controls.** The sliders of the shared shader nodes, in 3D Tiles > Shading. See
   [Nodes: Material Shader](/features/nodes-material).

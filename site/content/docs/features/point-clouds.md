@@ -4,7 +4,7 @@ description: "How points are drawn and how large they are"
 ---
 
 Point cloud tiles (`pnts`, or glTF tiles made of points) stream like meshes. Their settings are in
-the **Point Clouds** section of the **Nodes: Geometry** panel (folded by default): how each point is drawn, and how large.
+the **Point Clouds** section of 3D Tiles > **Geometry** (folded by default): how each point is drawn, and how large.
 
 ![Sacré-Cœur, Paris, as a point cloud in EEVEE](/img/points_sacre_colour.jpg)
 
@@ -40,7 +40,7 @@ more points than pixels; at Max SSE 16, with Point scale 0.3 and Min px 0.5, the
 
 Many point clouds add detail instead of replacing it (ADD refinement: Potree octrees streamed by 3dtiled,
 most LiDAR tilesets). A coarse tile then stays on screen under its finer tiles, and its large points speckle
-the dense areas. With **Adaptive size under finer tiles** (*Nodes: Geometry > Point Clouds*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
+the dense areas. With **Adaptive size under finer tiles** (*3D Tiles > Geometry > Point Clouds*, under the radius fields), on by default in *Attenuated* and *Per tile*, each point
 of a coarse tile takes half its radius for every finer level shown over it, and keeps its size where none is
 shown, so nothing opens up at the edge of the detail. This is Potree's adaptive point size.
 
@@ -66,14 +66,14 @@ or disc it is drawn as. *Discs* gives the smoothest result on tiles that carry n
 the discs then follow the scanned surface. Files saved with an older version, where points showed
 their colours without any light, are shaded the same way when opened.
 
-To see the colours as they are, without any light, pick the **Shadeless** preset in the *Nodes: Material*
-panel. It applies to every tile, meshes included.
+To see the colours as they are, without any light, pick the **Shadeless** preset in 3D Tiles >
+*Shading*. It applies to every tile, meshes included.
 
 ## X-ray
 
 ![Gaussian splats of Kirants monastery: the splats, and the same view with X-ray on, in the splats' own colours and tinted](/img/xray_splats.jpg)
 
-**X-ray**, a look of the *Nodes: Material* panel, shows point clouds and Gaussian splats as a radiograph: every point adds a little light
+**X-ray**, a look of 3D Tiles > *Shading*, shows point clouds and Gaussian splats as a radiograph: every point adds a little light
 and hides nothing. Where many points line up along the view (a wall seen edge-on, a vault, the far
 side of a building) the light adds up, so the structure reads through itself.
 

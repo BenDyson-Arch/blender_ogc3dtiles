@@ -19,7 +19,7 @@ Raster overlays have no group of their own: their nodes are in each tile's mater
 
 ## Presets
 
-A row of buttons at the top of the *Nodes: Material* panel sets the look of every tile at once:
+A row of buttons at the top of 3D Tiles > *Shading* sets the look of every tile at once:
 
 | Preset | What you get |
 |---|---|
@@ -46,7 +46,7 @@ shadows, change saturation, or replace the photo with a clay colour.
 The node button opens the group to edit it by hand. Its Value nodes are also available as sliders:
 
 **Material controls.** The Relight sliders, gold transfer and X-ray (faces turned to the
-  viewer fade out) included, in the Nodes: Material panel. Albedo strength and saturation run
+  viewer fade out) included, in 3D Tiles > Shading. Albedo strength and saturation run
   from -1 to 2. Off, the buttons remain and the shared `OGC3D Relight` node group is where to edit
   these values.
 

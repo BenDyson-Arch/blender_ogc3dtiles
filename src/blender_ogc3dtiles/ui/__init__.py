@@ -3455,8 +3455,9 @@ class _DataSection(_OGC3DSidebar):
 
 
 class OGC3D_PT_DataTiles(_DataSection, Panel):
-    """3D Tiles: the tileset list, and the selected tileset's settings under it. Its id is the one
-    the Data panel had, so a shortcut calling OGC3D_PT_main as a popover opens the tilesets."""
+    """3D Tiles: the tileset list, the selected tileset's settings under it, then, for all
+    tilesets, the Geometry and Shading folds. Its id is the one the Data panel had, so a shortcut
+    calling OGC3D_PT_main as a popover opens the tilesets."""
     bl_label = "3D Tiles"
     bl_idname = "OGC3D_PT_main"
     bl_order = 2
@@ -3468,6 +3469,24 @@ class OGC3D_PT_DataTiles(_DataSection, Panel):
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
+        self._draw_entry(layout, context, props)
+        # what applies to every tileset, apart from the selected entry: always drawn, even with none
+        layout.separator(type="LINE")
+        row = layout.row()
+        row.active = False
+        row.label(text="All tilesets")
+        head, body = layout.panel("ogc3d_tiles_geometry", default_closed=True)
+        head.label(text="Geometry", icon="GEOMETRY_NODES")
+        if body is not None:
+            _draw_tile_geometry(body, props)
+        head, body = layout.panel("ogc3d_tiles_shading", default_closed=True)
+        head.label(text="Shading", icon="MATERIAL")
+        if body is not None:
+            _draw_tile_shading(body, props)
+
+    @staticmethod
+    def _draw_entry(layout, context, props) -> None:
+        """The list, and the selected entry's settings and folds."""
         row = layout.row()
         row.template_list("OGC3D_UL_Tilesets", "", props, "tilesets", props, "active_tileset",
                           rows=LIST_ROWS)
@@ -3837,7 +3856,7 @@ def _draw_clipping(b, it, st, props) -> None:
 class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     bl_label = "LOD / Streaming"
     bl_idname = "OGC3D_PT_lod"
-    bl_order = 7                        # last: set once, then rarely changed
+    bl_order = 5                        # last: set once, then rarely changed
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4039,82 +4058,62 @@ def _draw_stats(layout) -> None:
     _stats_block(layout.column(align=True), STATS_DATA, rows)
 
 
-class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
-    bl_label = "Nodes: Geometry"
-    bl_idname = "OGC3D_PT_display"
-    bl_order = 4
-    bl_options = {"DEFAULT_CLOSED"}
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="OUTLINER_DATA_POINTCLOUD")
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.ogc3dtiles
-        from .. import node_rows
-        node_rows.draw(layout, props, "tile_geometry", "Shared geometry nodes", "GEOMETRY")
-        layout.operator_menu_enum("ogc3dtiles.geometry_demo", "demo", text="Demo graphs",
-                                  icon="GEOMETRY_NODES")
-        layout.prop(props, "hide_relation_lines", text="Hide relation lines")
-        # point clouds: display type, sizing, adaptive size; folded, these rows are the longest of the panel
-        ph, pl = layout.panel("ogc3d_points", default_closed=True)
-        ph.label(text="Point Clouds", icon="OUTLINER_OB_POINTCLOUD")
-        if pl is not None:
+def _draw_tile_geometry(layout, props) -> None:
+    """3D Tiles > Geometry, for every tileset: the shared geometry nodes, the demo graphs, the
+    relation lines and the folded Point Clouds section."""
+    from .. import node_rows
+    node_rows.draw(layout, props, "tile_geometry", "Shared geometry nodes", "GEOMETRY")
+    layout.operator_menu_enum("ogc3dtiles.geometry_demo", "demo", text="Demo graphs",
+                              icon="GEOMETRY_NODES")
+    layout.prop(props, "hide_relation_lines", text="Hide relation lines")
+    # point clouds: display type, sizing, adaptive size; folded, these rows are the longest of the panel
+    ph, pl = layout.panel("ogc3d_points", default_closed=True)
+    ph.label(text="Point Clouds", icon="OUTLINER_OB_POINTCLOUD")
+    if pl is not None:
+        row = pl.row(align=True)
+        row.prop(props, "point_display", text="Points")
+        op = row.operator("ogc3dtiles.open_nodes", text="", icon="NODETREE")
+        op.kind = "POINTS"
+        pl.prop(props, "point_radius_mode", text="Radius")
+        if props.point_radius_mode == "UNIFORM":
+            pl.prop(props, "point_radius", text="Radius m")
+        elif props.point_radius_mode == "ADAPTIVE":
+            pl.prop(props, "point_scale", text="Point scale")
             row = pl.row(align=True)
-            row.prop(props, "point_display", text="Points")
-            op = row.operator("ogc3dtiles.open_nodes", text="", icon="NODETREE")
-            op.kind = "POINTS"
-            pl.prop(props, "point_radius_mode", text="Radius")
-            if props.point_radius_mode == "UNIFORM":
-                pl.prop(props, "point_radius", text="Radius m")
-            elif props.point_radius_mode == "ADAPTIVE":
-                pl.prop(props, "point_scale", text="Point scale")
-                row = pl.row(align=True)
-                row.prop(props, "point_adapt_min_px", text="Min px")
-                row.prop(props, "point_adapt_max_px", text="Max px")
-            elif props.point_radius_mode == "SCREEN":
-                row = pl.row(align=True)
-                row.prop(props, "point_px", text="Pixels")
-                row.prop(props, "point_px_min_m", text="Min m")
-                row.prop(props, "point_px_max_m", text="Max m")
-            else:
-                pl.prop(props, "point_scale", text="Point scale")
-            if props.point_radius_mode in {"ADAPTIVE", "AUTO"}:
-                pl.prop(props, "point_adaptive")
-            if props.point_display == "MESH":
-                pl.label(text="Solid mode: Shading → Color → Attribute", icon="INFO")
-            elif props.point_display == "DISCS":
-                pl.label(text="Discs follow glTF normals, else face the view", icon="INFO")
-        if any(o.get("splats") for o in bpy.data.objects):
-            from ..io import SPLATS_NODEGROUP, splats_supported
-            row = layout.row(align=True)
-            row.label(text=("Gaussian splat tiles: native 3DGS point clouds" if splats_supported()
-                            else "Splat tiles shown as points (Blender 5.3+ renders splats)"),
-                      icon="OUTLINER_OB_POINTCLOUD" if splats_supported() else "INFO")
-            _group_button(row, SPLATS_NODEGROUP)
+            row.prop(props, "point_adapt_min_px", text="Min px")
+            row.prop(props, "point_adapt_max_px", text="Max px")
+        elif props.point_radius_mode == "SCREEN":
+            row = pl.row(align=True)
+            row.prop(props, "point_px", text="Pixels")
+            row.prop(props, "point_px_min_m", text="Min m")
+            row.prop(props, "point_px_max_m", text="Max m")
+        else:
+            pl.prop(props, "point_scale", text="Point scale")
+        if props.point_radius_mode in {"ADAPTIVE", "AUTO"}:
+            pl.prop(props, "point_adaptive")
+        if props.point_display == "MESH":
+            pl.label(text="Solid mode: Shading → Color → Attribute", icon="INFO")
+        elif props.point_display == "DISCS":
+            pl.label(text="Discs follow glTF normals, else face the view", icon="INFO")
+    if any(o.get("splats") for o in bpy.data.objects):
+        from ..io import SPLATS_NODEGROUP, splats_supported
+        row = layout.row(align=True)
+        row.label(text=("Gaussian splat tiles: native 3DGS point clouds" if splats_supported()
+                        else "Splat tiles shown as points (Blender 5.3+ renders splats)"),
+                  icon="OUTLINER_OB_POINTCLOUD" if splats_supported() else "INFO")
+        _group_button(row, SPLATS_NODEGROUP)
 
 
-class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
-    """Nodes: Material: the shared shader nodes and the looks, then the Metadata fold (colour
-    tiles by a property, elevation, tile or tileset; read feature metadata; voxels), which feeds
-    the same material."""
-    bl_label = "Nodes: Material"
-    bl_idname = "OGC3D_PT_materials"
-    bl_order = 5
-    bl_options = {"DEFAULT_CLOSED"}
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="MATERIAL")
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.ogc3dtiles
-        from .. import materials as _materials
-        _materials.draw_panel(layout, props)
-        head, body = layout.panel("ogc3d_material_metadata", default_closed=True)
-        head.label(text="Metadata", icon="PRESET")
-        if body is not None:
-            _materials.draw_metadata_panel(body, props)
+def _draw_tile_shading(layout, props) -> None:
+    """3D Tiles > Shading, for every tileset: the shared shader nodes and the looks, then the
+    Metadata fold (colour tiles by a property, elevation, tile or tileset; read feature metadata;
+    voxels), which feeds the same material."""
+    from .. import materials as _materials
+    _materials.draw_panel(layout, props)
+    head, body = layout.panel("ogc3d_material_metadata", default_closed=True)
+    head.label(text="Metadata", icon="PRESET")
+    if body is not None:
+        _materials.draw_metadata_panel(body, props)
 
 
 class OGC3D_PT_PhasesPanel(_OGC3DSidebar, Panel):
@@ -4139,7 +4138,7 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
     beauty compositor nodes and the atmosphere preset)."""
     bl_label = "Render"
     bl_idname = "OGC3D_PT_render"
-    bl_order = 6
+    bl_order = 4
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4536,8 +4535,6 @@ _classes = [
     OGC3D_PT_DataTiles,
     OGC3D_PT_DataOverlays,
     OGC3D_PT_LodPanel,
-    OGC3D_PT_DisplayPanel,
-    OGC3D_PT_MaterialsPanel,
     OGC3D_PT_PhasesPanel,
     phases.OGC3D_OT_PhasesBuild,
     phases.OGC3D_OT_PhaseFromStrokes,
