@@ -11,7 +11,7 @@ from __future__ import annotations
 import textwrap
 
 import bpy
-from bpy.props import BoolProperty, StringProperty
+from bpy.props import BoolProperty, EnumProperty
 from bpy.types import Operator
 
 from . import scene_georef
@@ -102,14 +102,34 @@ def draw_dialog(op, layout) -> None:
             col.label(text=part)
 
 
+# Scene Origin's dropdown: (choice, its name there); the descriptions are LOCATION_CHOICES'
+SOURCE_NAMES = (("GEOREF", "Scene Georeference"), ("AUTO", "First Tileset"), ("SEARCH", "Place"),
+                ("DATASET", "Dataset"), ("CUSTOM", "Coordinates"))
+_items_kept: list = []      # Blender needs the strings of dynamic enum items kept alive
+
+
+def source_items(scene) -> list:
+    """The dropdown's items: Scene Georeference only while the scene has one."""
+    from .tileset.props import LOCATION_CHOICES
+    desc = {k: d for k, _n, d, _v in LOCATION_CHOICES}
+    found = scene is not None and scene_georef.detect(scene) is not None
+    return [(k, n, desc[k]) for k, n in SOURCE_NAMES if k != "GEOREF" or found]
+
+
+def _choice_items(_self, context):
+    items = source_items(getattr(context, "scene", None) if context is not None else None)
+    _items_kept[:] = items
+    return items
+
+
 class OGC3D_OT_LocationChoose(Operator):
-    """Choose where the scene origin comes from"""
+    """Where the scene origin comes from. A choice that would move the origin asks first"""
 
     bl_idname = "ogc3dtiles.location_choose"
     bl_label = "Where Is the Scene"
     bl_options = {"INTERNAL", "UNDO"}
 
-    choice: StringProperty(options={"SKIP_SAVE"})
+    choice: EnumProperty(name="Scene Origin", items=_choice_items, options={"SKIP_SAVE"})
     confirmed: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
 
     @classmethod

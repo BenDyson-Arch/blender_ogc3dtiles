@@ -17,7 +17,7 @@ description: "Stream a first tileset in five steps"
 
 - **Imagery**: tick *Raster Overlays* and add OpenStreetMap or Esri World Imagery from the bookmark
   button. See [Raster overlays](/features/raster-overlays).
-- **Somewhere else**: Scene Origin, **Change…** > *Search for a Place*, type a city. See
+- **Somewhere else**: Scene Origin's dropdown > *Place*, type a city. See
   [Scene origin](/features/scene-origin).
 - **Less or more detail**: *Max SSE (live)*, under Start / Stop at the top of the sidebar. Lower is finer and heavier; 16 is the default.
 - **A cut**: add a mesh or a curve to a tileset's *Clipping* list. See [Clipping](/features/clipping).

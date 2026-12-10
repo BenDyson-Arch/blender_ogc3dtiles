@@ -1,4 +1,4 @@
-"""Scene Origin's one line: where the origin comes from (ui/origin_panel.origin_summary)."""
+"""Where the origin comes from, in a few words (ui/origin_panel.origin_summary)."""
 from types import SimpleNamespace
 
 import pytest
