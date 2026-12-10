@@ -68,8 +68,8 @@ a file you send carries none.
   objects. Google raster overlays use it too.
 - **Bing Maps Key**: Bing Maps raster overlays.
 
-An entry or an overlay can still have its own, in its folded **Token Override**, saved in the .blend; it wins
-over the preferences. A `key=` in a Google URL counts as its override.
+An entry or an overlay can still have its own, saved in the .blend; it wins over the preferences. A tileset's
+is its **Token Override**, in its folded **Overrides** (3D Tiles), an overlay's its folded **Token Override**. A `key=` in a Google URL counts as its override.
 
 Files of older versions kept the ion token in the scene. It is still used while the preferences have none,
 and the entry says *Token: this file's (older version)* with **Copy to Preferences**. Once the preferences hold

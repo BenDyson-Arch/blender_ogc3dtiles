@@ -130,9 +130,17 @@ def is_google_entry(it) -> bool:
     return it.kind == "TILESET" and tokens.is_google_url(it.url)
 
 
+def entry_token_overridden(it) -> bool:
+    """The entry carries its own token: an ion entry's Token Override, or a Google URL's key=."""
+    if is_ion_entry(it):
+        return bool(it.ion_token.strip())
+    return is_google_entry(it) and bool(tokens.url_key(it.url))
+
+
 def draw_entry_token(layout, it, props) -> None:
     """Under an ion or Google entry's address: where its token comes from when that needs
-    saying, and the folded Token Override."""
+    saying (no token, or one an older version kept in the file). Its Token Override is in the
+    entry's Overrides fold (``draw_entry_override``)."""
     if is_ion_entry(it):
         src = tokens.ion_token_source(it.ion_token, props.cesium_ion_token)
         if not src:
@@ -149,12 +157,13 @@ def draw_entry_token(layout, it, props) -> None:
             row.alert = True
             row.label(text="No Google key", icon="ERROR")
             _prefs_button(row)
-    else:
+
+
+def draw_entry_override(box, it, props) -> None:
+    """The Token Override of an ion or Google entry, in its Overrides fold (nothing for others)."""
+    if not (is_ion_entry(it) or is_google_entry(it)):
         return
-    from . import _fold
-    box = _fold(layout, it, "show_token", "Token Override", "KEY_HLT")
-    if box is None:
-        return
+    box.label(text="Token Override", icon="KEY_HLT")
     if is_ion_entry(it):
         box.prop(it, "ion_token", text="Token")
         if it.ion_token.strip():

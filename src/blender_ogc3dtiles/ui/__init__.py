@@ -3531,6 +3531,7 @@ class OGC3D_PT_DataTiles(_DataSection, Panel):
                 layout.label(text="Select an entry of the list", icon="INFO")
             return
         _draw_properties(layout.column(), it, st)
+        _draw_overrides(layout, it, props)
         body = _fold(layout, it, "show_clipping",
                      f"Clipping ({len(it.clip_polygons)})" if it.clip_polygons else "Clipping",
                      "SHADING_BBOX", "use_clipping")
@@ -3580,6 +3581,24 @@ class OGC3D_PT_DataOverlays(_DataSection, Panel):
             _draw_color(body, it, st, props)
 
 
+def _draw_overrides(layout, it, props) -> None:
+    """The selected tileset's own settings over the scene's and the preferences': its Max SSE and
+    its token, in one closed fold whose header counts those in use (its open state on show_token,
+    the Token Override's fold before)."""
+    from .tokens_ui import draw_entry_override, entry_token_overridden
+    n = int(it.use_own_sse) + int(entry_token_overridden(it))
+    head, body = layout.panel_prop(it, "show_token")
+    head.label(text=f"Overrides ({n})" if n else "Overrides", icon="OPTIONS")
+    if body is None:
+        return
+    row = body.row(align=True)
+    row.prop(it, "use_own_sse", text="")
+    sub = row.row(align=True)
+    sub.enabled = it.use_own_sse
+    sub.prop(it, "max_sse", text="Tileset Max SSE")       # over Max SSE (live), for this one
+    draw_entry_override(body, it, props)
+
+
 def _draw_markers(layout, it, st, props) -> None:
     """Markers of the datasets of a tileset of tilesets: a fold of 3D Tiles."""
     n_ds = len(st.get("datasets") or ()) if st is not None else 0
@@ -3619,7 +3638,8 @@ def _draw_markers(layout, it, st, props) -> None:
 
 
 def _draw_properties(b, it, st) -> None:
-    """What the tileset is: its type and address, its own Max SSE, its root."""
+    """What the tileset is: its type and address, whether it has a token, its root. What it
+    overrides (its own Max SSE, its token) is the Overrides fold (``_draw_overrides``)."""
     row = b.row(align=True)
     row.prop(it, "kind", text="Type")
     if it.notes:                                     # the library's notes (licence, credit, where to look)
@@ -3677,12 +3697,7 @@ def _draw_properties(b, it, st) -> None:
     from .extras import draw_entry_tools
     draw_entry_tools(b, it)
     from .tokens_ui import draw_entry_token
-    draw_entry_token(b, it, bpy.context.scene.ogc3dtiles)
-    row = b.row(align=True)
-    row.prop(it, "use_own_sse", text="")
-    sub = row.row(align=True)
-    sub.enabled = it.use_own_sse
-    sub.prop(it, "max_sse", text="Tileset Max SSE")       # over Max SSE (live), for this one
+    draw_entry_token(b, it, bpy.context.scene.ogc3dtiles)  # no token: says so; its override: below
     if st is not None and st.get("error"):
         import textwrap
         col = b.column(align=True)               # a long message (refused token, retry): wrapped

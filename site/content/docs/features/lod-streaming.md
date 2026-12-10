@@ -91,8 +91,8 @@ under it is fine enough and stays.
   re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.
 - What a value looks like depends on the tileset and on the tool that made it, since each tool
-  declares its errors its own way. Tick the checkbox next to **Tileset Max SSE** on a tileset entry to
-  give it its own value instead of this one.
+  declares its errors its own way. Tick **Tileset Max SSE** in a tileset's folded **Overrides** (3D Tiles)
+  to give it its own value instead of this one.
 - To see the levels on screen, colour the tiles by *Tile*, then *Level* or *Error*, in
   [Nodes: Metadata](/features/nodes-metadata#colour-by-level-of-detail).
 

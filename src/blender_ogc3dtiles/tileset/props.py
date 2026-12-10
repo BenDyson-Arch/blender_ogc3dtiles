@@ -856,7 +856,9 @@ class TilesetItem(PropertyGroup):
                                           ".blend (only sent to Cesium ion). Empty: the one of "
                                           "Preferences > Tokens and Keys",
                               subtype='PASSWORD', default="")
-    show_token: BoolProperty(name="Show", description="Unfold the Token Override", default=False)
+    show_token: BoolProperty(
+        name="Show", default=False,
+        description="Unfold the Overrides: this tileset's own Max SSE and token")
     use_overlays: BoolProperty(
         name="Raster overlays",
         description="Drape raster imagery on this entry (cesium-native backend). Live",
