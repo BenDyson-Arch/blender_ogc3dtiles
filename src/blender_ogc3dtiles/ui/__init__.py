@@ -3525,6 +3525,7 @@ class OGC3D_PT_DataOverlays(_DataSection, Panel):
     bl_label = "Raster Overlays"
     bl_idname = "OGC3D_PT_data_overlays"
     bl_order = 1
+    bl_options = {"DEFAULT_CLOSED"}
 
     @classmethod
     def poll(cls, context):
@@ -3848,7 +3849,8 @@ def _draw_clipping(b, it, st, props) -> None:
 class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     bl_label = "LOD / Streaming"
     bl_idname = "OGC3D_PT_lod"
-    bl_order = 3
+    bl_order = 6                        # last: set once, then rarely changed
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
         self.layout.label(text="", icon="DRIVER_DISTANCE")
@@ -4052,7 +4054,8 @@ def _draw_stats(layout) -> None:
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Geometry"
     bl_idname = "OGC3D_PT_display"
-    bl_order = 4
+    bl_order = 3
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
         self.layout.label(text="", icon="OUTLINER_DATA_POINTCLOUD")
@@ -4109,7 +4112,8 @@ class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
     the same material."""
     bl_label = "Nodes: Material"
     bl_idname = "OGC3D_PT_materials"
-    bl_order = 5
+    bl_order = 4
+    bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
         self.layout.label(text="", icon="MATERIAL")
@@ -4147,7 +4151,7 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
     beauty compositor nodes and the atmosphere preset)."""
     bl_label = "Render"
     bl_idname = "OGC3D_PT_render"
-    bl_order = 8
+    bl_order = 5
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):

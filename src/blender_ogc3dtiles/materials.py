@@ -1763,7 +1763,7 @@ def draw_metadata_panel(layout, props):
     _draw_metadata_columns(layout, props)
     if not has_voxels():                                # a section of its own, and only with a voxel tileset
         return
-    head, body = layout.panel("ogc3d_meta_voxels", default_closed=False)
+    head, body = layout.panel("ogc3d_meta_voxels", default_closed=True)
     head.label(text="Voxels")
     if body is None:
         return
