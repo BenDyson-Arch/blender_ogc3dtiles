@@ -4,13 +4,14 @@ At the top, Start / Stop with Freeze and Clear All Tiles (``ui._draw_stream_cont
 origin: a dropdown with where it comes from (Scene Georeference, when the scene has one, First
 Tileset, Place, Dataset, Coordinates: ``origin_change.OGC3D_OT_LocationChoose``, which asks first
 when the change would move something), always the chosen source's own fields under it, and Move
-Origin Here… while an origin waits to be confirmed; the origin actions; then the folded
+Origin Here… while an origin waits to be confirmed; the origin actions as buttons (Origin at 3D
+Cursor, Origin to Sun Position, Reset Origin); then the folded
 *Coordinates* (the origin, the 3D cursor, its ECEF, the ENU axes) and the folded *Globe Navigation
 (beta)* (``globe_nav.OGC3D_PT_GlobeNav``)."""
 from __future__ import annotations
 
 import bpy
-from bpy.types import Menu, Panel
+from bpy.types import Panel
 
 from .. import origin_change
 
@@ -50,6 +51,18 @@ def origin_summary(scene, props) -> tuple[str, bool]:
     return "Centred on a tileset", False
 
 
+def shown_source(scene, props) -> str:
+    """The source the dropdown shows. Once the add-on has written its own origin as the scene's
+    georeference it follows that reference (location_choice GEOREF), but the source is still
+    the one that set it (origin_mode): First Tileset, Place, Dataset or Coordinates."""
+    from .. import scene_georef
+    choice = props.location_choice
+    if choice == "GEOREF" and props.origin_mode in dict(origin_change.SOURCE_NAMES) \
+            and scene_georef.own_reference(scene):
+        return props.origin_mode
+    return choice
+
+
 def draw_pending(layout, scene) -> None:
     """Move Origin Here… for coordinates or a dataset held until the move is confirmed."""
     if origin_change.pending(scene) is None:
@@ -59,11 +72,20 @@ def draw_pending(layout, scene) -> None:
     row.operator("ogc3dtiles.origin_cancel", text="", icon="X")
 
 
+def _wrapped(layout, text: str, width: int = 40) -> None:
+    """A status a sentence long (a search's answer, why a height was not found), on short lines."""
+    import textwrap
+    col = layout.column(align=True)
+    for i, part in enumerate(textwrap.wrap(text, width) or [""]):
+        col.label(text=part, icon="INFO" if i == 0 else "BLANK1")
+
+
 def _draw_source(layout, context, props) -> None:
     """The chosen source's own fields, always shown under the dropdown."""
     from .. import scene_georef
     scene = context.scene
-    choice = props.location_choice
+    choice = shown_source(scene, props)
+    following_own = choice != props.location_choice      # written as the scene's georeference
     text, alert = origin_summary(scene, props)
     if choice == "GEOREF":
         # who set it, then the details; when it cannot be used, the lines saying why in red
@@ -78,17 +100,24 @@ def _draw_source(layout, context, props) -> None:
         for line in lines[1:]:                       # red is enough: an icon would clip them
             sub.label(text=line)
         return
-    if not props.origin_valid or _ui().is_local_origin(props):
+    if following_own:                                # where it is, and that other tools see it
+        found = scene_georef.detect(scene)
+        row = layout.row()
+        row.active = False
+        row.label(text=f"Scene georeference: {found.crs}" if found is not None and found.crs
+                  else "Written as the scene's georeference")
+    elif not props.origin_valid or _ui().is_local_origin(props):
         row = layout.row()                           # not set yet, or a local tileset
         row.active = False
         row.label(text=text)
     if choice == "AUTO":
-        layout.prop(props, "origin_reuse_km", text="Reuse Within (km)")
+        if not following_own:                        # fixed once written: Reset Origin re-centres
+            layout.prop(props, "origin_reuse_km", text="Reuse Within (km)")
     elif choice == "SEARCH":
         places = _ui()._places
-        row = layout.row(align=True)
-        row.prop(props, "place_query", text="", icon="VIEWZOOM")
-        row.operator("ogc3dtiles.place_search", text="", icon="FILE_REFRESH")
+        # Enter in the field searches (its update); a pick closes the results
+        layout.prop(props, "place_query", text="", icon="VIEWZOOM",
+                    placeholder="Type a place, then Enter")
         if places:
             c = layout.box().column(align=True)
             for i, pl in enumerate(places):
@@ -99,12 +128,12 @@ def _draw_source(layout, context, props) -> None:
                     op = c.operator("ogc3dtiles.place_pick", text=pl["label_en"], icon="BLANK1")
                     op.index = i
         if props.place_status:
-            layout.label(text=props.place_status, icon="INFO")
+            _wrapped(layout, props.place_status)
     elif choice == "DATASET":
         layout.prop(props, "origin_dataset", text="", icon="EMPTY_SINGLE_ARROW",
                     placeholder="Dataset name")
         if props.place_status:
-            layout.label(text=props.place_status, icon="INFO")
+            _wrapped(layout, props.place_status)
     elif choice == "CUSTOM":
         layout.prop(props, "origin_entry_in", text="Paste In")
         if props.origin_entry_in == "EPSG":
@@ -122,23 +151,19 @@ def _draw_source(layout, context, props) -> None:
         col.prop(props, "origin_height", text="Height m")
 
 
-class OGC3D_MT_OriginActions(Menu):
-    """Origin at 3D Cursor, Origin to Sun Position, Reset Origin"""
-    bl_idname = "OGC3D_MT_origin_actions"
-    bl_label = "Origin Actions"
-    bl_description = "Origin at 3D Cursor, Origin to Sun Position, Reset Origin"
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.ogc3dtiles
-        placed = props.origin_valid and not _ui().is_local_origin(props)
-        col = layout.column()
-        col.enabled = placed
-        col.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
-        col.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
-        col = layout.column()
-        col.enabled = props.origin_valid
-        col.operator("ogc3dtiles.origin_reset", icon="FILE_REFRESH")
+def _draw_actions(layout, context, props) -> None:
+    """Origin at 3D Cursor, Origin to Sun Position, Reset Origin: one aligned column of buttons."""
+    placed = props.origin_valid and not _ui().is_local_origin(props)
+    col = layout.column(align=True)
+    sub = col.row(align=True)
+    sub.enabled = placed
+    sub.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
+    sub = col.row(align=True)
+    sub.enabled = placed
+    sub.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
+    sub = col.row(align=True)
+    sub.enabled = props.origin_valid
+    sub.operator("ogc3dtiles.origin_reset", icon="FILE_REFRESH")
 
 
 def coordinate_rows(props, cursor) -> list:
@@ -178,8 +203,12 @@ def _draw_coordinates(layout, context, props) -> None:
     sub.label(text="ENU to Blender: E→X  N→Y  U→Z")
     sub.label(text="Tile Empty = ENU·T_tile·RTC (Y-up)")
     why = scene_georef.note(scene)
-    if why:
-        body.label(text="Not written as the georeference: " + why, icon="INFO")
+    if why:                                          # wrapped: the reasons are a sentence long
+        import textwrap
+        col = body.column(align=True)
+        col.label(text="Georeference not written:", icon="INFO")
+        for part in textwrap.wrap(why, 40):
+            col.label(text=part, icon="BLANK1")
 
 
 class OGC3D_PT_OriginPanel(Panel):
@@ -210,19 +239,18 @@ class OGC3D_PT_OriginPanel(Panel):
         _ui()._draw_stream_controls(layout, context)
         layout.separator()
         names = dict(origin_change.SOURCE_NAMES)
-        row = layout.row()          # not aligned: the actions' arrow apart from the dropdown's
-        split = row.split(factor=0.3)
+        split = layout.split(factor=0.3)
         split.label(text="Origin")
         # a dropdown like an enum field, but through LocationChoose, which asks before moving
         split.operator_menu_enum("ogc3dtiles.location_choose", "choice",
-                                 text=names.get(props.location_choice, "First Tileset"))
-        row.menu("OGC3D_MT_origin_actions", text="", icon="DOWNARROW_HLT")
+                                 text=names.get(shown_source(scene, props), "First Tileset"))
         draw_pending(layout, scene)
         _draw_source(layout, context, props)
+        _draw_actions(layout, context, props)
         _draw_coordinates(layout, context, props)
 
 
-classes = (OGC3D_MT_OriginActions, OGC3D_PT_OriginPanel)
+classes = (OGC3D_PT_OriginPanel,)
 
 
 def register():

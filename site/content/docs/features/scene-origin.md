@@ -7,15 +7,16 @@ description: "Where the Blender origin sits on the globe, and how to move it to 
 first in the sidebar, says under Start / Stop which point of the globe the Blender origin stands on. Every tileset
 shares it, with X to the east, Y to the north, Z up, in metres.
 
-At rest the panel is a dropdown, the fields of the source chosen in it, and two folds:
+Under Start / Stop the panel has the origin:
 
-- the **dropdown** says where the origin comes from: **Scene Georeference** (only when the scene has one),
-  **First Tileset**, **Place**, **Dataset** or **Coordinates**. A choice that would move the origin asks
-  first. The arrow button beside it holds **Origin at 3D Cursor**, **Origin to Sun Position** and **Reset
-  Origin**;
+- **Origin**, a dropdown with where it comes from: **Scene Georeference** (when the scene has one set by
+  another tool), **First Tileset**, **Place**, **Dataset** or **Coordinates**. A choice that would move the
+  origin asks first;
 - under it, always shown, the chosen source's own fields: *Reuse Within (km)*, the place search, the
   dataset field, the pasted coordinates, or the georeference's details. Until the origin is set, a grey
-  line says so (*Not set: the first tileset sets it*);
+  line says so (*Not set: the first tileset sets it*); once it is written as the scene's georeference, a
+  grey line gives its CRS (*Scene georeference: EPSG:32633*);
+- three buttons: **Origin at 3D Cursor**, **Origin to Sun Position** and **Reset Origin**;
 - **Coordinates**, folded: the origin's latitude, longitude and height, the 3D cursor's, the cursor in
   ECEF (metres from the centre of the Earth), and how the east, north and up axes map onto Blender's
   X, Y and Z;
@@ -29,11 +30,13 @@ At rest the panel is a dropdown, the fields of the source chosen in it, and two 
 | **Dataset** | The centre of a dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name. |
 | **Coordinates** | The coordinates you paste: latitude, longitude[, height], or easting, northing in a projected CRS (*Paste In*). The exact *Latitude*, *Longitude* and *Height* fields under it hold the current origin, so switching from another source keeps it where it is. |
 
-The origin is saved in the .blend. *Reset Origin* (the arrow button beside the dropdown) forgets it.
+The origin is saved in the .blend. **Reset Origin** forgets it: the next Start re-centres on the first
+tileset, and writes the scene's georeference there.
 
-**Origin at 3D Cursor** (the arrow button beside the dropdown) puts the origin where the 3D cursor is: its position becomes the
-latitude, longitude and ellipsoid height of the exact fields, the cursor goes back to 0 and the view keeps looking at the same
-place. A running stream restarts there. Place the cursor on a tile with Shift+Right-click, for instance to
+**Origin at 3D Cursor** puts the origin where the 3D cursor is: its position becomes the latitude,
+longitude and ellipsoid height of the exact fields, and the view keeps looking at the same place. The
+cursor goes back to 0; once the scene has the georeference the add-on wrote, Z is the height, so the
+cursor keeps its Z and the georeference is written again at the cursor. A running stream restarts there. Place the cursor on a tile with Shift+Right-click, for instance to
 render a spot far from the first origin without the precision loss of large coordinates.
 
 ![Google Photorealistic 3D Tiles in Cycles, the scene origin on Notre-Dame de Paris](/img/origin_notre_dame.jpg)
@@ -47,8 +50,7 @@ render a spot far from the first origin without the precision loss of large coor
 ## The sun of a date and a time
 
 Blender's own [Sun Position](https://extensions.blender.org/add-ons/sun-position/) extension places a Sun
-light from a latitude, a longitude, a date and a time. **Origin to Sun Position**, in the arrow button beside the
-dropdown, gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
+light from a latitude, a longitude, a date and a time. **Origin to Sun Position** gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
 (X east, Y north, Z up). It enables the extension when it is installed and not enabled, and adds a Sun
 light when the scene has none.
 
@@ -147,8 +149,8 @@ that read the scene's georeference (BlenderGIS, GeoTools) then place their data 
 - `crs x` / `crs y`: the origin in that zone;
 - `latitude` / `longitude`: the origin.
 
-Scene Origin then reads *Georeference · EPSG:32633* (its tooltip: *Set by from this add-on*), the scene origin goes to `crs x` / `crs y` on the
-ellipsoid, and each tileset gets its fitted transform into the zone, as for a BlenderGIS georeference. When a
+The *Origin* dropdown keeps the source that set it (a place stays *Place*), a grey line under it reads
+*Scene georeference: EPSG:32633*, the scene origin goes to `crs x` / `crs y` on the ellipsoid, and each tileset gets its fitted transform into the zone, as for a BlenderGIS georeference. When a
 georeference is replaced, its `SRID` is kept when the new origin lies in that CRS's area of use, else the new
 origin's UTM zone is used.
 
@@ -207,8 +209,9 @@ already there, so the add-on asks before writing one.
 
 ![Search for a Place: origin on the Basilica di San Pietro (ground 62 m + geoid 48 m), WGS84 globe with OpenStreetMap](/img/place_search.jpg)
 
-Choose **Place** in the dropdown, type a place, press Enter and pick one of the results. The origin
-moves there and a running stream restarts around it. It is the quickest way to look at a spot of a
+Choose **Place** in the *Origin* dropdown, type a place and press Enter: the results show under the field.
+Pick one and the origin moves there, a running stream restarts around it, and the results close, the field
+keeping the name of the place. It is the quickest way to look at a spot of a
 worldwide tileset: Google Photorealistic 3D Tiles, or the WGS84 globe with imagery.
 
 The origin is put on the ground, so the ground sits near z = 0.

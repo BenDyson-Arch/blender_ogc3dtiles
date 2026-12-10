@@ -1484,8 +1484,19 @@ def place_search(context) -> str:
     return f"{len(_places)} place(s){via}" if _places else f"No place found{via}"
 
 
+_place_query = {"busy": False}      # a search running, or the field set by a pick: no search
+
+
 def _on_place_query(self, context):
-    self.place_status = place_search(context)
+    """Enter in the place field searches; not again while one runs, nor for an empty field or the
+    name a pick wrote into it."""
+    if _place_query["busy"] or not self.place_query.strip():
+        return
+    _place_query["busy"] = True
+    try:
+        self.place_status = place_search(context)
+    finally:
+        _place_query["busy"] = False
     for area in context.screen.areas if context.screen else []:
         area.tag_redraw()
 
@@ -1642,10 +1653,16 @@ class OGC3D_OT_PlacePick(Operator):
         set_origin(props, p["lat"], p["lon"], props.origin_height)
         props.origin_valid = True
         props.origin_place = p["label"]
+        _places.clear()                            # the results close: the field shows the pick
+        _place_query["busy"] = True
+        try:
+            props.place_query = p["label"]
+        finally:
+            _place_query["busy"] = False
         origin_change.clear_pending(context.scene)
         from .. import scene_georef
         scene_georef.adopt(context.scene, props, p["lat"], p["lon"], confirmed=self.confirmed)
-        props.place_status = "Fetching the ground height..."
+        props.place_status = "Fetching the ground height…"
         # the height lookup downloads a terrain tile (and the geoid grid the
         # first time): off the main thread, so Blender stays responsive
         box = {}
@@ -1669,9 +1686,8 @@ class OGC3D_OT_PlacePick(Operator):
             if not following:
                 set_origin(pr, p["lat"], p["lon"], h)
             pr.origin_valid = True
-            pr.place_status = (f"Ground {msl:.0f} m + geoid {n:+.0f} m = {h:.0f} m (ellipsoid)"
-                               + (f", at Z {h:.0f} m" if following else "")
-                               + ("; " + "; ".join(notes) if notes else ""))
+            # quiet after a pick: the height is in the console, a problem stays shown
+            pr.place_status = "; ".join(notes) if notes else ""
             print(f"[3DTiles] Scene origin: {p['label']} lat={p['lat']:.5f} lon={p['lon']:.5f} "
                   f"h={h:.1f} m (ground {msl:.1f} + geoid {n:.1f})")
             _look_at_origin(bpy.context, z=h if following else 0.0)
@@ -1699,17 +1715,34 @@ class OGC3D_OT_OriginFromCursor(Operator):
     def poll(cls, context):
         props = context.scene.ogc3dtiles
         from .. import scene_georef
-        if scene_georef.pins_origin(context.scene):
+        scene = context.scene
+        if scene_georef.pins_origin(scene) and not scene_georef.own_reference(scene):
             cls.poll_message_set("The origin follows the scene's georeference (crs x, crs y)")
             return False
         return props.origin_valid and not is_local_origin(props)
 
     def execute(self, context):
+        from .. import scene_georef
         from ..tileset.traversal import blender_to_ecef, ecef_to_geodetic
         scene = context.scene
         props = scene.ogc3dtiles
         cur = scene.cursor.location.copy()
-        lla = ecef_to_geodetic(*blender_to_ecef(tuple(cur), *origin_lla(props)))
+        # following the reference the add-on wrote: Blender X / Y are its easting / northing from
+        # crs x / crs y and Z the height, so the cursor is read in its CRS, and the new origin is
+        # written over it (the button is the confirmation)
+        own = props.location_choice == "GEOREF" and scene_georef.own_reference(scene)
+        if own:
+            try:
+                from ..tileset import georef
+                keys = georef.read_keys(scene)
+                lat, lon = scene_georef.from_crs(scene_georef._projection(keys.srid),
+                                                 keys.x + cur.x, keys.y + cur.y)
+                lla = (lat, lon, cur.z)
+            except Exception as e:                   # noqa: BLE001
+                self.report({"ERROR"}, f"Origin at 3D Cursor: {e}")
+                return {"CANCELLED"}
+        else:
+            lla = ecef_to_geodetic(*blender_to_ecef(tuple(cur), *origin_lla(props)))
         scene_name = scene.name
 
         def _apply():
@@ -1720,16 +1753,24 @@ class OGC3D_OT_OriginFromCursor(Operator):
             was_streaming = pr.is_streaming
             if was_streaming:
                 bpy.ops.ogc3dtiles.stop_stream()
+            if own:
+                pr.use_scene_georef = False          # stop following it; adopt writes the new one
             pr.origin_mode = "CUSTOM"
             set_origin(pr, *lla)
             pr.origin_valid = True
             pr.origin_place = ""
-            sc.cursor.location = (0.0, 0.0, 0.0)
-            for window in bpy.context.window_manager.windows:      # same place on screen: the cursor is now 0
+            scene_georef.adopt(sc, pr, lla[0], lla[1], confirmed=True)
+            # same place on screen: the cursor's point is the new origin, at 0, or at its height
+            # where the frame is now the georeference's (Z the height above the ellipsoid)
+            shift = cur.copy()
+            if pr.location_choice == "GEOREF":
+                shift.z -= lla[2]
+            sc.cursor.location = cur - shift
+            for window in bpy.context.window_manager.windows:
                 for area in window.screen.areas:
                     if area.type == "VIEW_3D":
                         r3d = area.spaces.active.region_3d
-                        r3d.view_location = r3d.view_location - cur
+                        r3d.view_location = r3d.view_location - shift
                     area.tag_redraw()
             print(f"[3DTiles] Scene origin: 3D cursor lat={lla[0]:.8f} lon={lla[1]:.8f} h={lla[2]:.2f} m")
             if was_streaming:
@@ -1747,7 +1788,11 @@ class OGC3D_OT_OriginReset(Operator):
     bl_label = "Reset Origin"
 
     def execute(self, context):
+        from .. import scene_georef
         props = context.scene.ogc3dtiles
+        if props.location_choice == "GEOREF" and scene_georef.own_reference(context.scene):
+            props.use_scene_georef = False         # the reference it wrote is replaced at Start
+            scene_georef.allow_write(context.scene)
         props.origin_valid = False
         _state["origin_set"] = False
         self.report({"INFO"}, "Origin will be re-centred on the next Start")

@@ -109,10 +109,12 @@ _items_kept: list = []      # Blender needs the strings of dynamic enum items ke
 
 
 def source_items(scene) -> list:
-    """The dropdown's items: Scene Georeference only while the scene has one."""
+    """The dropdown's items: Scene Georeference only while the scene has one set by something
+    else (the one the add-on wrote itself shows as the source that set it)."""
     from .tileset.props import LOCATION_CHOICES
     desc = {k: d for k, _n, d, _v in LOCATION_CHOICES}
-    found = scene is not None and scene_georef.detect(scene) is not None
+    found = (scene is not None and scene_georef.detect(scene) is not None
+             and not scene_georef.own_reference(scene))
     return [(k, n, desc[k]) for k, n in SOURCE_NAMES if k != "GEOREF" or found]
 
 
@@ -139,6 +141,8 @@ class OGC3D_OT_LocationChoose(Operator):
         return next((d for k, _n, d, _v in LOCATION_CHOICES if k == properties.choice), cls.__doc__)
 
     def invoke(self, context, event):
+        if _same_as_shown(context.scene, context.scene.ogc3dtiles, self.choice):
+            return {"FINISHED"}
         return ask(
             self,
             context,
@@ -152,12 +156,22 @@ class OGC3D_OT_LocationChoose(Operator):
     def execute(self, context):
         scene = context.scene
         props = scene.ogc3dtiles
+        if _same_as_shown(scene, props, self.choice):
+            return {"FINISHED"}
         if self.confirmed and self.choice == "AUTO":
             # the next Start may write over the scene's reference
             scene_georef.allow_write(scene)
         props.location_choice = self.choice
         clear_pending(scene)
         return {"FINISHED"}
+
+
+def _same_as_shown(scene, props, choice: str) -> bool:
+    """The source the dropdown already shows while the add-on follows the georeference it wrote
+    from it: picking it again changes nothing (a place, coordinates or dataset are entered under
+    it). First Tileset is the exception: picked again, it re-centres at the next Start."""
+    return (choice != "AUTO" and props.location_choice == "GEOREF"
+            and choice == props.origin_mode and scene_georef.own_reference(scene))
 
 
 def choice_confirmation(scene, props, choice: str):
