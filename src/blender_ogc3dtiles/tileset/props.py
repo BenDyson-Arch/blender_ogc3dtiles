@@ -1086,13 +1086,6 @@ class TilesSceneProps(PropertyGroup):
                     "and GeoTools imports. Needs pyproj, or BlenderGIS able to reproject the CRS "
                     "offline",
         default=True, update=_on_use_scene_georef)
-    write_scene_georef: BoolProperty(
-        name="Write Scene Georeference",
-        description="When the add-on sets the origin of a scene that has no georeference, write a "
-                    "full BlenderGIS one: SRID (the WGS84 UTM zone of the origin), crs x, crs y, "
-                    "latitude and longitude. The tilesets then follow it, with Z the height above "
-                    "the ellipsoid. Asks first when objects are in the scene",
-        default=False)
 
     # --- LOD / traversal ---
     max_screen_space_error: FloatProperty(

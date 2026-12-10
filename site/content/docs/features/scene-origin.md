@@ -122,9 +122,9 @@ GeoTools, BlenderGIS and this add-on all follow it when it is there.
 
 **When the scene has one**, the add-on follows it: *Use Scene Georeference* is ticked by default.
 
-**When it has none**, the tilesets are placed around the add-on's own origin as before, and nothing is
-written. Tick **Write Scene Georeference** (in Scene Origin, shown while the scene has none) and, when the
-add-on sets its own origin (Auto, Search place, Custom, Dataset), it writes a full one, all five keys at once:
+**When it has none**, the add-on writes one as soon as it sets its own origin (Auto, Search place, Custom,
+Dataset), all five keys at once, without asking: writing the keys moves nothing in Blender. Other tools
+that read the scene's georeference (BlenderGIS, GeoTools) then place their data on the same spot:
 
 - `SRID`: the WGS 84 UTM zone holding the origin, `EPSG:326xx` north of the equator, `EPSG:327xx` south,
   with the grid's exceptions (zone 32 widened over south-west Norway, zones 31, 33, 35 and 37 over
@@ -142,21 +142,24 @@ vertical datum step. So once the scene has a georeference, tiles sit at their ow
 its ellipsoidal height, a few hundred metres up in many places), not around Z = 0 as without one, and a height
 typed in *Custom* or found by a place search is shown but not used for the origin.
 
-The add-on never writes `latitude` / `longitude` without `SRID`, `crs x` and `crs y`: that half reference
-makes BlenderGIS mark the scene broken. A scene that has only those two (left by another tool) counts
-as having keys already, so the add-on asks before completing them. The computation needs pyproj, or BlenderGIS
+A georeference set by anything else (BlenderGIS, GeoTools, keys typed by hand, a GeoTools anchor, or
+`latitude` / `longitude` left alone by another tool) is never written over: choosing another origin than
+the scene's georeference moves the add-on's origin and leaves the keys as they are, and Scene Origin says
+so. The add-on only replaces the georeference it wrote itself, when you move the origin (which asks
+first, see below). It never writes `latitude` / `longitude` without `SRID`, `crs x` and `crs y`: that half
+reference makes BlenderGIS mark the scene broken. The computation needs pyproj, or BlenderGIS
 enabled (its own maths covers WGS 84 UTM). With neither, nothing is written, and Scene Origin says why.
 
 ### Asked first
 
-Moving the origin, or writing over a georeference, moves things relative to the Earth. So when streamed
-tiles are on screen, other objects are in the scene (a camera, a light and Blender's untouched startup cube
-do not count), or the scene already has a georeference, these ask first:
+Moving the origin moves things relative to the Earth. So when streamed tiles are on screen, other objects
+are in the scene (a camera, a light and Blender's untouched startup cube do not count), or the scene already
+has a georeference, these ask first:
 
 - a place picked in **Search place**;
 - coordinates pasted in **Custom** and a **Dataset**: what you enter waits under **Move Origin Here…** (the ×
   next to it forgets it);
-- **Start**, when it would write a georeference (*Write Scene Georeference* ticked).
+- **Start**, when it would move the origin the add-on already wrote as the scene's georeference.
 
 Choosing a mode moves nothing by itself, so it does not ask; the place, coordinates or dataset does. The dialog says how far
 the origin moves on the Earth, for example:
@@ -168,9 +171,10 @@ the origin moves on the Earth, for example:
 > Other tools that use the scene's georeference will follow it, so data they placed before, and tilesets
 > published from this scene, may no longer line up.
 
-In an empty scene with no georeference nothing is at stake, and nothing asks. A script calling the operators
-gets no dialog: there, a georeference already in the scene, or one in a scene with other objects, is not
-written (Scene Origin says so), unless the operator is called with `confirmed=True`.
+A first origin never asks: nothing moves from anywhere, and writing the georeference with it moves nothing
+either. In an empty scene with no georeference nothing is at stake, and nothing asks. A script calling the
+operators gets no dialog: there, the georeference the add-on wrote is not replaced (Scene Origin says so),
+unless the operator is called with `confirmed=True`.
 
 ## GeoTools anchor
 

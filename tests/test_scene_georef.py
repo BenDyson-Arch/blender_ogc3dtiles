@@ -149,3 +149,20 @@ def test_read_projected_text():
     for text in ("334000", "1 2 3 4", "27.4° S 153 E", "334000 E, 6252000 N", ""):
         with pytest.raises(OriginTextError):
             read_projected_text(text)
+
+
+def test_may_write_only_over_its_own(monkeypatch):
+    """The add-on writes a reference by itself on a scene without one, replaces the one it wrote,
+    and never writes over one set by anything else."""
+    from blender_ogc3dtiles.tileset import scene_ref
+    monkeypatch.setattr(SG, "can_write", lambda: (True, ""))
+    assert SG.may_write(Scene()) == (True, "")
+    ok, why = SG.may_write(Scene(MGA56))                                    # BlenderGIS's
+    assert not ok and "something else" in why
+    assert not SG.may_write(Scene({"latitude": -27.0, "longitude": 153.0}))[0]   # half of one
+    assert not SG.may_write(Scene(geotools=geotools("ANCHOR", anchor_lat="1", anchor_lon="2")))[0]
+    ours = dict(MGA56, latitude=-33.86, longitude=151.21)
+    ours[scene_ref.MARK_KEY] = scene_ref.mark_text("EPSG:7856", 334000.0, 6252000.0)
+    assert SG.may_write(Scene(ours)) == (True, "")
+    monkeypatch.setattr(SG, "can_write", lambda: (False, "no pyproj"))
+    assert SG.may_write(Scene()) == (False, "no pyproj")

@@ -22,11 +22,12 @@ ticked:
   same projection helpers as the fits.
 
 The scene has one reference (``tileset/scene_ref.py`` has the rules). When the add-on sets its
-own origin (Location's other choices) on a scene without one, ``adopt`` writes a full one, all
-five keys, in the origin's UTM zone, and from then on the add-on follows it like any other.
-Writing over keys already there, or a first reference in a scene with other objects, needs the
-user's confirmation (``confirmation``: the dialog's lines; ``origin_change`` has the operators).
-``latitude`` / ``longitude`` are never written alone.
+own origin (Location's other choices) on a scene without one, ``adopt`` writes a full one by
+itself, all five keys, in the origin's UTM zone, and from then on the add-on follows it like any
+other. Writing the keys moves nothing, so a first reference does not ask, other objects or not. A
+reference set by anything else is never written over (``may_write``); the add-on's own earlier one
+is replaced with the move that replaces it, which asks first (``confirmation``: the dialog's
+lines; ``origin_change`` has the operators). ``latitude`` / ``longitude`` are never written alone.
 
 A GeoTools Anchor project (``scene.geotools``: placement mode ANCHOR, ``anchor_lat`` /
 ``anchor_lon`` / ``anchor_height`` as the text of a float64), on a scene without GeoScene keys,
@@ -664,6 +665,25 @@ def stakes(scene, tiles: bool = True) -> list:
     return out
 
 
+def own_reference(scene) -> bool:
+    """The scene's reference keys are the ones this add-on wrote last (nobody changed them
+    since)."""
+    return scene_ref.written_by_us(scene)
+
+
+def may_write(scene) -> tuple:
+    """(True, "") when the add-on may write the scene's reference: it can compute one, and the
+    scene has none, or only the one the add-on wrote itself. A reference set by anything else
+    (BlenderGIS, GeoTools, keys typed by hand, a GeoTools anchor, latitude / longitude alone) is
+    never written over."""
+    ok, why = can_write()
+    if not ok:
+        return False, why
+    if has_reference(scene) and not own_reference(scene):
+        return False, "the scene's georeference was set by something else: it is left as it is"
+    return True, ""
+
+
 def can_write() -> tuple:
     """(True, "") when a reference can be computed: pyproj, or BlenderGIS's offline maths (WGS 84
     UTM)."""
@@ -744,20 +764,23 @@ def current_origin(scene, props):
 
 
 def adopt(scene, props, lat: float, lon: float, confirmed: bool = False) -> str:
-    """The add-on has set its own origin at (lat, lon): write it as the scene's full reference
-    when it may, and follow that from then on (scene origin at its crs x / crs y on the
-    ellipsoid, tilesets fitted).
+    """The add-on has set its own origin at (lat, lon): write it as the scene's full reference,
+    and follow that from then on (scene origin at its crs x / crs y on the ellipsoid, tilesets
+    fitted). Always, when the scene has no reference: writing the keys moves nothing.
 
     Returns "written", "same" (the scene already holds that reference) or "" (nothing written:
-    ``note`` says why). It may write when ``confirmed``, when a confirmation is pending
-    (``allow_write``), or when nothing is at stake (no keys, no other objects). Never while
-    Location follows the scene's own reference."""
+    ``note`` says why). A reference set by anything else is never written over (``may_write``).
+    The add-on's own earlier one is replaced when ``confirmed``, when a confirmation is pending
+    (``allow_write``), or when nothing is at stake."""
     name = scene.name
-    if not props.write_scene_georef or is_local((lat, lon, 0.0)):
+    if is_local((lat, lon, 0.0)):
         return ""
-    if props.location_choice == "GEOREF":
+    ok, why = may_write(scene)
+    if not ok:
+        _notes[name] = why
         return ""
-    allowed = confirmed or _allowed.get(name, False) or not stakes(scene, tiles=False)
+    own = own_reference(scene)
+    allowed = (not own) or confirmed or _allowed.get(name, False) or not stakes(scene, tiles=False)
     d = decide(scene, lat, lon, allowed)
     if d.write is None and not d.same:
         _notes[name] = d.why
@@ -799,15 +822,15 @@ def confirmation(
     *,
     write: bool = True,
     when: str = "",
-    at_place: str = "",
     tiles: bool = True,
     start=None,
 ):
     """(title, lines) of the dialog an origin change needs first, or None when nothing is at
     stake or nothing moves. ``target``: the new origin (lat, lon, h), None when it is not
-    known yet (``when`` says where it goes, ``at_place`` the same for a first reference: "at
-    the centre of the first tileset"). ``write``: the change writes the scene's reference
-    (Location's own choices), else it only moves to the reference (Use Scene Georeference).
+    known yet (``when`` says where it goes). A first origin (nothing to move from) does not ask,
+    even when it writes the scene's reference: writing the keys moves nothing. ``write``: the
+    change writes the scene's reference (Location's own choices), else it only moves to the
+    reference (Use Scene Georeference).
     ``tiles``: count streamed tiles (Start reloads them anyway). ``start``: where the origin
     moves from, when not ``current_origin`` (the add-on's own origin, going back to the
     reference)."""
@@ -815,7 +838,7 @@ def confirmation(
     if not at:
         return None
     will_write, new_srid, old_srid = False, "", ""
-    if write and props.write_scene_georef and can_write()[0]:
+    if write and may_write(scene)[0]:
         if target is None:
             will_write = True
         elif not is_local(target):
@@ -841,19 +864,9 @@ def confirmation(
             move=(h, v), tiles=tiles_on, reference=reference, new_srid=new_srid, old_srid=old_srid
         )
     if cur is None:
-        if not will_write or not ("objects" in at or "reference" in at):
-            return None
-        where = at_place or "at the new origin"
-        lines = [
-            f"The scene gets a georeference {where}"
-            + (f", in {new_srid}." if new_srid else ", in its UTM zone."),
-            "Objects keep their Blender coordinates, so existing models are placed there on the "
-            "Earth.",
-        ]
-        if tiles_on:
-            lines.append("Streamed tiles reload at the new origin.")
-        lines.append("Other tools that use the scene's georeference will follow it.")
-        return "Write a Scene Georeference?", lines
+        # a first origin: nothing moves, and writing the scene's reference with it moves nothing
+        # either (objects keep their Blender coordinates), so it does not ask
+        return None
     return "Move the Scene Origin?", scene_ref.confirm_lines(
         move=None, when=when, tiles=tiles_on, reference=reference
     )
@@ -868,8 +881,8 @@ def start_decided(props) -> bool:
 
 def start_confirmation(scene, props):
     """The dialog Start needs before it may write the scene's reference, or None."""
-    if (not props.write_scene_georef or props.location_choice == "GEOREF"
-            or _allowed.get(scene.name) or not can_write()[0]):
+    if (props.location_choice == "GEOREF" or _allowed.get(scene.name)
+            or not may_write(scene)[0]):
         return None
     if start_decided(props):
         lla = origin_lla(props)
@@ -884,6 +897,5 @@ def start_confirmation(scene, props):
         props,
         None,
         when="to the centre of the first tileset when it loads",
-        at_place="at the centre of the first tileset when it loads",
         tiles=False,
     )

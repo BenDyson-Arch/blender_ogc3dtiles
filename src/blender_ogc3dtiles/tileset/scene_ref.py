@@ -16,8 +16,9 @@ Rules (decided with the user):
   included), ``crs x`` / ``crs y`` the origin projected into it, ``latitude`` / ``longitude`` the
   origin;
 - writing over existing keys (a complete reference, part of one, or ``latitude`` / ``longitude``
-  left by an older version) always needs the user's confirmation; so does a first reference in a
-  scene with other objects in it. Without it nothing is written, and ``Decision.why`` says so;
+  left by an older version) needs the user's confirmation (``allowed``); without it nothing is
+  written, and ``Decision.why`` says so. The add-on (``scene_georef.may_write``) only ever replaces
+  the reference it wrote itself, and writes a first one without asking: the keys move nothing;
 - replacing a reference keeps its ``SRID`` when the new origin lies in that CRS's area of use,
   else the UTM zone.
 

@@ -160,7 +160,6 @@ def choice_confirmation(scene, props, choice: str):
             props,
             None,
             when="to the centre of the first tileset at the next Start",
-            at_place="at the centre of the first tileset at the next Start",
         )
     return None
 

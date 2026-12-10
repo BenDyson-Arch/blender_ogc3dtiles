@@ -3848,7 +3848,7 @@ def _draw_scene_georef(layout, context, props) -> None:
     from .. import scene_georef
     scene = context.scene
     found = scene_georef.detect(scene)
-    if found is None:               # Write Scene Georeference is drawn at the panel's foot
+    if found is None:               # why an origin was not written as one: at the panel's foot
         return
     box = layout.box()
     box.prop(props, "use_scene_georef")
@@ -3864,15 +3864,12 @@ def _draw_scene_georef(layout, context, props) -> None:
 
 
 def _draw_write_georef(layout, context, props) -> None:
-    """Write Scene Georeference, while the scene has none (scene_georef.adopt)."""
+    """Why the origin the add-on set was not written as the scene's georeference, if it was not
+    (scene_georef.adopt writes it by itself)."""
     from .. import scene_georef
-    scene = context.scene
-    if scene_georef.detect(scene) is not None:
-        return
-    layout.prop(props, "write_scene_georef")
-    why = scene_georef.note(scene) if props.write_scene_georef else ""
+    why = scene_georef.note(context.scene)
     if why:
-        layout.label(text="Not written: " + why, icon="INFO")
+        layout.label(text="Not written as the georeference: " + why, icon="INFO")
 
 
 def _draw_pending(layout, scene, dataset: bool) -> None:
