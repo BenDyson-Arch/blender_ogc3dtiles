@@ -4,8 +4,8 @@ description: "How fine the tiles are, how fast they come in, and which camera de
 ---
 
 The **LOD / Streaming** panel, last in the sidebar, decides which view the tiles are selected for, and
-shows the tile bounds and the statistics. How detailed they get is *Max SSE (live)*, under Start / Stop at
-the top of the sidebar. How fast they are brought into Blender depends on the
+shows the tile bounds and the statistics. How detailed they get is *Max SSE (live)*, at the top of the panel.
+How fast they are brought into Blender depends on the
 computer more than on the scene: those settings are in the add-on preferences (*Preferences > Add-ons >
 OGC 3D Tiles > Performance*, and *Cache* for the disk cache), the same for every file. The panel's
 **Performance and Cache…** button opens them.
@@ -87,8 +87,8 @@ under it is fine enough and stays.
 | **16** (default) | A good balance, and cesium-native's own default. |
 | 32 and more | Coarse and fast: far views, heavy point clouds, slow connections. |
 
-- The setting is *Max SSE (live)*, under Start / Stop at the top of the sidebar. It is live: change it and
-  tiles are re-selected at once.
+- The setting is *Max SSE (live)*, at the top of LOD / Streaming. It is live: change it and tiles are
+  re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.
 - What a value looks like depends on the tileset and on the tool that made it, since each tool
   declares its errors its own way. Tick the checkbox next to **Tileset Max SSE** on a tileset entry to

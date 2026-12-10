@@ -1166,7 +1166,7 @@ class OGC3D_PT_GlobeNav(Panel):
     bl_category = "3D Tiles"
     bl_label = "Globe Navigation (beta)"
     bl_idname = "OGC3D_PT_globe_nav"
-    bl_parent_id = "OGC3D_PT_origin"          # a section of Scene Origin: both move the origin
+    bl_parent_id = "OGC3D_PT_origin"          # a section of the Scene panel, under the origin
     bl_options = {"HIDE_HEADER"}              # its fold is a layout panel drawn below (closed by default)
 
     @classmethod
@@ -1175,8 +1175,8 @@ class OGC3D_PT_GlobeNav(Panel):
 
     def draw(self, context):
         on = _nav["active"]
-        # a fold of its own inside Scene Origin, closed until asked for; its header keeps the Stop button
-        # while the mode is on, so a closed fold never hides the way out
+        # a fold of its own inside the Scene panel, closed until asked for; its header keeps the
+        # Stop button while the mode is on, so a closed fold never hides the way out
         wm = context.window_manager
         if hasattr(wm, "ogc3d_globe_nav_open"):       # its open state on a property, like the Cache fold
             head, layout = self.layout.panel_prop(wm, "ogc3d_globe_nav_open")
@@ -1267,7 +1267,7 @@ def register():
         bpy.utils.register_class(c)
     bpy.types.WindowManager.ogc3d_globe_nav_open = bpy.props.BoolProperty(
         name="Globe Navigation (beta)", default=False, options={"SKIP_SAVE"},
-        description="Show the Globe Navigation section of Scene Origin")
+        description="Show the Globe Navigation section of the Scene panel")
     bpy.types.WindowManager.ogc3d_globe_frame = bpy.props.BoolProperty(
         name="Frame while active", default=True,
         description="Draw a thin frame around the 3D view while Globe Navigation is on")

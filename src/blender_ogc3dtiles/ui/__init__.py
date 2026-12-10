@@ -1413,7 +1413,7 @@ def _decide_origin(props, center_ecef, radius_m=None):
         # centre, which is no origin. Keep whatever origin is set, else the
         # lat/lon/h in the panel (use Custom to pick the place of interest)
         print("[3DTiles] Global tileset: origin kept at "
-              f"{props.origin_lat:.4f}, {props.origin_lon:.4f} (Scene Origin > Change… to move)")
+              f"{props.origin_lat:.4f}, {props.origin_lon:.4f} (Scene > Origin to move it)")
         props.origin_valid = True
         _state["origin_set"] = True
         for other in _state["streams"].values():
@@ -3345,9 +3345,9 @@ _ROUTINE_STATUS = {"", "Idle", "Connecting…", "Streaming…", "Stopped"}
 
 
 def _draw_stream_controls(layout, context) -> None:
-    """What acts on every tileset, the strip at the top of the tab: the warnings that stop
-    streaming, Start / Stop with Freeze and Clear All Tiles on the same row, and Max SSE under
-    it."""
+    """What acts on every tileset, at the top of the Scene panel: the warnings that stop
+    streaming, the status worth reading, Start / Stop with Freeze and Clear All Tiles on the same
+    row, and Export Frozen while frozen tiles are selected."""
     props = context.scene.ogc3dtiles
     try:
         from .. import globe_nav
@@ -3383,31 +3383,9 @@ def _draw_stream_controls(layout, context) -> None:
         row.operator("ogc3dtiles.stop_stream", icon="PAUSE", text="Stop")
     row.operator("ogc3dtiles.freeze_tiles", icon="FREEZE", text="")
     row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="")
-    layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # the only one in the tab
     if any(o.type == "MESH" and "tile_url" not in o and o.users_collection
            and any(c.name == "Frozen tiles" for c in o.users_collection) for o in context.selected_objects):
         layout.operator("ogc3dtiles.export_frozen", icon="EXPORT")
-
-
-class OGC3D_PT_TransportPanel(_OGC3DSidebar, Panel):
-    """The top of the tab, without a header so it never folds: Start / Stop, Freeze, Clear All Tiles
-    and Max SSE, which act on every tileset, above Scene Origin and the tilesets."""
-    bl_label = "Streaming"
-    bl_idname = "OGC3D_PT_transport"
-    bl_order = 0
-    bl_options = {"HIDE_HEADER"}
-
-    @classmethod
-    def poll(cls, context):
-        return True
-
-    def draw(self, context):
-        layout = self.layout
-        if not hasattr(context.scene, "ogc3dtiles"):
-            layout.label(text="Properties not registered", icon="ERROR")
-            layout.operator("script.reload", text="Reload Scripts")
-            return
-        _draw_stream_controls(layout, context)
 
 
 def _active_entry(context):
@@ -3865,7 +3843,8 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
-        _draw_view_source(layout, props)                 # Max SSE (live): at the top of the tab
+        layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # the only one
+        _draw_view_source(layout, props)
         col = layout.column(align=True)
         col.prop(props, "tile_bounds", text="Tile bounds")
         if props.tile_bounds != "OFF":
@@ -4531,7 +4510,6 @@ _classes = [
     OGC3D_OT_ClearCache,
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
-    OGC3D_PT_TransportPanel,
     OGC3D_PT_DataTiles,
     OGC3D_PT_DataOverlays,
     OGC3D_PT_LodPanel,

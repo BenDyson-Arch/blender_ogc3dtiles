@@ -104,7 +104,7 @@ only the Tokyo viewer, so the entry reads it through 3dtiled's `/proxy`. The Ces
 tagged CesiumJS release on GitHub, so they do not change.
 
 Brandenburg and Spain show nothing from far away, since their root tiles are empty parents: set the scene
-origin on a town first (*Place* or *Coordinates* in Scene Origin), for example Blankenfelde-Mahlow (52.3334, 13.4271) or
+origin on a town first (*Place* or *Coordinates* as the Scene panel's origin), for example Blankenfelde-Mahlow (52.3334, 13.4271) or
 Almería (36.8388, -2.4611). The city photomeshes are best seen from a landmark too: Place Bellecour in Lyon
 (45.7578, 4.8320), Place Guillaume II in Luxembourg City (49.6116, 6.1319), the Grand-Place in Lille (50.6372,
 3.0633). An entry cannot carry a starting view; its notes give the town.

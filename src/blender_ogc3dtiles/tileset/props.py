@@ -868,7 +868,7 @@ class TilesetItem(PropertyGroup):
         default=True)
     use_own_sse: BoolProperty(
         name="Override Max SSE", description="Stream this tileset with its own Max SSE instead of the "
-                                             "scene's (Max SSE (live), at the top of the sidebar)",
+                                             "scene's (Max SSE (live), in LOD / Streaming)",
         default=False, update=_on_item_sse)
     max_sse: FloatProperty(name="Max SSE", description="Screen-space error threshold (px) for "
                            "this tileset when 'Override Max SSE' is ticked; lower = finer tiles. Live",
@@ -888,8 +888,9 @@ class TilesetItem(PropertyGroup):
         name="Also the datasets not loaded yet (beta)",
         description="Beta. In a tileset that only gathers other tilesets, an Empty for every dataset its "
                     "tileset.json lists, before any tile of it is loaded: a sphere of the dataset's size at its "
-                    "centre, named after the dataset. Scene Origin > Dataset then lists them all, so the origin "
-                    "can go to a dataset that is not loaded yet. Footprints need it to show every outline",
+                    "centre, named after the dataset. Scene > Origin > Dataset then lists "
+                    "them all, so the origin can go to a dataset that is not loaded yet. "
+                    "Footprints need it to show every outline",
         default=True, update=_on_dataset_marker_size)
     show_markers: BoolProperty(name="Show", description="Unfold the markers settings", default=False)
     dataset_marker_px: FloatProperty(

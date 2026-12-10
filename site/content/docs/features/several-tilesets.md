@@ -135,7 +135,7 @@ the tile that points to them (any value). The add-on never takes such a tile for
 **Also the datasets not loaded yet (beta)**, the second checkbox, ticked by default, makes those Empties at Start for every
 dataset the aggregate's `tileset.json` lists, before any tile of it is loaded: a sphere at its centre. The
 sphere has the dataset's size, up to a kilometre: Blender draws an Empty no larger, which is what the dots are
-for. With markers on, a dataset keeps its sphere once its tiles are in. *Scene Origin > Dataset* then lists them all, so the origin can go to a dataset on the other side
+for. With markers on, a dataset keeps its sphere once its tiles are in. *Scene > Origin > Dataset* then lists them all, so the origin can go to a dataset on the other side
 of the world, and its tiles load there. A marker becomes the dataset's ordinary Empty with its first tile.
 Unticking removes the markers no tile took over. It reads the root `tileset.json` only: datasets listed in
 a sub-tileset of a very large aggregate get no marker yet. The grouping tiles get none.
@@ -258,7 +258,7 @@ the file's path. A library entry of this type holds the path too.
 
 ## Level of detail
 
-**Max SSE (live)** (under Start / Stop, at the top of the sidebar) applies to every tileset, live. Lower is finer and heavier. Tick
+**Max SSE (live)** (at the top of LOD / Streaming) applies to every tileset, live. Lower is finer and heavier. Tick
 the checkbox next to **Tileset Max SSE** on an entry to give that tileset its own value.
 
 The value is the error a tile declares, in screen pixels, so what a number looks like depends on the

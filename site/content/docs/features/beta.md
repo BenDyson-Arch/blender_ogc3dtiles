@@ -5,7 +5,7 @@ description: "The phases timeline and other experiments"
 
 ## Globe navigation
 
-A folded section of the sidebar's *Scene Origin* panel, *Globe Navigation (beta)*, for moving around a whole planet without the view
+A folded section of the sidebar's *Scene* panel, *Globe Navigation (beta)*, for moving around a whole planet without the view
 running out of precision or of clipping range. Press **Globe Navigation**; a thin blue frame around the 3D
 view shows it is on, and the same button stops it. Its tooltip lists the gestures below.
 
@@ -38,7 +38,7 @@ Everything else stays Blender's own navigation.
   the Globe do not turn with it. The Globe always keeps one scale for its three axes: if yours shows three
   different ones in the Item tab (a scene from a version before this fix, where the planet ended up
   squashed), the next move or **Reset Globe** puts it right.
-- A place search, or a new scene origin typed in the Scene Origin panel, puts the Globe back in place
+- A place search, or a new scene origin typed in the Scene panel, puts the Globe back in place
   at 1:1 with the view on the new origin. **Reset Globe** does the same for the current origin. It is the
   button to use when the vertical leans or the planet has gone out of sight: it works from any view.
 - The panel shows the angle between the vertical and +Z. From half a degree it turns red, in the first

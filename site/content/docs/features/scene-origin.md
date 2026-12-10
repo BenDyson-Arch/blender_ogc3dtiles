@@ -3,9 +3,8 @@ title: "Scene origin"
 description: "Where the Blender origin sits on the globe, and how to move it to a place by name"
 ---
 
-3D Tiles are positioned on the globe; Blender works best near its own origin. The **Scene Origin**
-panel, under Start / Stop at the top of the sidebar, says which point of the globe the Blender origin
-stands on. Every tileset
+3D Tiles are positioned on the globe; Blender works best near its own origin. The **Scene** panel,
+first in the sidebar, says under Start / Stop which point of the globe the Blender origin stands on. Every tileset
 shares it, with X to the east, Y to the north, Z up, in metres.
 
 At rest the panel is a dropdown, the fields of the source chosen in it, and two folds:
@@ -89,7 +88,7 @@ the scene: `SRID` (the map projection, such as `EPSG:7856`), `crs x` and `crs y`
 is in that projection). Other add-ons use the same keys. In that frame Blender units are the projection's
 units, +Y is grid north, not true north, and distances are those of the map, not of the ground.
 
-When the scene has these keys, Scene Origin offers **Scene Georeference** in its dropdown, chosen by
+When the scene has these keys, the Scene panel offers **Scene Georeference** in its dropdown, chosen by
 default. The lines under it say who set it (*Set by BlenderGIS*, *Set by GeoTools* for a GeoTools CRS project,
 which keeps its CRS in the same keys), the rotation and scale applied and the library used. When nothing can
 be applied a line says why, in red.
@@ -160,11 +159,11 @@ entered under *Coordinates* or found by a place search is shown but not used for
 
 A georeference set by anything else (BlenderGIS, GeoTools, keys typed by hand, a GeoTools anchor, or
 `latitude` / `longitude` left alone by another tool) is never written over: choosing another origin than
-the scene's georeference moves the add-on's origin and leaves the keys as they are, and Scene Origin says
-so. The add-on only replaces the georeference it wrote itself, when you move the origin (which asks
+the scene's georeference moves the add-on's origin and leaves the keys as they are, and the Scene panel
+says so. The add-on only replaces the georeference it wrote itself, when you move the origin (which asks
 first, see below). It never writes `latitude` / `longitude` without `SRID`, `crs x` and `crs y`: that half
 reference makes BlenderGIS mark the scene broken. The computation needs pyproj, or BlenderGIS
-enabled (its own maths covers WGS 84 UTM). With neither, nothing is written, and Scene Origin says why.
+enabled (its own maths covers WGS 84 UTM). With neither, nothing is written, and the Scene panel says why.
 
 ### Asked first
 
@@ -191,7 +190,7 @@ the origin moves on the Earth, for example:
 
 A first origin never asks: nothing moves from anywhere, and writing the georeference with it moves nothing
 either. In an empty scene with no georeference nothing is at stake, and nothing asks. A script calling the
-operators gets no dialog: there, the georeference the add-on wrote is not replaced (Scene Origin says so),
+operators gets no dialog: there, the georeference the add-on wrote is not replaced (the Scene panel says so),
 unless the operator is called with `confirmed=True`.
 
 ## GeoTools anchor

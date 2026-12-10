@@ -153,7 +153,7 @@ theirs is smaller, since Blender's 100 m default would render a site as empty.
 
 ## Freeze and export
 
-**Freeze** (the snowflake next to Start / Stop, at the top of the sidebar) turns the tiles shown now into plain Blender objects, at the
+**Freeze** (the snowflake next to Start / Stop, at the top of the Scene panel) turns the tiles shown now into plain Blender objects, at the
 detail they have now: one object per tileset and kind (meshes, points, splats), in a *Frozen tiles*
 collection. Clipping volumes and the shared geometry nodes are applied; materials and textures are
 copied, so they stay when the live tiles go. Then, as you choose: streaming stops and the live tiles

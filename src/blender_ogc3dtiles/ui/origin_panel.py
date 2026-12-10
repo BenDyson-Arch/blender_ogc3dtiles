@@ -1,12 +1,12 @@
-"""Scene Origin: under the Start / Stop strip.
+"""Scene: the first panel of the tab, what acts on the whole scene.
 
-One row: a dropdown with where the origin comes from (Scene Georeference, when the scene has one,
-First Tileset, Place, Dataset, Coordinates: ``origin_change.OGC3D_OT_LocationChoose``, which asks
-first when the change would move something) and a menu of the origin actions (Origin at 3D Cursor,
-Origin to Sun Position, Reset Origin). Under it, always, the chosen source's own fields, and Move
-Origin Here… while an origin waits to be confirmed. Then the folded *Coordinates* (the origin, the
-3D cursor, its ECEF, the ENU axes) and the folded *Globe Navigation (beta)*
-(``globe_nav.OGC3D_PT_GlobeNav``)."""
+At the top, Start / Stop with Freeze and Clear All Tiles (``ui._draw_stream_controls``). Then the
+origin: a dropdown with where it comes from (Scene Georeference, when the scene has one, First
+Tileset, Place, Dataset, Coordinates: ``origin_change.OGC3D_OT_LocationChoose``, which asks first
+when the change would move something), always the chosen source's own fields under it, and Move
+Origin Here… while an origin waits to be confirmed; the origin actions; then the folded
+*Coordinates* (the origin, the 3D cursor, its ECEF, the ENU axes) and the folded *Globe Navigation
+(beta)* (``globe_nav.OGC3D_PT_GlobeNav``)."""
 from __future__ import annotations
 
 import bpy
@@ -183,29 +183,39 @@ def _draw_coordinates(layout, context, props) -> None:
 
 
 class OGC3D_PT_OriginPanel(Panel):
+    """Scene: Start / Stop and the scene origin. Its id is Scene Origin's, so saved layouts keep
+    it."""
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "3D Tiles"
-    bl_label = "Scene Origin"
+    bl_label = "Scene"
     bl_idname = "OGC3D_PT_origin"
-    bl_order = 1                            # under the Start / Stop strip
+    bl_order = 0
 
     @classmethod
     def poll(cls, context):
-        return hasattr(context.scene, "ogc3dtiles")
+        return True
 
     def draw_header(self, context):
-        self.layout.label(text="", icon="ORIENTATION_GLOBAL")
+        self.layout.label(text="", icon="SCENE_DATA")
 
     def draw(self, context):
         layout = self.layout
         scene = context.scene
+        if not hasattr(scene, "ogc3dtiles"):
+            layout.label(text="Properties not registered", icon="ERROR")
+            layout.operator("script.reload", text="Reload Scripts")
+            return
         props = scene.ogc3dtiles
+        _ui()._draw_stream_controls(layout, context)
+        layout.separator()
         names = dict(origin_change.SOURCE_NAMES)
         row = layout.row()          # not aligned: the actions' arrow apart from the dropdown's
+        split = row.split(factor=0.3)
+        split.label(text="Origin")
         # a dropdown like an enum field, but through LocationChoose, which asks before moving
-        row.operator_menu_enum("ogc3dtiles.location_choose", "choice",
-                               text=names.get(props.location_choice, "First Tileset"))
+        split.operator_menu_enum("ogc3dtiles.location_choose", "choice",
+                                 text=names.get(props.location_choice, "First Tileset"))
         row.menu("OGC3D_MT_origin_actions", text="", icon="DOWNARROW_HLT")
         draw_pending(layout, scene)
         _draw_source(layout, context, props)

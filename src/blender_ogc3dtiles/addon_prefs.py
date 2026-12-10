@@ -488,7 +488,7 @@ class OGC3DTilesPreferences(AddonPreferences):
 
         # ── Place search ───────────────────────────────────────────────────────
         boxp = layout.box()
-        boxp.label(text="Place search (Scene Origin)", icon="VIEWZOOM")
+        boxp.label(text="Place search (Scene > Origin)", icon="VIEWZOOM")
         col = boxp.column()
         col.prop(self, "photon_url", text="Geocoder")
         col.prop(self, "geocoder_fallback_url", text="Fallback Geocoder")
