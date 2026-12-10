@@ -19,7 +19,7 @@ description: "Stream a first tileset in five steps"
   button. See [Raster overlays](/features/raster-overlays).
 - **Somewhere else**: Scene Origin, **Change…** > *Search for a Place*, type a city. See
   [Scene origin](/features/scene-origin).
-- **Less or more detail**: *Max SSE* in LOD / Streaming. Lower is finer and heavier; 8 is the default.
+- **Less or more detail**: *Max SSE* in LOD / Streaming. Lower is finer and heavier; 16 is the default.
 - **A cut**: add a mesh or a curve to a tileset's *Clipping* list. See [Clipping](/features/clipping).
 - **A different look**: tick *Shared shader nodes* or *Beauty compositor nodes*. See
   [Nodes: Material Shader](/features/nodes-material) and [Nodes: Compositor](/features/nodes-compositor).

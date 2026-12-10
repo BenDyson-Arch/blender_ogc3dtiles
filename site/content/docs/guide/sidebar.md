@@ -31,7 +31,7 @@ section.
 
 ## LOD / Streaming and the preferences
 
-Defaults: Max SSE 8 px, 20 concurrent requests, 4 imports per tick.
+Defaults: Max SSE 16 px, 20 concurrent requests, 4 imports per tick.
 
 What depends on the computer rather than on the scene is in the add-on preferences, the same for every
 file: *Preferences > Add-ons > OGC 3D Tiles > Performance* holds Concurrent Requests, cesium-native cache

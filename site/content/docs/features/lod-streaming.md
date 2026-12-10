@@ -82,8 +82,9 @@ under it is fine enough and stays.
 | Max SSE | Result |
 |---|---|
 | 2 to 4 | Very fine. Many more tiles, more memory, slower. |
-| **8** (default) | A good balance for meshes. |
-| 16 to 32 | Coarse and fast: far views, heavy point clouds, slow connections. |
+| 8 | Finer: close-up views and stills of meshes. |
+| **16** (default) | A good balance, and cesium-native's own default. |
+| 32 and more | Coarse and fast: far views, heavy point clouds, slow connections. |
 
 - The setting is live: change it and tiles are re-selected at once.
 - Because it is measured in pixels, a larger window or a higher render resolution loads more.

@@ -125,7 +125,7 @@ cesium-native's defaults (read from the binding, cesium-native v0.59):
 
 | Option | cesium-native | The add-on | What it does |
 |---|---|---|---|
-| `maximum_screen_space_error` | 16 | 8, *Max SSE* per tileset | A tile is refined while its error on screen is above this, in pixels. |
+| `maximum_screen_space_error` | 16 | 16, *Max SSE* per tileset | A tile is refined while its error on screen is above this, in pixels. |
 | `maximum_simultaneous_tile_loads` | 20 | 20, *Concurrent Requests* | Tiles downloading or decoding at once. |
 | `maximum_cached_bytes` | 512 MB | 512 MB, *cesium-native cache* | Tiles no longer shown are kept up to this, for a quick return to a view. |
 | `main_thread_loading_time_limit` | 0, no limit | 4 to 48 ms, from *Imports / tick* and *Build ms while navigating* | Time per update for the work done on the main thread. The Blender objects are built there. |

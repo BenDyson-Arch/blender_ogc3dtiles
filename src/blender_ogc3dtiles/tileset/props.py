@@ -872,7 +872,7 @@ class TilesetItem(PropertyGroup):
         default=False, update=_on_item_sse)
     max_sse: FloatProperty(name="Max SSE", description="Screen-space error threshold (px) for "
                            "this tileset when 'Override Max SSE' is ticked; lower = finer tiles. Live",
-                           default=8.0, min=1.0, max=512.0, update=_on_item_sse)
+                           default=16.0, min=1.0, max=512.0, update=_on_item_sse)
     uid: StringProperty(default="", options={'HIDDEN'})
     # dataset_empties: {external tileset URL: the 16 numbers of its Empty's own matrix}, as JSON
     dataset_offsets: StringProperty(default="", options={'HIDDEN'})
@@ -1140,7 +1140,7 @@ class TilesSceneProps(PropertyGroup):
         name="Max SSE",
         description="Screen-space error threshold in pixels for every tileset without "
                     "its own (Override Max SSE); lower = finer tiles. Live while streaming",
-        default=8.0, min=1.0, max=512.0,
+        default=16.0, min=1.0, max=512.0,
         update=_on_global_sse,
     )
     max_concurrent_requests: IntProperty(
