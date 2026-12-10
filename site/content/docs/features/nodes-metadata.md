@@ -4,7 +4,7 @@ description: "Colour tiles by class or by number, class opacity"
 ---
 
 Tiles often carry data besides their geometry: a building's type and height, a LiDAR point's class
-and intensity. The **Metadata** fold, inside *Shading* at the bottom of the 3D Tiles panel, reads it and colours the tiles
+and intensity. The **Metadata** fold, at the bottom of the 3D Tiles panel after *Shading*, reads it and colours the tiles
 with it.
 
 ![swissBUILDINGS3D over Bern colored by building type, with the per-class legend in the Metadata fold](/img/metadata_classes.jpg)

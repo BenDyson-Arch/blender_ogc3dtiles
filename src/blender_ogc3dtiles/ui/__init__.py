@@ -3479,8 +3479,8 @@ class _DataSection(_OGC3DSidebar):
 
 class OGC3D_PT_DataTiles(_DataSection, Panel):
     """3D Tiles: the tileset list, the selected tileset's settings under it, then, for all
-    tilesets, the Geometry and Shading folds. Its id is the one the Data panel had, so a shortcut
-    calling OGC3D_PT_main as a popover opens the tilesets."""
+    tilesets, the Geometry, Shading and Metadata folds. Its id is the one the Data panel had, so a
+    shortcut calling OGC3D_PT_main as a popover opens the tilesets."""
     bl_label = "3D Tiles"
     bl_idname = "OGC3D_PT_main"
     bl_order = 2
@@ -3506,6 +3506,11 @@ class OGC3D_PT_DataTiles(_DataSection, Panel):
         head.label(text="Shading", icon="MATERIAL")
         if body is not None:
             _draw_tile_shading(body, props)
+        head, body = layout.panel("ogc3d_material_metadata", default_closed=True)
+        head.label(text="Metadata", icon="PRESET")
+        if body is not None:
+            from .. import materials as _materials
+            _materials.draw_metadata_panel(body, props)
 
     @staticmethod
     def _draw_entry(layout, context, props) -> None:
@@ -4142,15 +4147,10 @@ def _draw_tile_geometry(layout, props) -> None:
 
 
 def _draw_tile_shading(layout, props) -> None:
-    """3D Tiles > Shading, for every tileset: the shared shader nodes and the looks, then the
-    Metadata fold (colour tiles by a property, elevation, tile or tileset; read feature metadata;
-    voxels), which feeds the same material."""
+    """3D Tiles > Shading, for every tileset: the shared shader nodes, the looks, back faces and a
+    tile's own material. Metadata, which colours the same material, is the fold after it."""
     from .. import materials as _materials
     _materials.draw_panel(layout, props)
-    head, body = layout.panel("ogc3d_material_metadata", default_closed=True)
-    head.label(text="Metadata", icon="PRESET")
-    if body is not None:
-        _materials.draw_metadata_panel(body, props)
 
 
 class OGC3D_PT_PhasesPanel(_OGC3DSidebar, Panel):

@@ -12,7 +12,7 @@ with the legend and ramp of [Nodes: Metadata](/features/nodes-metadata).
 
 ## Display
 
-**Voxels**, in the Metadata fold of 3D Tiles > Shading, picks how they show. Set it before Start.
+**Voxels**, in 3D Tiles > Metadata, picks how they show. Set it before Start.
 
 - **Blocks**: a mesh of the cell faces next to empty space. Crisp and opaque. Best for
   classes. About 50,000 faces and 80 ms per tile on
