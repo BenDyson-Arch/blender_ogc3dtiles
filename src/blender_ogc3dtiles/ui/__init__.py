@@ -4104,6 +4104,9 @@ class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
 
 
 class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
+    """Nodes: Material: the shared shader nodes and the looks, then the Metadata fold (colour
+    tiles by a property, elevation, tile or tileset; read feature metadata; voxels), which feeds
+    the same material."""
     bl_label = "Nodes: Material"
     bl_idname = "OGC3D_PT_materials"
     bl_order = 5
@@ -4116,20 +4119,10 @@ class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
         props = context.scene.ogc3dtiles
         from .. import materials as _materials
         _materials.draw_panel(layout, props)
-
-
-class OGC3D_PT_MetadataPanel(_OGC3DSidebar, Panel):
-    bl_label = "Nodes: Metadata"
-    bl_idname = "OGC3D_PT_metadata"
-    bl_order = 6
-    bl_ui_units_x = 17
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="PRESET")
-
-    def draw(self, context):
-        from .. import materials as _materials
-        _materials.draw_metadata_panel(self.layout, context.scene.ogc3dtiles)
+        head, body = layout.panel("ogc3d_material_metadata", default_closed=True)
+        head.label(text="Metadata", icon="PRESET")
+        if body is not None:
+            _materials.draw_metadata_panel(body, props)
 
 
 class OGC3D_PT_PhasesPanel(_OGC3DSidebar, Panel):
@@ -4149,22 +4142,9 @@ class OGC3D_PT_PhasesPanel(_OGC3DSidebar, Panel):
         phases.draw_panel(self.layout, context)
 
 
-class OGC3D_PT_CompositorPanel(_OGC3DSidebar, Panel):
-    bl_label = "Nodes: Compositing"
-    bl_idname = "OGC3D_PT_compositor"
-    bl_order = 7
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="NODE_COMPOSITING")
-
-    def draw(self, context):
-        layout = self.layout
-        props = context.scene.ogc3dtiles
-        from .. import compositor as _compositor
-        _compositor.draw_panel(layout, props)
-
-
 class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
+    """Render: which view selects the tiles, the converged animation, then the Compositing fold (the
+    beauty compositor nodes and the atmosphere preset)."""
     bl_label = "Render"
     bl_idname = "OGC3D_PT_render"
     bl_order = 8
@@ -4195,6 +4175,11 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
             col.label(text=capped[0], icon="ERROR")
             col.label(text=capped[1], icon="BLANK1")
         layout.label(text="Output: scene Output path, per frame", icon="FILE_FOLDER")
+        head, body = layout.panel("ogc3d_render_compositing", default_closed=True)
+        head.label(text="Compositing", icon="NODE_COMPOSITING")
+        if body is not None:
+            from .. import compositor as _compositor
+            _compositor.draw_panel(body, props)
 
 
 class OGC3D_OT_RenderConverged(Operator):
@@ -4592,11 +4577,9 @@ _classes = [
     OGC3D_PT_LodPanel,
     OGC3D_PT_DisplayPanel,
     OGC3D_PT_MaterialsPanel,
-    OGC3D_PT_MetadataPanel,
     OGC3D_PT_PhasesPanel,
     phases.OGC3D_OT_PhasesBuild,
     phases.OGC3D_OT_PhaseFromStrokes,
-    OGC3D_PT_CompositorPanel,
     OGC3D_PT_RenderPanel,
     OGC3D_PT_CoordPanel,
 ]

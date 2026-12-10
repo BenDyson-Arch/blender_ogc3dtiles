@@ -3,9 +3,9 @@ title: "Nodes: Compositor"
 description: "The beauty compositor tree: edges, ambient occlusion, haze"
 ---
 
-Tick **Beauty compositor nodes** to build the `OGC3D Beauty` tree on the scene. It works on render
-passes, after the render: edge darkening, ambient occlusion, a colour grade, depth haze and a soft
-glare. The add-on switches every 3D viewport's compositor to *Always*, so **Rendered** shading shows
+In the **Render** panel, under its *Compositing* fold, tick **Beauty compositor nodes** to build the
+`OGC3D Beauty` tree on the scene. It works on render passes, after the render: edge darkening, ambient
+occlusion, a colour grade, depth haze and a soft glare. The add-on switches every 3D viewport's compositor to *Always*, so **Rendered** shading shows
 it live.
 
 ![The full beauty pass on IGN LiDAR HD: eye-dome lighting, creases, ambient occlusion and haze](/img/beauty_ign.jpg)
