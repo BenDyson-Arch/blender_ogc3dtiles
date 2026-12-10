@@ -11,15 +11,15 @@ Under Start / Stop the panel has the origin:
 
 - **Origin**, a dropdown with where it comes from: **Scene Georeference** (when the scene has one set by
   another tool), **First Tileset**, **Place**, **Dataset** or **Coordinates**. A choice that would move the
-  origin asks first;
+  origin asks first. The button beside it is **Reset Origin**;
 - under it, always shown, the chosen source's own fields: *Reuse Within (km)*, the place search, the
   dataset field, the pasted coordinates, or the georeference's details. Until the origin is set, a grey
   line says so (*Not set: the first tileset sets it*); once it is written as the scene's georeference, a
   grey line gives its CRS (*Scene georeference: EPSG:32633*);
-- three buttons: **Origin at 3D Cursor**, **Origin to Sun Position** and **Reset Origin**;
 - **Coordinates**, folded: the origin's latitude, longitude and height, the 3D cursor's, the cursor in
   ECEF (metres from the centre of the Earth), and how the east, north and up axes map onto Blender's
   X, Y and Z;
+- **Origin Options**, folded: **Origin at 3D Cursor** and **Origin to Sun Position**;
 - **Globe Navigation (beta)**, folded: see [Globe navigation](/features/beta).
 
 | Source | The origin is |
@@ -30,10 +30,10 @@ Under Start / Stop the panel has the origin:
 | **Dataset** | The centre of a dataset of a [tileset of tilesets](/features/several-tilesets#a-tileset-of-tilesets), picked by name. |
 | **Coordinates** | The coordinates you paste: latitude, longitude[, height], or easting, northing in a projected CRS (*Paste In*). The exact *Latitude*, *Longitude* and *Height* fields under it hold the current origin, so switching from another source keeps it where it is. |
 
-The origin is saved in the .blend. **Reset Origin** forgets it: the next Start re-centres on the first
+The origin is saved in the .blend. **Reset Origin**, the button beside the dropdown, forgets it: the next Start re-centres on the first
 tileset, and writes the scene's georeference there.
 
-**Origin at 3D Cursor** puts the origin where the 3D cursor is: its position becomes the latitude,
+**Origin at 3D Cursor** (in *Origin Options*) puts the origin where the 3D cursor is: its position becomes the latitude,
 longitude and ellipsoid height of the exact fields, and the view keeps looking at the same place. The
 cursor goes back to 0; once the scene has the georeference the add-on wrote, Z is the height, so the
 cursor keeps its Z and the georeference is written again at the cursor. A running stream restarts there. Place the cursor on a tile with Shift+Right-click, for instance to
@@ -50,7 +50,7 @@ render a spot far from the first origin without the precision loss of large coor
 ## The sun of a date and a time
 
 Blender's own [Sun Position](https://extensions.blender.org/add-ons/sun-position/) extension places a Sun
-light from a latitude, a longitude, a date and a time. **Origin to Sun Position** gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
+light from a latitude, a longitude, a date and a time. **Origin to Sun Position**, in *Origin Options*, gives it the scene origin: latitude, longitude, and north along +Y, which is how the tiles are laid
 (X east, Y north, Z up). It enables the extension when it is installed and not enabled, and adds a Sun
 light when the scene has none.
 

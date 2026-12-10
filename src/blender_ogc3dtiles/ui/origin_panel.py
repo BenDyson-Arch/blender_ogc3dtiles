@@ -4,10 +4,10 @@ At the top, Start / Stop with Freeze and Clear All Tiles (``ui._draw_stream_cont
 origin: a dropdown with where it comes from (Scene Georeference, when the scene has one, First
 Tileset, Place, Dataset, Coordinates: ``origin_change.OGC3D_OT_LocationChoose``, which asks first
 when the change would move something), always the chosen source's own fields under it, and Move
-Origin Here… while an origin waits to be confirmed; the origin actions as buttons (Origin at 3D
-Cursor, Origin to Sun Position, Reset Origin); then the folded
-*Coordinates* (the origin, the 3D cursor, its ECEF, the ENU axes) and the folded *Globe Navigation
-(beta)* (``globe_nav.OGC3D_PT_GlobeNav``)."""
+Origin Here… while an origin waits to be confirmed (Reset Origin is the button beside the
+dropdown); then the folded *Coordinates* (the origin, the 3D cursor, its ECEF, the ENU axes), the
+folded *Origin Options* (Origin at 3D Cursor, Origin to Sun Position) and the folded *Globe
+Navigation (beta)* (``globe_nav.OGC3D_PT_GlobeNav``)."""
 from __future__ import annotations
 
 import bpy
@@ -151,19 +151,18 @@ def _draw_source(layout, context, props) -> None:
         col.prop(props, "origin_height", text="Height m")
 
 
-def _draw_actions(layout, context, props) -> None:
-    """Origin at 3D Cursor, Origin to Sun Position, Reset Origin: one aligned column of buttons."""
+def _draw_options(layout, context, props) -> None:
+    """The Origin Options fold, after Coordinates: Origin at 3D Cursor and Origin to Sun Position.
+    (Reset Origin is the button beside the dropdown.)"""
+    head, body = layout.panel("ogc3d_origin_options", default_closed=True)
+    head.label(text="Origin Options", icon="PIVOT_CURSOR")
+    if body is None:
+        return
     placed = props.origin_valid and not _ui().is_local_origin(props)
-    col = layout.column(align=True)
-    sub = col.row(align=True)
-    sub.enabled = placed
-    sub.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
-    sub = col.row(align=True)
-    sub.enabled = placed
-    sub.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
-    sub = col.row(align=True)
-    sub.enabled = props.origin_valid
-    sub.operator("ogc3dtiles.origin_reset", icon="FILE_REFRESH")
+    col = body.column(align=True)
+    col.enabled = placed
+    col.operator("ogc3dtiles.origin_from_cursor", icon="PIVOT_CURSOR")
+    col.operator("ogc3dtiles.sun_from_origin", icon="LIGHT_SUN")
 
 
 def coordinate_rows(props, cursor) -> list:
@@ -241,13 +240,17 @@ class OGC3D_PT_OriginPanel(Panel):
         names = dict(origin_change.SOURCE_NAMES)
         split = layout.split(factor=0.3)
         split.label(text="Origin")
+        row = split.row(align=True)
         # a dropdown like an enum field, but through LocationChoose, which asks before moving
-        split.operator_menu_enum("ogc3dtiles.location_choose", "choice",
-                                 text=names.get(shown_source(scene, props), "First Tileset"))
+        row.operator_menu_enum("ogc3dtiles.location_choose", "choice",
+                               text=names.get(shown_source(scene, props), "First Tileset"))
+        sub = row.row(align=True)
+        sub.enabled = props.origin_valid
+        sub.operator("ogc3dtiles.origin_reset", text="", icon="FILE_REFRESH")
         draw_pending(layout, scene)
         _draw_source(layout, context, props)
-        _draw_actions(layout, context, props)
         _draw_coordinates(layout, context, props)
+        _draw_options(layout, context, props)
 
 
 classes = (OGC3D_PT_OriginPanel,)
