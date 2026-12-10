@@ -37,12 +37,12 @@ Ion, globe and terrain entries need the cesium-native backend.
   parent. A file saved with the older layout is put in this order at the next Start, with the ticks and eyes
   of its collections kept. The Globe stays where it is unless
   [Globe Navigation](/features/beta) moves it; move it yourself to move every tileset at once.
-- The **Data** panel has two sections built the same way: **3D Tiles** (the tileset list, the selected
-  tileset's fields under it) and **Raster Overlays** (the selected tileset's overlays, the selected
-  overlay's fields under it). What can be switched on is a fold with a checkbox in its header, as in
-  Blender's own panels: *Clipping*, *Markers* and *Terrain Blending (beta)* in 3D Tiles, *Color
-  Correction* in Raster Overlays, whose checkbox switches on all the tileset's overlays. A click on the
-  header's name folds it without switching it off.
+- Two panels are built the same way: **3D Tiles** (the tileset list, the selected tileset's fields under
+  it) and **Raster Overlays** (the selected tileset's overlays, the selected overlay's fields under it;
+  *Drape on* followed by the tileset's name switches them all on). What can be switched on is a fold with a
+  checkbox in its header, as in Blender's own panels: *Clipping*, *Markers* and *Terrain Blending (beta)*
+  in 3D Tiles, *Color Correction* in Raster Overlays. A click on the header's name folds it without
+  switching it off.
 - The *Type* menu shows each type's icon: a globe for the WGS84 globe, a slope for terrain, an
   array for 3D Tiles, nodes for a 3dtiled aggregate, a link for Cesium ion, a picture for an Image Plane.
 - Ticking *Raster Overlays* on an entry with no overlay adds an empty one, ready for its URL; the overlay

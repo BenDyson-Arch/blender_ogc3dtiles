@@ -3391,7 +3391,7 @@ def _draw_stream_controls(layout, context) -> None:
 
 class OGC3D_PT_TransportPanel(_OGC3DSidebar, Panel):
     """The top of the tab, without a header so it never folds: Start / Stop, Freeze, Clear All Tiles
-    and Max SSE, which act on every tileset, above Scene Origin and Data."""
+    and Max SSE, which act on every tileset, above Scene Origin and the tilesets."""
     bl_label = "Streaming"
     bl_idname = "OGC3D_PT_transport"
     bl_order = 0
@@ -3408,21 +3408,6 @@ class OGC3D_PT_TransportPanel(_OGC3DSidebar, Panel):
             layout.operator("script.reload", text="Reload Scripts")
             return
         _draw_stream_controls(layout, context)
-
-
-class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
-    """Data: no body of its own, only its two sections, 3D Tiles and Raster Overlays, each a list
-    with the selected entry's settings under it."""
-    bl_label = "Data"
-    bl_idname = "OGC3D_PT_main"
-    bl_order = 2
-    bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="OUTLINER_COLLECTION")
-
-    def draw(self, context):
-        pass                            # the two sections are its sub-panels
 
 
 def _active_entry(context):
@@ -3461,7 +3446,8 @@ LIST_ROWS = 4                           # both lists of Data
 
 
 class _DataSection(_OGC3DSidebar):
-    bl_parent_id = "OGC3D_PT_main"
+    """3D Tiles and Raster Overlays: two panels built the same way, a list with the selected
+    entry's settings under it."""
 
     @classmethod
     def poll(cls, context):
@@ -3469,10 +3455,12 @@ class _DataSection(_OGC3DSidebar):
 
 
 class OGC3D_PT_DataTiles(_DataSection, Panel):
-    """3D Tiles: the tileset list, and the selected tileset's settings under it."""
+    """3D Tiles: the tileset list, and the selected tileset's settings under it. Its id is the one
+    the Data panel had, so a shortcut calling OGC3D_PT_main as a popover opens the tilesets."""
     bl_label = "3D Tiles"
-    bl_idname = "OGC3D_PT_data_tiles"
-    bl_order = 0
+    bl_idname = "OGC3D_PT_main"
+    bl_order = 2
+    bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
 
     def draw_header(self, context):
         self.layout.label(text="", icon="MESH_GRID")
@@ -3524,7 +3512,7 @@ class OGC3D_PT_DataOverlays(_DataSection, Panel):
     and the tileset's Color Correction."""
     bl_label = "Raster Overlays"
     bl_idname = "OGC3D_PT_data_overlays"
-    bl_order = 1
+    bl_order = 3
     bl_options = {"DEFAULT_CLOSED"}
 
     @classmethod
@@ -3849,7 +3837,7 @@ def _draw_clipping(b, it, st, props) -> None:
 class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     bl_label = "LOD / Streaming"
     bl_idname = "OGC3D_PT_lod"
-    bl_order = 6                        # last: set once, then rarely changed
+    bl_order = 7                        # last: set once, then rarely changed
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4054,7 +4042,7 @@ def _draw_stats(layout) -> None:
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Geometry"
     bl_idname = "OGC3D_PT_display"
-    bl_order = 3
+    bl_order = 4
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4112,7 +4100,7 @@ class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
     the same material."""
     bl_label = "Nodes: Material"
     bl_idname = "OGC3D_PT_materials"
-    bl_order = 4
+    bl_order = 5
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4151,7 +4139,7 @@ class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
     beauty compositor nodes and the atmosphere preset)."""
     bl_label = "Render"
     bl_idname = "OGC3D_PT_render"
-    bl_order = 5
+    bl_order = 6
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4545,7 +4533,6 @@ _classes = [
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
     OGC3D_PT_TransportPanel,
-    OGC3D_PT_MainPanel,
     OGC3D_PT_DataTiles,
     OGC3D_PT_DataOverlays,
     OGC3D_PT_LodPanel,
