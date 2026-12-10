@@ -10,7 +10,8 @@ do. It needs the cesium-native backend.
 
 ## Add one
 
-1. Select a tileset in **3D Tiles** and tick **Raster Overlays**, the section under it in the Data panel.
+1. Select a tileset in **3D Tiles**, open **Raster Overlays**, the section under it in the Data panel, and
+   tick *Drape on* followed by the tileset's name.
 2. Press the **bookmark button** under + / - and pick a preset (type a few letters to narrow the list down),
    or press **+** and fill in a source.
 

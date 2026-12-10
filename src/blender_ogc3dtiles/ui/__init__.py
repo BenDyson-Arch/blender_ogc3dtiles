@@ -3345,8 +3345,9 @@ _ROUTINE_STATUS = {"", "Idle", "Connecting…", "Streaming…", "Stopped"}
 
 
 def _draw_stream_controls(layout, context) -> None:
-    """What acts on every tileset, at the top of Tilesets: the warnings that stop streaming,
-    Start / Stop with Freeze and Clear All Tiles on the same row, and Max SSE under it."""
+    """What acts on every tileset, the strip at the top of the tab: the warnings that stop
+    streaming, Start / Stop with Freeze and Clear All Tiles on the same row, and Max SSE under
+    it."""
     props = context.scene.ogc3dtiles
     try:
         from .. import globe_nav
@@ -3382,27 +3383,23 @@ def _draw_stream_controls(layout, context) -> None:
         row.operator("ogc3dtiles.stop_stream", icon="PAUSE", text="Stop")
     row.operator("ogc3dtiles.freeze_tiles", icon="FREEZE", text="")
     row.operator("ogc3dtiles.clear_tiles", icon="TRASH", text="")
-    layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # also in LOD / Streaming
+    layout.prop(props, "max_screen_space_error", text="Max SSE (live)")    # the only one in the tab
     if any(o.type == "MESH" and "tile_url" not in o and o.users_collection
            and any(c.name == "Frozen tiles" for c in o.users_collection) for o in context.selected_objects):
         layout.operator("ogc3dtiles.export_frozen", icon="EXPORT")
-    layout.separator(factor=0.5)
 
 
-class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
-    """Data: what acts on every tileset at the top, then its two sections, 3D Tiles and Raster
-    Overlays, each a list with the selected entry's settings under it."""
-    bl_label = "Data"
-    bl_idname = "OGC3D_PT_main"
-    bl_order = 1
-    bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
+class OGC3D_PT_TransportPanel(_OGC3DSidebar, Panel):
+    """The top of the tab, without a header so it never folds: Start / Stop, Freeze, Clear All Tiles
+    and Max SSE, which act on every tileset, above Scene Origin and Data."""
+    bl_label = "Streaming"
+    bl_idname = "OGC3D_PT_transport"
+    bl_order = 0
+    bl_options = {"HIDE_HEADER"}
 
     @classmethod
     def poll(cls, context):
         return True
-
-    def draw_header(self, context):
-        self.layout.label(text="", icon="OUTLINER_COLLECTION")
 
     def draw(self, context):
         layout = self.layout
@@ -3411,6 +3408,21 @@ class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
             layout.operator("script.reload", text="Reload Scripts")
             return
         _draw_stream_controls(layout, context)
+
+
+class OGC3D_PT_MainPanel(_OGC3DSidebar, Panel):
+    """Data: no body of its own, only its two sections, 3D Tiles and Raster Overlays, each a list
+    with the selected entry's settings under it."""
+    bl_label = "Data"
+    bl_idname = "OGC3D_PT_main"
+    bl_order = 2
+    bl_ui_units_x = 17                  # as a popover (a shortcut, wm.call_panel): wide enough for its labels
+
+    def draw_header(self, context):
+        self.layout.label(text="", icon="OUTLINER_COLLECTION")
+
+    def draw(self, context):
+        pass                            # the two sections are its sub-panels
 
 
 def _active_entry(context):
@@ -3519,17 +3531,14 @@ class OGC3D_PT_DataOverlays(_DataSection, Panel):
         return hasattr(context.scene, "ogc3dtiles") and _active_entry(context)[0] is not None
 
     def draw_header(self, context):
-        it, _st = _active_entry(context)
-        self.layout.prop(it, "use_overlays", text="")
-        self.layout.label(text="", icon="TEXTURE")
+        self.layout.label(text="", icon="TEXTURE")   # icon and name, as 3D Tiles
 
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
         it, st = _active_entry(context)
-        sub = layout.row()
-        sub.active = False
-        sub.label(text=f"On {it.name[:40]}")         # the tileset of the 3D Tiles list they drape
+        # the switch of the tileset selected in 3D Tiles, named after it: which one they drape
+        layout.prop(it, "use_overlays", text=f"Drape on {it.name[:40]}")
         _draw_overlays(layout, it, st)
         layout.separator(type="LINE")             # the tileset's grading, apart from its overlays
         body = _fold(layout, it, "show_color", "Color Correction", "FCURVE", "use_color")
@@ -3839,7 +3848,7 @@ def _draw_clipping(b, it, st, props) -> None:
 class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     bl_label = "LOD / Streaming"
     bl_idname = "OGC3D_PT_lod"
-    bl_order = 2
+    bl_order = 3
 
     def draw_header(self, context):
         self.layout.label(text="", icon="DRIVER_DISTANCE")
@@ -3847,8 +3856,7 @@ class OGC3D_PT_LodPanel(_OGC3DSidebar, Panel):
     def draw(self, context):
         layout = self.layout
         props = context.scene.ogc3dtiles
-        _draw_view_source(layout, props)
-        layout.prop(props, "max_screen_space_error", text="Max SSE (live)")
+        _draw_view_source(layout, props)                 # Max SSE (live): at the top of the tab
         col = layout.column(align=True)
         col.prop(props, "tile_bounds", text="Tile bounds")
         if props.tile_bounds != "OFF":
@@ -4044,7 +4052,7 @@ def _draw_stats(layout) -> None:
 class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Geometry"
     bl_idname = "OGC3D_PT_display"
-    bl_order = 3
+    bl_order = 4
 
     def draw_header(self, context):
         self.layout.label(text="", icon="OUTLINER_DATA_POINTCLOUD")
@@ -4098,7 +4106,7 @@ class OGC3D_PT_DisplayPanel(_OGC3DSidebar, Panel):
 class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Material"
     bl_idname = "OGC3D_PT_materials"
-    bl_order = 4
+    bl_order = 5
 
     def draw_header(self, context):
         self.layout.label(text="", icon="MATERIAL")
@@ -4113,7 +4121,7 @@ class OGC3D_PT_MaterialsPanel(_OGC3DSidebar, Panel):
 class OGC3D_PT_MetadataPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Metadata"
     bl_idname = "OGC3D_PT_metadata"
-    bl_order = 5
+    bl_order = 6
     bl_ui_units_x = 17
 
     def draw_header(self, context):
@@ -4144,7 +4152,7 @@ class OGC3D_PT_PhasesPanel(_OGC3DSidebar, Panel):
 class OGC3D_PT_CompositorPanel(_OGC3DSidebar, Panel):
     bl_label = "Nodes: Compositing"
     bl_idname = "OGC3D_PT_compositor"
-    bl_order = 6
+    bl_order = 7
 
     def draw_header(self, context):
         self.layout.label(text="", icon="NODE_COMPOSITING")
@@ -4159,7 +4167,7 @@ class OGC3D_PT_CompositorPanel(_OGC3DSidebar, Panel):
 class OGC3D_PT_RenderPanel(_OGC3DSidebar, Panel):
     bl_label = "Render"
     bl_idname = "OGC3D_PT_render"
-    bl_order = 7
+    bl_order = 8
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw_header(self, context):
@@ -4577,6 +4585,7 @@ _classes = [
     OGC3D_OT_ClearCache,
     OGC3D_OT_ModalStream,
     OGC3D_UL_Tilesets,
+    OGC3D_PT_TransportPanel,
     OGC3D_PT_MainPanel,
     OGC3D_PT_DataTiles,
     OGC3D_PT_DataOverlays,

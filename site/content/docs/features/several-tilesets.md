@@ -258,7 +258,7 @@ the file's path. A library entry of this type holds the path too.
 
 ## Level of detail
 
-**Max SSE** (LOD / Streaming panel) applies to every tileset, live. Lower is finer and heavier. Tick
+**Max SSE (live)** (under Start / Stop, at the top of the sidebar) applies to every tileset, live. Lower is finer and heavier. Tick
 the checkbox next to **Tileset Max SSE** on an entry to give that tileset its own value.
 
 The value is the error a tile declares, in screen pixels, so what a number looks like depends on the

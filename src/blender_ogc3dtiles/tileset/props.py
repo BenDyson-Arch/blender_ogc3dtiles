@@ -868,7 +868,7 @@ class TilesetItem(PropertyGroup):
         default=True)
     use_own_sse: BoolProperty(
         name="Override Max SSE", description="Stream this tileset with its own Max SSE instead of the "
-                                             "scene's (LOD / Streaming)",
+                                             "scene's (Max SSE (live), at the top of the sidebar)",
         default=False, update=_on_item_sse)
     max_sse: FloatProperty(name="Max SSE", description="Screen-space error threshold (px) for "
                            "this tileset when 'Override Max SSE' is ticked; lower = finer tiles. Live",

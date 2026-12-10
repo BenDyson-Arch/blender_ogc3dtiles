@@ -189,7 +189,7 @@ class OGC3D_PT_OriginPanel(Panel):
     bl_category = "3D Tiles"
     bl_label = "Scene Origin"
     bl_idname = "OGC3D_PT_origin"
-    bl_order = 0
+    bl_order = 1                            # under the Start / Stop strip
 
     @classmethod
     def poll(cls, context):
